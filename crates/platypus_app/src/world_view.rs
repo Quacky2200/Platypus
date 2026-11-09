@@ -25,6 +25,7 @@ use platypus_scene::{ScriptObject, ScriptScene};
 use crate::particles::{self, ParticleSystem};
 
 mod bake;
+mod lod_bounds;
 
 #[derive(Clone, Debug)]
 struct Camera {
@@ -130,6 +131,8 @@ struct LodGroup {
     /// The share of a transition height over which two levels dither into each other
     /// (`fadeTransitionWidth`; 0: they swap).
     fade_width: f32,
+    /// Size and reference point come from the renderers' bounds (`autoSize`).
+    auto_size: bool,
 }
 
 impl LodGroup {
@@ -483,6 +486,8 @@ pub struct WorldViews {
     /// A bake running on its thread, and the id the next result gets.
     bake_job: Option<bake::BakeJob>,
     bake_serial: u64,
+    /// Meshes' local boxes for `autoSize` LOD groups.
+    mesh_boxes: std::cell::RefCell<HashMap<u32, lod_bounds::MeshBox>>,
     /// Script meshes to upload (`None`: remove), applied by the app before drawing.
     pub mesh_uploads: Vec<(u32, Option<MeshData>)>,
     /// Every script and model mesh's data, for mesh colliders (`MeshCollider.sharedMesh`).
@@ -560,6 +565,7 @@ impl Default for WorldViews {
             baked: None,
             bake_job: None,
             bake_serial: 0,
+            mesh_boxes: Default::default(),
             mesh_uploads: Vec::new(),
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
@@ -1589,6 +1595,7 @@ impl WorldViews {
                         renderers,
                         forced,
                         fade_width: num(6).unwrap_or(0.0).clamp(0.0, 1.0),
+                        auto_size: matches!(args.get(7), Some(Value::Bool(true))),
                     },
                 );
             }
@@ -2044,6 +2051,11 @@ impl WorldViews {
             .values()
             .filter(|g| scene.active(g.object))
             .filter_map(|g| {
+                if g.auto_size
+                    && let Some((centre, size)) = self.group_box(scene, g)
+                {
+                    return Some((centre, size, g));
+                }
                 let (scale, _, at) = world(g.object)?.to_scale_rotation_translation();
                 Some((at, g.size * scale.abs().max_element(), g))
             })
@@ -3115,6 +3127,73 @@ mod tests {
         assert_eq!(both.len(), 2);
         assert!(both[0].0 && (both[0].1 - 0.4).abs() < 0.02 && !both[0].2);
         assert!(!both[1].0 && (both[1].1 - 0.6).abs() < 0.02 && both[1].2);
+    }
+
+    // M5-LOD-06
+    #[test]
+    fn an_auto_size_lod_group_measures_its_renderers() {
+        let n = Value::from;
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        scene
+            .apply("create", &[n(1.0), "camera".into(), Value::Null])
+            .unwrap();
+        scene
+            .apply("create", &[n(2.0), "tree".into(), Value::Null])
+            .unwrap();
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        let levels = Value::Array(vec![
+            Value::Array(vec![n(20.0)]),
+            Value::Array(vec![n(21.0)]),
+        ]);
+        // A declared size of nothing, but `autoSize` on: the 1 m cubes set it.
+        views
+            .apply(
+                "lodGroup",
+                &[
+                    n(30.0),
+                    n(2.0),
+                    n(0.0001),
+                    Value::Array(vec![n(0.5), n(0.1)]),
+                    levels,
+                    n(-1.0),
+                    n(0.0),
+                    Value::Bool(true),
+                ],
+            )
+            .unwrap();
+        for (id, red) in [(20.0, 1.0), (21.0, 0.0)] {
+            views
+                .apply(
+                    "meshRenderer",
+                    &[
+                        n(id),
+                        n(2.0),
+                        "cube".into(),
+                        Value::Array(vec![n(red), n(0.0), n(1.0 - red), n(1.0)]),
+                    ],
+                )
+                .unwrap();
+        }
+        let shown = |scene: &mut ScriptScene, views: &WorldViews, z: f64| -> Vec<bool> {
+            scene
+                .apply("local", &[n(2.0), Value::Array(vec![n(0.0), n(0.0), n(z)])])
+                .unwrap();
+            scene.scene.update_world();
+            views
+                .views(scene, (100, 100), &[])
+                .remove(0)
+                .meshes
+                .iter()
+                .map(|m| m.color[0] > 0.5)
+                .collect()
+        };
+        // A 1 m cube is 0.58 of the view at 1.5 m (detailed), 0.29 at 3 m (simple).
+        assert_eq!(shown(&mut scene, &views, -1.5), [true]);
+        assert_eq!(shown(&mut scene, &views, -3.0), [false]);
+        assert!(shown(&mut scene, &views, -30.0).is_empty());
     }
 
     // M7-BAKE-10

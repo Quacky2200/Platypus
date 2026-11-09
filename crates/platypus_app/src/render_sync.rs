@@ -912,6 +912,7 @@ fn components(
                             levels,
                             n(f64::from(d.forced)),
                             n(d.fade_transition_width),
+                            Value::Bool(d.auto_size),
                         ],
                     )
                 },

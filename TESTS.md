@@ -576,6 +576,7 @@ layout pass):
 | M7-BAKE-08 | Integration | With baked probes bound, a surface with no lights and no ambient takes its colour from the grid's face for its normal (`platypus_render` `tests/world.rs`). |
 | M7-BAKE-09 | Unit | `Lightmapping` settings clamp, `bake()` and `clear()` make one request, and the host's status shows as `isBaking` / `progress` / `isBaked` / `error` (`platypus_engine_api::lightmapping`). |
 | M7-BAKE-10 | Unit | A bake in the app: gathers a `contributeGi` plane and a baked lamp, runs on its thread to a 5 x 2 x 5 grid, and the baked lamp leaves the live list until `clear()` (`world_view.rs`). |
+| M5-LOD-06 | Rust unit | An `autoSize` LOD group measures its renderers: a 1 m cube picks levels by its own size, whatever size the group declares (`world_view.rs`). |
 | M5-LOD-02 | JS unit | `LODGroup` sends transition heights and renderer ids per level, hands out copies, forces levels and refuses heights that go up. |
 | M5-DSP-01 | Unit | Window modes this platform lacks fall back to the nearest it has (no exclusive fullscreen on Wayland, only fullscreen on phones); mode names round-trip. |
 | M5-DSP-02 | Unit | Saved display settings override the manifest's `platypus.display`; bad values are ignored; saving and reading back is exact. |

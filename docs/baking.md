@@ -11,7 +11,7 @@ M7 "baked lighting" item: probes, not UV lightmaps (see "Not done").
 |---|---|
 | `crates/platypus_bake` | The bake itself, with no GPU or engine types. `bake(tris, lights, settings, progress)` returns a `Baked` grid. `bvh.rs` (nearest hit / any hit over two-sided triangles), `rng.rs` (PCG, cosine-weighted directions), `lib.rs` (the path tracer, buried-probe fill, `Baked::sample`) |
 | `platypus_engine_api::lightmapping` | The script namespace `Lightmapping`: `setBounds`, `spacing`, `samples`, `bounces`, `bake()`, `clear()`, `isBaking`, `isBaked`, `progress`, `error`. Scripts write a request; the host takes it with `take_request()` and reports with `set_status()` |
-| `platypus_render_api` components | `MeshRenderer.contributeGi` (the mesh blocks and bounces light in the bake), `Light.bakeMode` (`realtime` or `baked`), `LODGroup.fadeTransitionWidth`, `Light.shadowDistance` |
+| `platypus_render_api` components | `MeshRenderer.contributeGi` (the mesh blocks and bounces light in the bake), `Light.bakeMode` (`realtime` or `baked`), `LODGroup.fadeTransitionWidth` and `autoSize`, `Light.shadowDistance` |
 | `platypus_app/src/world_view/bake.rs` | `WorldViews::pump_bake` (once a frame, from `render_sync::sync`): gathers the triangles of active `contributeGi` renderers (primitives or `mesh_data`, through their world matrices; albedo is colour × (1 - metallic), emission is kept) and the baked lights, runs the bake on a `bake` thread, reports progress, keeps the result in `WorldViews::baked` |
 | `platypus_render::world::baked` | `BakedLighting { id, data }`, `fits`, the upload to one `Rgba16Float` 3D texture, `WorldRenderer::set_baked` (called by `apply_world_view`; the same `id` is not uploaded twice) |
 | `world.wgsl` | `baked_ambient(n, p)`, called from `ambient_light` when `Globals.bake_min.w` is 1 |
@@ -75,3 +75,6 @@ app: a bake to a grid, baked lights leaving the live list).
   levels.
 - `Light.shadowDistance` (`Shadows.distance`): a spot or point light whose lit sphere lies wholly past it
   casts no shadow; the sun's cascades stop at the shorter of it and the quality's shadow distance.
+- `LODGroup.autoSize`: the group's size is the largest side of the world box round its renderers and
+  its reference point that box's centre (`world_view/lod_bounds.rs`; mesh boxes are cached by mesh id and
+  vertex count). Skinned meshes use their bind-pose box.

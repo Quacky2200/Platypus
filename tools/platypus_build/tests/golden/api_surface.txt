@@ -843,6 +843,7 @@ declare class Keyframe :: value: number;
 declare class LODGroup
 declare class LODGroup :: addLod(screenRelativeTransitionHeight: number): void;
 declare class LODGroup :: addLodRenderer(lod: number, renderer: MeshRenderer): void;
+declare class LODGroup :: autoSize: boolean;
 declare class LODGroup :: clearLods(): void;
 declare class LODGroup :: fadeTransitionWidth: number;
 declare class LODGroup :: forceLod(index: number): void;

@@ -1350,7 +1350,7 @@ for GameObjects and scene serialization (M5.a/b), which it reuses — see "Hot r
     - [x] LOD cross-fade (2026-11-09): `LODGroup.fadeTransitionWidth` dithers two levels
       into each other under a transition height (screen-space noise, complementary, no
       time state); shadows still cast from both levels (`M5-LOD-04`, `M5-LOD-05`)
-    - [ ] Bounds-based group size and reference point (now the object's origin and a
+    - [x] Bounds-based group size and reference point (`LODGroup.autoSize`, 2026-11-09, `M5-LOD-06`; was the object's origin and a
       given size)
     - [ ] Occlusion culling later (GPU depth pyramid / Hi-Z), for big scenes
 - [x] **M5.d** The rest of scene, assets and rendering (done 2026-10-17; the unticked items

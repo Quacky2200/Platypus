@@ -965,6 +965,13 @@ pub const COMPONENTS: &[Component] = &[
                 doc: r#"The level always shown (-1: chosen by distance)."#,
             },
             Field {
+                ts: r#"autoSize"#,
+                rs: r#"auto_size"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(false),
+                doc: r#"Measure the group from its renderers instead: the largest side of the box round them is the size, and its centre is where distance is measured to (Unity's `RecalculateBounds`, kept up to date as they move)."#,
+            },
+            Field {
                 ts: r#"fadeTransitionWidth"#,
                 rs: r#"fade_transition_width"#,
                 ty: r#"f64"#,
