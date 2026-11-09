@@ -1076,6 +1076,7 @@ fn settings(views: &mut WorldViews) {
                     Value::Bool(q.hdr),
                     n(f64::from(q.additional_lights)),
                     Value::Bool(q.additional_light_shadows),
+                    n(f64::from(q.maximum_lod_level)),
                 ],
             ),
             "quality",

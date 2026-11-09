@@ -1343,7 +1343,9 @@ for GameObjects and scene serialization (M5.a/b), which it reuses — see "Hot r
       (perspective or orthographic), nothing below the last level;
       `QualitySettings.lodBias` per level (Low 0.4, Medium 0.7, High 1, Ultra 2); trees in
       `examples/layers` (`M5-LOD-01`, `M5-LOD-02`)
-    - [ ] LOD cross-fade (dithered) and `QualitySettings.maximumLODLevel`; bounds-based
+    - [x] `QualitySettings.maximumLodLevel` (2026-11-09; named `maximumLodLevel` by the
+      macro's casing, `M5-LOD-03`)
+    - [ ] LOD cross-fade (dithered); bounds-based
       group size and reference point (now the object's origin and a given size)
     - [ ] Occlusion culling later (GPU depth pyramid / Hi-Z), for big scenes
 - [x] **M5.d** The rest of scene, assets and rendering (done 2026-10-17; the unticked items

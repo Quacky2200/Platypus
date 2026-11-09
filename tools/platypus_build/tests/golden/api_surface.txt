@@ -2931,6 +2931,7 @@ declare namespace QualitySettings :: let autoExposure: boolean;
 declare namespace QualitySettings :: let globalTextureMipmapLimit: number;
 declare namespace QualitySettings :: let hdr: boolean;
 declare namespace QualitySettings :: let lodBias: number;
+declare namespace QualitySettings :: let maximumLodLevel: number;
 declare namespace QualitySettings :: let renderScale: number;
 declare namespace QualitySettings :: let shadowCascades: number;
 declare namespace QualitySettings :: let shadowDistance: number;

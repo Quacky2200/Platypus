@@ -128,12 +128,18 @@ struct LodGroup {
 }
 
 impl LodGroup {
-    /// The level to show at a relative screen height (`None`: culled).
-    fn level(&self, height: f32) -> Option<usize> {
+    /// The level to show at a relative screen height (`None`: culled). `minimum` is
+    /// `QualitySettings.maximumLODLevel`: more detailed levels are skipped, down to the
+    /// last one.
+    fn level(&self, height: f32, minimum: usize) -> Option<usize> {
+        let last = self.renderers.len().saturating_sub(1);
         if let Some(f) = self.forced {
-            return Some(f.min(self.renderers.len().saturating_sub(1)));
+            return Some(f.max(minimum).min(last));
         }
-        self.heights.iter().position(|&h| height >= h)
+        self.heights
+            .iter()
+            .position(|&h| height >= h)
+            .map(|l| l.max(minimum).min(last))
     }
 }
 
@@ -271,6 +277,8 @@ pub struct Quality {
     pub soft_radius: u32,
     /// LOD groups pick levels as if things were this many times taller on screen.
     pub lod_bias: f32,
+    /// LOD groups never show a level before this one (`QualitySettings.maximumLODLevel`).
+    pub maximum_lod_level: usize,
     /// Frames wait for the display's refresh (`QualitySettings.vSyncCount` > 0; on by default).
     pub vsync: bool,
     pub anisotropic: Anisotropic,
@@ -288,6 +296,7 @@ impl Default for Quality {
             shadows: ShadowQuality::All,
             soft_radius: 1,
             lod_bias: 1.0,
+            maximum_lod_level: 0,
             vsync: true,
             anisotropic: Anisotropic::Enable,
             texture_mip_limit: 0,
@@ -1544,6 +1553,7 @@ impl WorldViews {
                     },
                     soft_radius: num(4).unwrap_or(1.0).clamp(1.0, 3.0) as u32,
                     lod_bias: num(5).unwrap_or(1.0).max(0.01),
+                    maximum_lod_level: num(13).unwrap_or(0.0).max(0.0) as usize,
                     // Left out: the default (on).
                     vsync: num(6).ok().is_none_or(|v| v >= 1.0),
                     anisotropic: match args.get(7).and_then(Value::as_str) {
@@ -2113,7 +2123,7 @@ impl WorldViews {
                 for &(at, size, group) in &lods {
                     let height =
                         camera.screen_height(size, at.distance(position)) * self.quality.lod_bias;
-                    let level = group.level(height);
+                    let level = group.level(height, self.quality.maximum_lod_level);
                     for (i, level_renderers) in group.renderers.iter().enumerate() {
                         if Some(i) != level {
                             lod_hidden.extend(level_renderers.iter().copied());
@@ -2955,6 +2965,14 @@ mod tests {
         group(&mut views, 1.0);
         assert_eq!(level(&mut scene, &views, -1.5), ["simple"]);
         assert_eq!(level(&mut scene, &views, -300.0), ["simple"]);
+        // `maximumLODLevel` 1 skips the detailed level for good; a culled group stays culled.
+        group(&mut views, -1.0);
+        let mut quality = vec![n(0.0), n(1.0), n(1.0), "all".into(), n(1.0), n(1.0)];
+        quality.resize(13, Value::Null);
+        quality.push(n(1.0));
+        views.apply("quality", &quality).unwrap();
+        assert_eq!(level(&mut scene, &views, -1.5), ["simple"]); // M5-LOD-03
+        assert!(level(&mut scene, &views, -30.0).is_empty());
     }
 
     // M7-CLOUD-02
