@@ -1,0 +1,15 @@
+# Copyright 2026 The Platypus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "platypus_bake"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The lighting bake: a CPU path tracer that fills a grid of light probes (an ambient cube per
+# probe) with direct light from the baked lights, sky light and bounced light. No GPU, no
+# engine types: triangles and lights in, probe data out.
+[dependencies]
+platypus_core = { path = "../platypus_core" }

@@ -24,6 +24,8 @@ use platypus_scene::{ScriptObject, ScriptScene};
 
 use crate::particles::{self, ParticleSystem};
 
+mod bake;
+
 #[derive(Clone, Debug)]
 struct Camera {
     object: ScriptObject,
@@ -198,6 +200,8 @@ pub(crate) struct Renderer {
     pub(crate) texture: Option<u32>,
     pub(crate) tiling: [f32; 4],
     pub(crate) cast_shadows: bool,
+    /// Takes part in the lighting bake: blocks and bounces light (`contributeGi`).
+    pub(crate) contribute_gi: bool,
     pub(crate) extras: MaterialExtras,
 }
 
@@ -415,6 +419,8 @@ struct LightComponent {
     culling_mask: u32,
     /// How strongly it lights the fog (`Light.volumetricIntensity`).
     volumetric: f32,
+    /// Part of the lighting bake: not drawn live once a bake is in use.
+    baked: bool,
 }
 
 /// A `FogVolume`: a box of fog on its object, its size before the object's scale.
@@ -472,6 +478,11 @@ pub struct WorldViews {
     /// `emit` requests waiting for the next particle update (which knows where objects are).
     pending_emits: Vec<(u32, u32)>,
     ambient: [f32; 3],
+    /// The finished lighting bake (`Lightmapping.bake()`), applied by the app before drawing.
+    pub baked: Option<platypus_render::world::baked::BakedLighting>,
+    /// A bake running on its thread, and the id the next result gets.
+    bake_job: Option<bake::BakeJob>,
+    bake_serial: u64,
     /// Script meshes to upload (`None`: remove), applied by the app before drawing.
     pub mesh_uploads: Vec<(u32, Option<MeshData>)>,
     /// Every script and model mesh's data, for mesh colliders (`MeshCollider.sharedMesh`).
@@ -546,6 +557,9 @@ impl Default for WorldViews {
             clouds: None,
             pending_emits: Vec::new(),
             ambient: [0.2, 0.2, 0.22],
+            baked: None,
+            bake_job: None,
+            bake_serial: 0,
             mesh_uploads: Vec::new(),
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
@@ -1355,6 +1369,8 @@ impl WorldViews {
                     },
                     tiling: nums::<4>(args.get(8)).unwrap_or([1.0, 1.0, 0.0, 0.0]),
                     cast_shadows: !matches!(args.get(9), Some(Value::Bool(false))),
+                    // Only the compiled games' sync sets it.
+                    contribute_gi: false,
                     extras,
                 };
                 self.set_renderer(id, renderer, skin);
@@ -1453,6 +1469,7 @@ impl WorldViews {
                     },
                     culling_mask: mask(args.get(12)),
                     volumetric: num(13).unwrap_or(1.0).max(0.0),
+                    baked: matches!(args.get(17), Some(Value::Bool(true))),
                 };
                 self.lights.insert(id, light);
             }
@@ -2091,6 +2108,8 @@ impl WorldViews {
             .lights
             .values()
             .filter(|l| scene.active(l.object))
+            // A baked light is in the bake once there is one.
+            .filter(|l| !(l.baked && self.baked.is_some()))
             .filter_map(|l| {
                 let (_, rotation, position) = world(l.object)?.to_scale_rotation_translation();
                 Some(Light {
@@ -2598,6 +2617,7 @@ mod tests {
             texture: None,
             tiling: [1.0, 1.0, 0.0, 0.0],
             cast_shadows: true,
+            contribute_gi: false,
             extras: MaterialExtras::default(),
         };
         let skin = |bones: Vec<ScriptObject>| Skin {
@@ -3095,6 +3115,99 @@ mod tests {
         assert_eq!(both.len(), 2);
         assert!(both[0].0 && (both[0].1 - 0.4).abs() < 0.02 && !both[0].2);
         assert!(!both[1].0 && (both[1].1 - 0.6).abs() < 0.02 && both[1].2);
+    }
+
+    // M7-BAKE-10
+    #[test]
+    fn a_bake_lights_the_grid_and_takes_baked_lights_off_the_live_list() {
+        use platypus_engine_api::lightmapping::{self, Status, lightmapping_api};
+        use platypus_math::V3;
+        let n = Value::from;
+        lightmapping::reset();
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        for (id, name) in [(1.0, "camera"), (2.0, "lamp"), (3.0, "floor")] {
+            scene
+                .apply("create", &[n(id), name.into(), Value::Null])
+                .unwrap();
+        }
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        // A lamp 3 m above a 10 m floor that takes part in the bake.
+        scene
+            .apply(
+                "local",
+                &[n(2.0), Value::Array(vec![n(0.0), n(3.0), n(0.0)])],
+            )
+            .unwrap();
+        scene.scene.update_world();
+        views
+            .apply(
+                "light",
+                &[
+                    n(40.0),
+                    n(2.0),
+                    "point".into(),
+                    Value::Array(vec![n(1.0), n(1.0), n(1.0)]),
+                    n(50.0),
+                    n(20.0),
+                    Value::Null,
+                    Value::Null,
+                    n(0.0),
+                    n(0.0),
+                    "none".into(),
+                    n(1.0),
+                    Value::Null,
+                    n(1.0),
+                    Value::Null,
+                    Value::Null,
+                    n(0.0),
+                    Value::Bool(true),
+                ],
+            )
+            .unwrap();
+        views
+            .apply(
+                "meshRenderer",
+                &[
+                    n(30.0),
+                    n(3.0),
+                    "plane".into(),
+                    Value::Array(vec![n(1.0), n(1.0), n(1.0), n(1.0)]),
+                ],
+            )
+            .unwrap();
+        views.renderers.get_mut(&30).unwrap().contribute_gi = true;
+        let live = |views: &WorldViews, scene: &ScriptScene| {
+            views.views(scene, (100, 100), &[]).remove(0).lights.len()
+        };
+        assert_eq!(live(&views, &scene), 1, "a baked light is live until baked");
+        let v = |x, y, z| V3 { x, y, z };
+        lightmapping_api::set_bounds(v(-4.0, 0.5, -4.0), v(4.0, 2.5, 4.0));
+        lightmapping_api::set_spacing(2.0);
+        lightmapping_api::set_samples(16);
+        lightmapping_api::bake();
+        views.pump_bake(&scene);
+        for _ in 0..500 {
+            if lightmapping::status() == Status::Baked {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            views.pump_bake(&scene);
+        }
+        assert_eq!(lightmapping::status(), Status::Baked);
+        let grid = &views.baked.as_ref().expect("a grid").data;
+        assert_eq!(grid.dims, [5, 2, 5]);
+        // Under the lamp the floor-facing... the +y face sees its light: 50 / (1 + 2.5^2).
+        let lit = grid.sample(Vec3::new(0.0, 0.5, 0.0), Vec3::Y);
+        assert!(lit.x > 3.0, "lit from above: {lit}");
+        assert_eq!(live(&views, &scene), 0, "baked, so no longer drawn live");
+        lightmapping_api::clear();
+        views.pump_bake(&scene);
+        assert!(views.baked.is_none());
+        assert_eq!(live(&views, &scene), 1, "back to live without the bake");
+        lightmapping::reset();
     }
 
     // M7-CLOUD-02

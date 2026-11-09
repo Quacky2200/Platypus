@@ -566,6 +566,16 @@ layout pass):
 | M5-LOD-04 | Rust unit | With `fadeTransitionWidth`, the level above a LOD transition dithers out while the next dithers in over that share of the height (complementary shares); outside it levels draw whole (`world_view.rs`). |
 | M5-LOD-05 | Integration | Cross-fading meshes (`MeshInstance::lod_fade` / `lod_fade_in`) share the pixels of one cube with no gaps, half dithered out is about half the pixels (`platypus_render` `tests/world.rs`). |
 | M5-CUL-03 | Unit | `Shadows::distance`: a spot or point light whose lit sphere is wholly past it casts no shadow; the sun's shortens its cascades but never lengthens them (`shadows.rs`). |
+| M7-BAKE-01 | Unit | An empty scene under a sky bakes to that sky on every face, and any normal samples the same colour (`crates/platypus_bake`). |
+| M7-BAKE-02 | Unit | A baked point light lights open ground by the renderer's falloff and leaves shadow under a plate; a face turned from the light stays dark. |
+| M7-BAKE-03 | Unit | Light bounces off a red wall onto the facing cube face (and is gone with 0 bounces); the open side sees the sky. |
+| M7-BAKE-04 | Unit | Probes buried in a solid take the air round them. |
+| M7-BAKE-05 | Unit | `Baked::sample` blends neighbouring probes and clamps outside the grid. |
+| M7-BAKE-06 | Unit | An empty box or too many probes is refused. |
+| M7-BAKE-07 | Unit | The f32 to half conversion for the probe texture round-trips light values and saturates (`platypus_render::world::baked`). |
+| M7-BAKE-08 | Integration | With baked probes bound, a surface with no lights and no ambient takes its colour from the grid's face for its normal (`platypus_render` `tests/world.rs`). |
+| M7-BAKE-09 | Unit | `Lightmapping` settings clamp, `bake()` and `clear()` make one request, and the host's status shows as `isBaking` / `progress` / `isBaked` / `error` (`platypus_engine_api::lightmapping`). |
+| M7-BAKE-10 | Unit | A bake in the app: gathers a `contributeGi` plane and a baked lamp, runs on its thread to a 5 x 2 x 5 grid, and the baked lamp leaves the live list until `clear()` (`world_view.rs`). |
 | M5-LOD-02 | JS unit | `LODGroup` sends transition heights and renderer ids per level, hands out copies, forces levels and refuses heights that go up. |
 | M5-DSP-01 | Unit | Window modes this platform lacks fall back to the nearest it has (no exclusive fullscreen on Wayland, only fullscreen on phones); mode names round-trip. |
 | M5-DSP-02 | Unit | Saved display settings override the manifest's `platypus.display`; bad values are ignored; saving and reading back is exact. |

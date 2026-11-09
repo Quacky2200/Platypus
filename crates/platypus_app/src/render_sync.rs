@@ -184,6 +184,7 @@ fn renderer(
     mesh: u32,
     m: &platypus_render_api::MaterialData,
     shadow_casting_mode: &str,
+    contribute_gi: bool,
 ) -> Result<Renderer, String> {
     let mode = match m.rendering_mode.as_str() {
         "opaque" => RenderMode::Opaque,
@@ -217,6 +218,7 @@ fn renderer(
             c(m.main_texture_offset.y),
         ],
         cast_shadows: shadow_casting_mode != "off",
+        contribute_gi,
         extras: MaterialExtras {
             maps: MaterialMaps {
                 normal: map(m.normal_map),
@@ -415,6 +417,8 @@ pub fn sync(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) -> Ext
     }
     let uploads = cache(|c| c.uploads);
     let cameras_changed = components(views, scene, &mut sent, uploads, &mut extras, &mut lap);
+    // `Lightmapping.bake()` after the renderers and lights it gathers are up to date.
+    views.pump_bake(scene);
     // Gizmo lines belong to the camera they were presented for, until the next frame of them.
     let frame = platypus_engine_api::gizmos::take_frame();
     if frame.is_some() || cameras_changed {
@@ -570,6 +574,7 @@ fn components(
                             Value::String(d.spot_shape.clone()),
                             n(d.aspect_ratio.max(1e-3)),
                             n(d.shadow_distance.max(0.0)),
+                            Value::Bool(d.bake_mode == "baked"),
                         ],
                     )
                 },
@@ -619,7 +624,8 @@ fn components(
                     |k| k.0 == *d && k.1 == *m,
                     || (d.clone(), m.clone()),
                     |views| {
-                        let renderer = renderer(object, d.mesh, m, &d.shadow_casting_mode)?;
+                        let renderer =
+                            renderer(object, d.mesh, m, &d.shadow_casting_mode, d.contribute_gi)?;
                         views.set_renderer(r.0, renderer, None);
                         Ok(())
                     },
@@ -670,7 +676,7 @@ fn components(
                             .iter()
                             .map(|p| Mat4::from_cols_array(&p.map(|v| v as f32)))
                             .collect();
-                        let renderer = renderer(object, d.mesh, m, &d.shadow_casting_mode)?;
+                        let renderer = renderer(object, d.mesh, m, &d.shadow_casting_mode, false)?;
                         views.set_renderer(id, renderer, Some(Skin { bones, bindposes }));
                         Ok(())
                     },

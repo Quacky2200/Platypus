@@ -4225,10 +4225,12 @@ dependencies = [
  "platypus_acoustics",
  "platypus_animation",
  "platypus_audio",
+ "platypus_bake",
  "platypus_components",
  "platypus_core",
  "platypus_engine_api",
  "platypus_kinds",
+ "platypus_math",
  "platypus_net",
  "platypus_net_quic",
  "platypus_pack",
@@ -4267,6 +4269,13 @@ dependencies = [
  "platypus_core",
  "symphonia",
  "tracing",
+]
+
+[[package]]
+name = "platypus_bake"
+version = "0.1.0"
+dependencies = [
+ "platypus_core",
 ]
 
 [[package]]
@@ -4402,6 +4411,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "lyon_tessellation",
+ "platypus_bake",
  "platypus_core",
  "platypus_render_api",
  "pollster",

@@ -1633,6 +1633,12 @@ Research and design: [docs/research/networking-and-files.md](docs/research/netwo
 ## M7 — Lighting
 
 - [ ] Baked lighting (lightmaps), light and reflection probes
+  - [x] Probe bake (2026-11-09, `docs/baking.md`): `Lightmapping.bake()`, a CPU path tracer
+    (`platypus_bake`) filling a grid of ambient cubes from `contributeGi` meshes and `bakeMode:
+    "baked"` lights with sky and bounced light, sampled in `world.wgsl`; `M7-BAKE-01..10`
+  - [ ] UV lightmaps (a second UV set, an unwrapper, an atlas per mesh), saving a bake with the
+    scene, baked specular (mixed lights), baked reflection probes saved to disk (`refreshMode:
+    "once"` captures at start)
 - [ ] Global illumination: bounced light and colour bleeding computed, not faked with bounce
   lights (`Light.bounceIntensity`, Unity's): baked with the lightmaps first, then a realtime
   approximation (virtual point lights from shadow-map hits, or probe volumes); the Cornell

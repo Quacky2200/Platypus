@@ -863,6 +863,7 @@ declare class Light :: aspectRatio: number;
 declare class Light :: beamIntensity: number;
 declare class Light :: color: Color;
 declare class Light :: cullingMask: number;
+declare class Light :: get bakeMode(): "realtime" | "baked";
 declare class Light :: get shadows(): "none" | "hard" | "soft";
 declare class Light :: get spotShape(): "cone" | "pyramid";
 declare class Light :: get type(): "directional" | "point" | "spot";
@@ -873,6 +874,7 @@ declare class Light :: intensity: number;
 declare class Light :: range: number;
 declare class Light :: readonly gameObject: GameObject;
 declare class Light :: readonly transform: Transform;
+declare class Light :: set bakeMode(v: string);
 declare class Light :: set shadows(v: string);
 declare class Light :: set spotShape(v: string);
 declare class Light :: set type(v: string);
@@ -1013,6 +1015,7 @@ declare class MeshCollider :: setPoints(points: readonly Vector3[]): void;
 declare class MeshCollider :: static attach(object: GameObject): MeshCollider;
 declare class MeshCollider :: static findOn(object: GameObject): MeshCollider;
 declare class MeshRenderer
+declare class MeshRenderer :: contributeGi: boolean;
 declare class MeshRenderer :: get shadowCastingMode(): "on" | "off";
 declare class MeshRenderer :: getComponent<T>(cls: { prototype: T }): T | undefined;
 declare class MeshRenderer :: material: Material | null;
@@ -2339,6 +2342,7 @@ declare module "@platypus/engine" :: export import Keyframe = globalThis.Keyfram
 declare module "@platypus/engine" :: export import LODGroup = globalThis.LODGroup;
 declare module "@platypus/engine" :: export import LayerMask = globalThis.LayerMask;
 declare module "@platypus/engine" :: export import Light = globalThis.Light;
+declare module "@platypus/engine" :: export import Lightmapping = globalThis.Lightmapping;
 declare module "@platypus/engine" :: export import LineRenderer = globalThis.LineRenderer;
 declare module "@platypus/engine" :: export import LineRenderer2D = globalThis.LineRenderer2D;
 declare module "@platypus/engine" :: export import LoadSceneMode = globalThis.LoadSceneMode;
@@ -2753,6 +2757,19 @@ declare namespace LayerMask :: function getMask(n0?: string, n1?: string, n2?: s
 declare namespace LayerMask :: function getMask(options?: { n0?: string; n1?: string; n2?: string; n3?: string }): number;
 declare namespace LayerMask :: function layerToName(layer: number): string;
 declare namespace LayerMask :: function nameToLayer(name: string): number;
+declare namespace Lightmapping
+declare namespace Lightmapping :: const boundsMax: Vector3;
+declare namespace Lightmapping :: const boundsMin: Vector3;
+declare namespace Lightmapping :: const error: string;
+declare namespace Lightmapping :: const isBaked: boolean;
+declare namespace Lightmapping :: const isBaking: boolean;
+declare namespace Lightmapping :: const progress: number;
+declare namespace Lightmapping :: function bake(): void;
+declare namespace Lightmapping :: function clear(): void;
+declare namespace Lightmapping :: function setBounds(min: Vector3, max: Vector3): void;
+declare namespace Lightmapping :: let bounces: number;
+declare namespace Lightmapping :: let samples: number;
+declare namespace Lightmapping :: let spacing: number;
 declare namespace LoadSceneMode
 declare namespace LoadSceneMode :: function name(index: number): LoadSceneMode;
 declare namespace LoadSceneMode :: function parse(name: string): number;

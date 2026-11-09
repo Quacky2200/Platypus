@@ -5041,3 +5041,96 @@ fn lod_cross_fade_levels_share_the_pixels_without_gaps() {
     assert_eq!(empty, empty_whole, "gaps in the cross-fade");
     assert!(red > 100 && blue > 100 && red + blue >= red_only - 4);
 }
+
+// M7-BAKE-08
+#[test]
+fn baked_probes_light_surfaces_in_place_of_the_ambient_colour() {
+    use platypus_render::world::baked::{Baked, BakedLighting};
+    use platypus_render::{MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (64, 64);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        Mat4::from_translation(Vec3::new(0.0, 0.0, 3.0)),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    let mut red_pixels = |baked: Option<&BakedLighting>| {
+        assert!(world.set_baked(&gpu, baked));
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.0; 3];
+        v.meshes = vec![MeshInstance {
+            mesh: primitive_id("cube").unwrap(),
+            color: [1.0, 1.0, 1.0, 1.0],
+            smoothness: 0.0,
+            ..Default::default()
+        }];
+        world.render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 60 && p[1] < 20 && p[2] < 20)
+            .count()
+    };
+    // A 2 x 2 x 2 grid round the cube: red light in every face of every cube, except the
+    // +z faces (towards the camera), which are blue.
+    let faces = (0..8)
+        .flat_map(|_| {
+            (0..6).map(|k| {
+                if k == 4 {
+                    [0.0, 0.0, 1.0]
+                } else {
+                    [1.0, 0.0, 0.0]
+                }
+            })
+        })
+        .collect();
+    let baked = BakedLighting {
+        id: 1,
+        data: std::sync::Arc::new(Baked {
+            min: Vec3::splat(-2.0),
+            spacing: 4.0,
+            dims: [2, 2, 2],
+            faces,
+        }),
+    };
+    assert_eq!(red_pixels(None), 0, "no light at all without a bake");
+    // The cube's front face is blue (+z) and its sides barely show: not red, but lit.
+    let blue_front = {
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.0; 3];
+        v.meshes = vec![MeshInstance {
+            mesh: primitive_id("cube").unwrap(),
+            smoothness: 0.0,
+            ..Default::default()
+        }];
+        assert!(world.set_baked(&gpu, Some(&baked)));
+        world.render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[2] > 60 && p[0] < 20 && p[1] < 20)
+            .count()
+    };
+    assert!(
+        blue_front > 400,
+        "the front face takes the +z cube face: {blue_front}"
+    );
+    assert!(world.set_baked(&gpu, None));
+}

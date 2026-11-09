@@ -80,6 +80,7 @@ pub const TAGS: &[(&str, Tier)] = &[
     ("GraphicsSettings", Tier::World3d),
     ("LODGroup", Tier::World3d),
     ("Light", Tier::World3d),
+    ("Lightmapping", Tier::World3d),
     ("LineRenderer", Tier::World3d),
     ("Material", Tier::World3d),
     ("Mesh", Tier::World3d),

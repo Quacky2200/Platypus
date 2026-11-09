@@ -29,6 +29,7 @@ pub mod event_list;
 pub mod gizmos;
 pub mod input;
 pub mod layers;
+pub mod lightmapping;
 pub mod log;
 pub mod network;
 pub mod objects;
@@ -82,6 +83,7 @@ pub fn manifests() -> Vec<String> {
         random::rng_api::MANIFEST.to_json(),
         random::random_api::MANIFEST.to_json(),
         layers::layer_mask_api::MANIFEST.to_json(),
+        lightmapping::lightmapping_api::MANIFEST.to_json(),
         objects::hide_flags_api::MANIFEST.to_json(),
         log::debug_api::MANIFEST.to_json(),
         log::log_api::MANIFEST.to_json(),

@@ -94,6 +94,13 @@ pub const COMPONENTS: &[Component] = &[
                 doc: r#"How far from the camera in metres it still casts shadows (0: as far as the quality's shadow distance; a spot or point light counts its range)."#,
             },
             Field {
+                ts: r#"bakeMode"#,
+                rs: r#"bake_mode"#,
+                ty: r#"enum:realtime|baked"#,
+                default: Dv::Str(r#"realtime"#),
+                doc: r#"`realtime` lights live; `baked` is part of the lighting bake (`Lightmapping.bake()`) and, once baked, not drawn live."#,
+            },
+            Field {
                 ts: r#"cullingMask"#,
                 rs: r#"culling_mask"#,
                 ty: r#"mask"#,
@@ -794,6 +801,13 @@ pub const COMPONENTS: &[Component] = &[
                 ty: r#"enum:on|off"#,
                 default: Dv::Str(r#"on"#),
                 doc: r#"Whether it casts shadows (Unity's `shadowCastingMode`: `on` or `off`)."#,
+            },
+            Field {
+                ts: r#"contributeGi"#,
+                rs: r#"contribute_gi"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(false),
+                doc: r#"Takes part in the lighting bake (`Lightmapping.bake()`): its surfaces block baked lights and bounce their light on."#,
             },
         ],
         skip_save: &[],

@@ -12,6 +12,7 @@
 //! they blend over what's behind them. Textures are either the frame's (UI panels,
 //! passed to each render) or kept by the renderer ([`WorldRenderer::set_texture`]).
 
+pub mod baked;
 pub mod bloom;
 mod bone_pack;
 pub mod cull;
@@ -1057,6 +1058,12 @@ struct GpuGlobals {
     cloud_color: [f32; 4],
     /// xy: the wind's offset; z: the fade distance; w: 1 when on.
     cloud_move: [f32; 4],
+    /// Baked lighting: xyz the first probe's position, w 1 when on (all zero: off).
+    bake_min: [f32; 4],
+    /// x: 1 / the probe spacing.
+    bake_scale: [f32; 4],
+    /// xyz: probes along each axis.
+    bake_dims: [f32; 4],
     local_fogs: [GpuFogVolume; MAX_FOG_VOLUMES],
 }
 
@@ -1292,6 +1299,10 @@ pub struct WorldRenderer {
     /// Mirrors' reflection textures, by mirror, with their sizes.
     reflection_targets: Vec<Option<(wgpu::TextureView, (u32, u32))>>,
     env_sampler: wgpu::Sampler,
+    /// The baked light probes in use ([`WorldRenderer::set_baked`]) and the stand-in bound
+    /// when there are none.
+    baked: Option<baked::BakedGpu>,
+    baked_placeholder: wgpu::TextureView,
     /// How bright reflections and sky light are (Unity's `reflectionIntensity`).
     pub environment_intensity: f32,
     /// Ambient light from the sky (Unity's `ambientMode` skybox) rather than each view's
@@ -1541,6 +1552,17 @@ impl WorldRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // Baked light probes.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: lit,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let volume = volume::VolumePass::new(device, &module, &globals_layout, &shadow_layout);
@@ -1755,6 +1777,8 @@ impl WorldRenderer {
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             }),
+            baked: None,
+            baked_placeholder: baked::placeholder(gpu),
             environment_intensity: 1.0,
             ambient_from_sky: true,
             texture_layout,
@@ -2281,6 +2305,19 @@ impl WorldRenderer {
             self.sky = sky;
             self.sky_dirty = true;
         }
+    }
+
+    /// Lights surfaces with baked light probes in place of the ambient colour or the sky's
+    /// light (`None`: back to those). Returns false, changing nothing, for a grid too wide
+    /// for a texture ([`baked::fits`]). The same `id` is not uploaded twice.
+    pub fn set_baked(&mut self, gpu: &Gpu, baked: Option<&baked::BakedLighting>) -> bool {
+        match baked {
+            None => self.baked = None,
+            Some(b) if !baked::fits(&b.data) => return false,
+            Some(b) if self.baked.as_ref().is_some_and(|g| g.id == b.id) => {}
+            Some(b) => self.baked = Some(baked::upload(gpu, b.id, &b.data, false)),
+        }
+        true
     }
 
     pub fn sky(&self) -> Option<&Sky> {
@@ -3852,6 +3889,11 @@ impl WorldRenderer {
             };
             globals.set_fog(self.pipeline_fog(view.fog).as_ref());
             globals.set_clouds(view.clouds.as_ref());
+            if let Some(b) = &self.baked {
+                globals.bake_min = [b.min.x, b.min.y, b.min.z, 1.0];
+                globals.bake_scale = [1.0 / b.spacing, 0.0, 0.0, 0.0];
+                globals.bake_dims = [b.dims[0] as f32, b.dims[1] as f32, b.dims[2] as f32, 0.0];
+            }
             globals.set_fog_volumes(&view.fog_volumes);
             gpu.queue.write_buffer(
                 &self.globals,
@@ -3969,6 +4011,14 @@ impl WorldRenderer {
                     wgpu::BindGroupEntry {
                         binding: 3,
                         resource: wgpu::BindingResource::Sampler(&self.env_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::TextureView(
+                            self.baked
+                                .as_ref()
+                                .map_or(&self.baked_placeholder, |b| &b.view),
+                        ),
                     },
                 ],
             })

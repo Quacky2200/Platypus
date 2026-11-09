@@ -56,6 +56,11 @@ struct Globals {
     cloud: vec4<f32>,
     cloud_color: vec4<f32>,
     cloud_move: vec4<f32>,
+    // Baked lighting: xyz the first probe's position, w 1 when on; x of the next is 1 / the
+    // probe spacing; xyz of the last the probes along each axis.
+    bake_min: vec4<f32>,
+    bake_scale: vec4<f32>,
+    bake_dims: vec4<f32>,
     local_fogs: array<LocalFog, 8>,
 };
 
@@ -155,6 +160,9 @@ struct Light {
 @group(2) @binding(2) var env_map: texture_cube<f32>;
 @group(2) @binding(3) var env_samp: sampler;
 @group(2) @binding(4) var local_shadows: texture_depth_2d_array;
+// Baked ambient cubes (`platypus_bake`): six blocks along x, one per cube face, each
+// `bake_dims.x` probes wide.
+@group(2) @binding(6) var baked: texture_3d<f32>;
 // The sun's cascades (4 slots), then spot and point lights' layers.
 @group(2) @binding(5) var<storage, read> shadow_matrices: array<mat4x4<f32>>;
 
@@ -1367,9 +1375,32 @@ fn environment(dir: vec3<f32>, roughness: f32, m: MeshInstance, p: vec3<f32>) ->
     return textureSampleLevel(env_map, env_samp, dir, lod).rgb * g.env.y;
 }
 
-// Light from all around reaching a surface facing `n`: the sky's blurriest mip, or the
-// ambient colour.
-fn ambient_light(n: vec3<f32>) -> vec3<f32> {
+// The baked light at `p` for a surface facing `n`: the eight probes round it blended by the
+// texture's trilinear filter (inside each face's block, which clamps at its ends), each
+// cube read by the normal's squared components.
+fn baked_ambient(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    let dims = g.bake_dims.xyz;
+    let at = clamp((p - g.bake_min.xyz) * g.bake_scale.x, vec3<f32>(0.0), dims - vec3<f32>(1.0));
+    let face = vec3<f32>(
+        select(0.0, 1.0, n.x < 0.0),
+        select(2.0, 3.0, n.y < 0.0),
+        select(4.0, 5.0, n.z < 0.0),
+    );
+    let u = (face * dims.x + at.x + 0.5) / (6.0 * dims.x);
+    let v = (at.y + 0.5) / dims.y;
+    let w = (at.z + 0.5) / dims.z;
+    let weights = n * n;
+    return textureSampleLevel(baked, env_samp, vec3<f32>(u.x, v, w), 0.0).rgb * weights.x
+        + textureSampleLevel(baked, env_samp, vec3<f32>(u.y, v, w), 0.0).rgb * weights.y
+        + textureSampleLevel(baked, env_samp, vec3<f32>(u.z, v, w), 0.0).rgb * weights.z;
+}
+
+// Light from all around reaching a surface facing `n`: baked light, the sky's blurriest
+// mip, or the ambient colour.
+fn ambient_light(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    if (g.bake_min.w > 0.5) {
+        return baked_ambient(n, p);
+    }
     if (g.env.w < 0.5) {
         return g.ambient.rgb;
     }
@@ -1622,7 +1653,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     } else {
         reflected = environment(reflect(-v, n), roughness, m, in.world);
     }
-    diffuse += albedo * ambient_light(n) * occlusion;
+    diffuse += albedo * ambient_light(n, in.world) * occlusion;
     specular += env_brdf * reflected * occlusion;
     if (mode == 3u) {
         // Transparent: the diffuse fades with the alpha, highlights and reflections

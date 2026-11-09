@@ -878,6 +878,7 @@ fn apply_world_view(
         world.shadow_cascades,
     ) = view.shadow_settings;
     world.set_sky(view.sky);
+    world.set_baked(gpu, view.baked.as_ref());
     let q = view.quality;
     world.msaa = q.msaa;
     world.render_scale = q.render_scale;
