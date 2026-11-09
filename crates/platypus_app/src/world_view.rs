@@ -125,9 +125,42 @@ struct LodGroup {
     renderers: Vec<Vec<u32>>,
     /// A level shown whatever the distance (`ForceLOD`).
     forced: Option<usize>,
+    /// The share of a transition height over which two levels dither into each other
+    /// (`fadeTransitionWidth`; 0: they swap).
+    fade_width: f32,
 }
 
 impl LodGroup {
+    /// The levels to draw at a relative screen height, each with how much of it shows
+    /// (1 whole) and whether it is the one fading in. Close to a transition the level
+    /// above fades out while the next fades in, over `fade_width` of the height below the
+    /// transition; the last level fades out into nothing.
+    fn shown(&self, height: f32, minimum: usize) -> Vec<(usize, f32, bool)> {
+        let Some(level) = self.level(height, minimum) else {
+            // Below the last height: nothing, but the last level fades out first.
+            let last = self.renderers.len().saturating_sub(1);
+            return self.fade_out_of(last, height).into_iter().collect();
+        };
+        let mut shown = vec![(level, 1.0, false)];
+        // A level above this one still fading out?
+        if self.forced.is_none()
+            && level > minimum
+            && let Some((_, f, _)) = self.fade_out_of(level - 1, height)
+        {
+            shown[0] = (level, 1.0 - f, true);
+            shown.push((level - 1, f, false));
+        }
+        shown
+    }
+
+    /// Level `i` fading out under its transition height: how much of it still shows.
+    fn fade_out_of(&self, i: usize, height: f32) -> Option<(usize, f32, bool)> {
+        let top = *self.heights.get(i)?;
+        let low = top * (1.0 - self.fade_width);
+        (self.fade_width > 0.0 && height < top && height >= low)
+            .then(|| (i, ((height - low) / (top - low)).clamp(0.0, 1.0), false))
+    }
+
     /// The level to show at a relative screen height (`None`: culled). `minimum` is
     /// `QualitySettings.maximumLODLevel`: more detailed levels are skipped, down to the
     /// last one.
@@ -1372,7 +1405,7 @@ impl WorldViews {
             }
             // `light component object type [r g b] intensity range spotAngle innerSpotAngle
             // haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask
-            // volumetricIntensity spotShape(cone|pyramid) aspectRatio`
+            // volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance`
             "light" => {
                 let kind = match args.get(2).and_then(Value::as_str) {
                     Some("directional") => LightKind::Directional,
@@ -1414,6 +1447,7 @@ impl WorldViews {
                         Some(mode @ ("hard" | "soft")) => Some(Shadows {
                             soft: mode == "soft",
                             strength: num(11).unwrap_or(1.0).clamp(0.0, 1.0),
+                            distance: num(16).unwrap_or(0.0).max(0.0),
                         }),
                         _ => None,
                     },
@@ -1537,6 +1571,7 @@ impl WorldViews {
                         heights,
                         renderers,
                         forced,
+                        fade_width: num(6).unwrap_or(0.0).clamp(0.0, 1.0),
                     },
                 );
             }
@@ -1976,6 +2011,8 @@ impl WorldViews {
                     double_sided: r.extras.double_sided,
                     bones: skinned.get(&id).copied(),
                     visibility_key: self.culling.key(id),
+                    lod_fade: 1.0,
+                    lod_fade_in: false,
                 };
                 Some(Tagged {
                     renderer: Some(id),
@@ -2120,19 +2157,26 @@ impl WorldViews {
                 let shows = |layer: u8, at: Vec3| camera.shows(layer, at, position, forward);
                 // Renderers in a LOD group's other levels (or all of them when it's culled).
                 let mut lod_hidden = std::collections::HashSet::new();
+                // Renderers dithering in or out between two levels: how much shows, and
+                // whether it's the one coming in.
+                let mut lod_fades: std::collections::HashMap<u32, (f32, bool)> =
+                    std::collections::HashMap::new();
                 for &(at, size, group) in &lods {
                     let height =
                         camera.screen_height(size, at.distance(position)) * self.quality.lod_bias;
-                    let level = group.level(height, self.quality.maximum_lod_level);
+                    let shown = group.shown(height, self.quality.maximum_lod_level);
                     for (i, level_renderers) in group.renderers.iter().enumerate() {
-                        if Some(i) != level {
+                        if !shown.iter().any(|s| s.0 == i) {
                             lod_hidden.extend(level_renderers.iter().copied());
                         }
                     }
-                    // Ones also in the shown level stay.
-                    if let Some(l) = level {
+                    // Ones also in a shown level stay.
+                    for &(l, fade, coming) in &shown {
                         for r in &group.renderers[l] {
                             lod_hidden.remove(r);
+                            if fade < 1.0 || coming {
+                                lod_fades.insert(*r, (fade, coming));
+                            }
                         }
                     }
                 }
@@ -2208,9 +2252,17 @@ impl WorldViews {
                         .iter()
                         .filter(|m| shows(m.layer, m.at))
                         .filter(|m| m.renderer.is_none_or(|r| !lod_hidden.contains(&r)))
-                        .map(|m| MeshInstance {
-                            layer: m.layer,
-                            ..m.item
+                        .map(|m| {
+                            let (lod_fade, lod_fade_in) = m
+                                .renderer
+                                .and_then(|r| lod_fades.get(&r).copied())
+                                .unwrap_or((1.0, false));
+                            MeshInstance {
+                                layer: m.layer,
+                                lod_fade,
+                                lod_fade_in,
+                                ..m.item
+                            }
                         })
                         .collect(),
                     lights: lights.clone(),
@@ -2973,6 +3025,76 @@ mod tests {
         views.apply("quality", &quality).unwrap();
         assert_eq!(level(&mut scene, &views, -1.5), ["simple"]); // M5-LOD-03
         assert!(level(&mut scene, &views, -30.0).is_empty());
+    }
+
+    // M5-LOD-04
+    #[test]
+    fn lod_levels_dither_into_each_other_in_the_fade_zone() {
+        let n = Value::from;
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        scene
+            .apply("create", &[n(1.0), "camera".into(), Value::Null])
+            .unwrap();
+        scene
+            .apply("create", &[n(2.0), "tree".into(), Value::Null])
+            .unwrap();
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        // Heights 0.5 and 0.1, each transition dithering over half its height.
+        let levels = Value::Array(vec![
+            Value::Array(vec![n(20.0)]),
+            Value::Array(vec![n(21.0)]),
+        ]);
+        views
+            .apply(
+                "lodGroup",
+                &[
+                    n(30.0),
+                    n(2.0),
+                    n(2.0),
+                    Value::Array(vec![n(0.5), n(0.1)]),
+                    levels,
+                    n(-1.0),
+                    n(0.5),
+                ],
+            )
+            .unwrap();
+        for (id, red) in [(20.0, 1.0), (21.0, 0.0)] {
+            views
+                .apply(
+                    "meshRenderer",
+                    &[
+                        n(id),
+                        n(2.0),
+                        "cube".into(),
+                        Value::Array(vec![n(red), n(0.0), n(1.0 - red), n(1.0)]),
+                    ],
+                )
+                .unwrap();
+        }
+        let seen =
+            |scene: &mut ScriptScene, views: &WorldViews, z: f64| -> Vec<(bool, f32, bool)> {
+                let at = Value::Array(vec![n(0.0), n(0.0), n(z)]);
+                scene.apply("local", &[n(2.0), at]).unwrap();
+                scene.scene.update_world();
+                views
+                    .views(scene, (100, 100), &[])
+                    .remove(0)
+                    .meshes
+                    .iter()
+                    .map(|m| (m.color[0] > 0.5, m.lod_fade, m.lod_fade_in))
+                    .collect()
+            };
+        // Well inside the first level: whole, no dither.
+        assert_eq!(seen(&mut scene, &views, -1.5), [(true, 1.0, false)]);
+        // 0.35 of the view: the detailed level is 40% there, the simple one 60%.
+        let mut both = seen(&mut scene, &views, -5.0);
+        both.sort_by_key(|b| std::cmp::Reverse(b.0));
+        assert_eq!(both.len(), 2);
+        assert!(both[0].0 && (both[0].1 - 0.4).abs() < 0.02 && !both[0].2);
+        assert!(!both[1].0 && (both[1].1 - 0.6).abs() < 0.02 && both[1].2);
     }
 
     // M7-CLOUD-02

@@ -371,6 +371,20 @@ pub struct Shadows {
     pub soft: bool,
     /// 0 (none) to 1 (fully dark where shadowed).
     pub strength: f32,
+    /// How far from the camera this light still casts shadows, in metres (0: as far as
+    /// the quality's shadow distance; a spot or point light counts its range, so one
+    /// whose lit sphere is wholly past it casts none).
+    pub distance: f32,
+}
+
+impl Default for Shadows {
+    fn default() -> Self {
+        Self {
+            soft: false,
+            strength: 1.0,
+            distance: 0.0,
+        }
+    }
 }
 
 /// One mesh drawn in the world.
@@ -418,6 +432,10 @@ pub struct MeshInstance {
     /// Non-zero: report whether it was seen this frame ([`WorldRenderer::seen`]), drawn by a
     /// view or into a shadow map. Animation culling asks.
     pub visibility_key: u32,
+    /// LOD cross-fade: the share of its pixels drawn, dithered (1: all). The level fading
+    /// in sets `lod_fade_in` so the two levels' pixels never overlap or leave gaps.
+    pub lod_fade: f32,
+    pub lod_fade_in: bool,
 }
 
 impl Default for MeshInstance {
@@ -443,11 +461,18 @@ impl Default for MeshInstance {
             double_sided: false,
             bones: None,
             visibility_key: 0,
+            lod_fade: 1.0,
+            lod_fade_in: false,
         }
     }
 }
 
 impl MeshInstance {
+    /// `GpuMesh::layer.w`: the dither share in 0..=255, bit 8 for the level fading in.
+    fn lod_fade_bits(&self) -> u32 {
+        (self.lod_fade.clamp(0.0, 1.0) * 255.0).round() as u32 | (u32::from(self.lod_fade_in) << 8)
+    }
+
     /// Drawn in the see-through pass (blended back to front) rather than the opaque one.
     pub fn blended(&self) -> bool {
         self.glow != MeshGlow::None
@@ -3411,7 +3436,7 @@ impl WorldRenderer {
                             RenderMode::Fade => 2,
                             RenderMode::Transparent => 3,
                         },
-                        0,
+                        m.lod_fade_bits(),
                     ],
                     specular: m.specular.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]),
                     maps: [

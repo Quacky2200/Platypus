@@ -628,6 +628,9 @@ declare class ContactPoint2D :: readonly relativeVelocity: Vector2;
 declare class ContactPoint2D :: readonly rigidbody: Rigidbody2D | null;
 declare class ContactPoint2D :: readonly separation: number;
 declare class ContactPoint2D :: readonly tangentImpulse: number;
+declare class DOMException extends Error
+declare class DOMException extends Error :: constructor(message?: string, name?: string);
+declare class DOMException extends Error :: readonly code: number;
 declare class DateTime
 declare class DateTime :: add(s: TimeSpan): DateTime;
 declare class DateTime :: addDays(days: number): DateTime;
@@ -841,6 +844,7 @@ declare class LODGroup
 declare class LODGroup :: addLod(screenRelativeTransitionHeight: number): void;
 declare class LODGroup :: addLodRenderer(lod: number, renderer: MeshRenderer): void;
 declare class LODGroup :: clearLods(): void;
+declare class LODGroup :: fadeTransitionWidth: number;
 declare class LODGroup :: forceLod(index: number): void;
 declare class LODGroup :: forced: number;
 declare class LODGroup :: getComponent<T>(cls: { prototype: T }): T | undefined;
@@ -872,6 +876,7 @@ declare class Light :: readonly transform: Transform;
 declare class Light :: set shadows(v: string);
 declare class Light :: set spotShape(v: string);
 declare class Light :: set type(v: string);
+declare class Light :: shadowDistance: number;
 declare class Light :: shadowStrength: number;
 declare class Light :: spotAngle: number;
 declare class Light :: static at(index: number): Light;
@@ -2292,6 +2297,7 @@ declare module "@platypus/engine" :: export import ContactPoint = globalThis.Con
 declare module "@platypus/engine" :: export import ContactPoint2D = globalThis.ContactPoint2D;
 declare module "@platypus/engine" :: export import Cursor = globalThis.Cursor;
 declare module "@platypus/engine" :: export import CursorLockMode = globalThis.CursorLockMode;
+declare module "@platypus/engine" :: export import DOMException = globalThis.DOMException;
 declare module "@platypus/engine" :: export import DOMRect = globalThis.DOMRect;
 declare module "@platypus/engine" :: export import DateTime = globalThis.DateTime;
 declare module "@platypus/engine" :: export import Debug = globalThis.Debug;

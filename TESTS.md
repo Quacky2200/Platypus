@@ -563,6 +563,9 @@ layout pass):
 | M5-LAY-04 | JS unit | `Light.cullingMask`, `ReflectionProbe.cullingMask` and `Mirror.cullingMask` go out with their ops, unsigned (all layers by default). |
 | M5-LOD-01 | Unit | A LOD group shows its detailed renderer up close, the simple one farther off and nothing when tiny; `lodBias` 2 keeps detail twice as far; a forced level wins at any distance. |
 | M5-LOD-03 | Rust unit | `QualitySettings.maximumLodLevel` skips the more detailed LOD levels (a culled group stays culled). |
+| M5-LOD-04 | Rust unit | With `fadeTransitionWidth`, the level above a LOD transition dithers out while the next dithers in over that share of the height (complementary shares); outside it levels draw whole (`world_view.rs`). |
+| M5-LOD-05 | Integration | Cross-fading meshes (`MeshInstance::lod_fade` / `lod_fade_in`) share the pixels of one cube with no gaps, half dithered out is about half the pixels (`platypus_render` `tests/world.rs`). |
+| M5-CUL-03 | Unit | `Shadows::distance`: a spot or point light whose lit sphere is wholly past it casts no shadow; the sun's shortens its cascades but never lengthens them (`shadows.rs`). |
 | M5-LOD-02 | JS unit | `LODGroup` sends transition heights and renderer ids per level, hands out copies, forces levels and refuses heights that go up. |
 | M5-DSP-01 | Unit | Window modes this platform lacks fall back to the nearest it has (no exclusive fullscreen on Wayland, only fullscreen on phones); mode names round-trip. |
 | M5-DSP-02 | Unit | Saved display settings override the manifest's `platypus.display`; bad values are ignored; saving and reading back is exact. |

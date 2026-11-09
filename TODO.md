@@ -1331,6 +1331,8 @@ for GameObjects and scene serialization (M5.a/b), which it reuses — see "Hot r
       (above); per-light range culling done (with frustum culling); per-light
       range culling (skip lights whose range doesn't reach the view); shadow distance per
       light; particle systems and sprites culled by distance too
+      (`Light.shadowDistance` done 2026-11-09, `M5-CUL-03`; sprites and particles already
+      follow `layerCullDistances`)
     - [x] Frustum culling (`world/cull.rs`): meshes by their local bounds (kept per
       uploaded mesh) moved by their model, quads (sprites, particles, panels) by the unit
       quad, point and spot lights by the sphere they reach; every view, mirror and probe
@@ -1345,8 +1347,11 @@ for GameObjects and scene serialization (M5.a/b), which it reuses — see "Hot r
       `examples/layers` (`M5-LOD-01`, `M5-LOD-02`)
     - [x] `QualitySettings.maximumLodLevel` (2026-11-09; named `maximumLodLevel` by the
       macro's casing, `M5-LOD-03`)
-    - [ ] LOD cross-fade (dithered); bounds-based
-      group size and reference point (now the object's origin and a given size)
+    - [x] LOD cross-fade (2026-11-09): `LODGroup.fadeTransitionWidth` dithers two levels
+      into each other under a transition height (screen-space noise, complementary, no
+      time state); shadows still cast from both levels (`M5-LOD-04`, `M5-LOD-05`)
+    - [ ] Bounds-based group size and reference point (now the object's origin and a
+      given size)
     - [ ] Occlusion culling later (GPU depth pyramid / Hi-Z), for big scenes
 - [x] **M5.d** The rest of scene, assets and rendering (done 2026-10-17; the unticked items
   below are follow-ups for later):

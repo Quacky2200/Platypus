@@ -94,7 +94,8 @@ struct MeshInstance {
     // The probe's half extents, and 1 for box projection.
     probe_box: vec4<f32>,
     // x: its layer's bit, for lights' masks; y: its maps (MAP_* bits); z: its render
-    // mode (0 opaque, 1 cutout, 2 fade, 3 transparent).
+    // mode (0 opaque, 1 cutout, 2 fade, 3 transparent); w: LOD cross-fade, the share drawn
+    // in 0..255 and bit 8 for the level fading in.
     layer: vec4<u32>,
     // rgb: the specular colour; w: 1 for the specular workflow.
     specular: vec4<f32>,
@@ -1459,6 +1460,16 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let detail_texel = textureSample(detail_map, samp, in.detail_uv);
     if (clipped(in.world)) {
         discard;
+    }
+    // LOD cross-fade: a screen-space dither; the level coming in takes the pixels the
+    // one going out leaves.
+    let lod_share = f32(m.layer.w & 255u) / 255.0;
+    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let coming = (m.layer.w & 256u) != 0u;
+        if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
+            discard;
+        }
     }
     let maps = m.layer.y;
     let mode = m.layer.z;

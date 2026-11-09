@@ -87,6 +87,13 @@ pub const COMPONENTS: &[Component] = &[
                 doc: r#"How dark its shadows are, 0 to 1."#,
             },
             Field {
+                ts: r#"shadowDistance"#,
+                rs: r#"shadow_distance"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"How far from the camera in metres it still casts shadows (0: as far as the quality's shadow distance; a spot or point light counts its range)."#,
+            },
+            Field {
                 ts: r#"cullingMask"#,
                 rs: r#"culling_mask"#,
                 ty: r#"mask"#,
@@ -942,6 +949,13 @@ pub const COMPONENTS: &[Component] = &[
                 ty: r#"i32"#,
                 default: Dv::Int(-1),
                 doc: r#"The level always shown (-1: chosen by distance)."#,
+            },
+            Field {
+                ts: r#"fadeTransitionWidth"#,
+                rs: r#"fade_transition_width"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"How much of the screen height below each transition two levels dither into each other (0 to 1 of the transition height; 0: they swap at once)."#,
             },
         ],
         skip_save: &[r#"forced"#],

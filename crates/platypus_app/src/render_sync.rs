@@ -569,6 +569,7 @@ fn components(
                             n(d.volumetric_intensity.max(0.0)),
                             Value::String(d.spot_shape.clone()),
                             n(d.aspect_ratio.max(1e-3)),
+                            n(d.shadow_distance.max(0.0)),
                         ],
                     )
                 },
@@ -904,6 +905,7 @@ fn components(
                             arr(&heights),
                             levels,
                             n(f64::from(d.forced)),
+                            n(d.fade_transition_width),
                         ],
                     )
                 },

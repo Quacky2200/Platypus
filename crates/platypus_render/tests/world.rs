@@ -820,6 +820,7 @@ fn directional_shadows() {
         shadows: Some(Shadows {
             soft: true,
             strength: 0.9,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -1216,6 +1217,7 @@ fn quality_low_and_high() {
             shadows: Some(Shadows {
                 soft: true,
                 strength: 0.85,
+                ..Default::default()
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
@@ -1370,6 +1372,7 @@ fn light_and_mirror_culling_masks() {
             shadows: Some(Shadows {
                 soft: true,
                 strength: 0.9,
+                ..Default::default()
             }),
             culling_mask: 0b011,
             volumetric: 1.0,
@@ -1470,6 +1473,7 @@ fn frustum_culling_skips_what_cameras_cant_see_but_keeps_its_shadows() {
             shadows: Some(Shadows {
                 soft: false,
                 strength: 1.0,
+                ..Default::default()
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
@@ -1691,6 +1695,7 @@ fn skinned_meshes_are_culled_by_their_bones_and_leave_shadow_maps_they_miss() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -2048,6 +2053,7 @@ fn material_maps_and_rendering_modes() {
         shadows: Some(Shadows {
             soft: true,
             strength: 0.9,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -2316,6 +2322,7 @@ fn cascaded_sun_spot_and_point_light_shadows() {
     let shadows = Some(Shadows {
         soft: true,
         strength: 1.0,
+        ..Default::default()
     });
     let eye = Vec3::new(0.0, 3.0, 9.0);
     let camera = WorldCamera::perspective(
@@ -2516,6 +2523,7 @@ fn skinned_tube_bends_with_its_bones_and_casts_a_bent_shadow() {
         shadows: Some(Shadows {
             soft: true,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3214,6 +3222,7 @@ fn sunlight_through_a_slatted_roof_makes_shafts_in_volumetric_fog() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3349,6 +3358,7 @@ fn god_rays_keep_a_grates_thin_shadows_sharp() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3470,6 +3480,7 @@ fn grate_view(size: (u32, u32), tilt: f32) -> platypus_render::WorldView {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3997,6 +4008,7 @@ fn a_pipeline_assets_hdr_and_additional_light_shadows_settings_apply() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -4108,6 +4120,7 @@ fn a_spot_light_behind_a_wall_puts_no_haze_in_front_of_it() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -4962,4 +4975,69 @@ fn flat_sprites_at_one_depth_are_not_cut_by_a_tilt() {
     assert_eq!(flat, red_pixels(true, 0.6, 0.0));
     // ...where a quad that writes depth loses a good part of it to the other's depth.
     assert!(depth_written < flat - 100, "{depth_written} vs {flat}");
+}
+
+// M5-LOD-05
+#[test]
+fn lod_cross_fade_levels_share_the_pixels_without_gaps() {
+    use platypus_render::{MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (64, 64);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        Mat4::from_translation(Vec3::new(0.0, 0.0, 3.0)),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let cube = |color: [f32; 4], lod_fade: f32, lod_fade_in: bool| MeshInstance {
+        mesh: primitive_id("cube").unwrap(),
+        color,
+        unlit: true,
+        lod_fade,
+        lod_fade_in,
+        ..Default::default()
+    };
+    let count = |meshes: Vec<MeshInstance>| {
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.meshes = meshes;
+        WorldRenderer::new(&gpu).render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        let (mut red, mut blue, mut empty) = (0, 0, 0);
+        for p in pixels.as_chunks::<4>().0 {
+            if p[0] > 100 && p[2] < 60 {
+                red += 1;
+            } else if p[2] > 100 && p[0] < 60 {
+                blue += 1;
+            } else if p[0] < 8 && p[1] < 8 && p[2] < 8 {
+                empty += 1;
+            }
+        }
+        (red, blue, empty)
+    };
+    let (red_only, _, empty_whole) = count(vec![cube([1.0, 0.0, 0.0, 1.0], 1.0, false)]);
+    assert!(red_only > 400, "the cube shows: {red_only}");
+    // Half dithered out: roughly half the cube's pixels.
+    let (half, _, _) = count(vec![cube([1.0, 0.0, 0.0, 1.0], 0.5, false)]);
+    assert!(
+        half > red_only * 35 / 100 && half < red_only * 65 / 100,
+        "{half} of {red_only}"
+    );
+    // The level fading in takes the rest: the cube is whole again, in two colours.
+    let (red, blue, empty) = count(vec![
+        cube([1.0, 0.0, 0.0, 1.0], 0.5, false),
+        cube([0.0, 0.0, 1.0, 1.0], 0.5, true),
+    ]);
+    assert_eq!(empty, empty_whole, "gaps in the cross-fade");
+    assert!(red > 100 && blue > 100 && red + blue >= red_only - 4);
 }
