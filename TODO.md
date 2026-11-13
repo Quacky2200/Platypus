@@ -1890,8 +1890,19 @@ Design: `docs/research/multiplayer.md` (Fusion / Fish-Net / Lightyear inspired, 
     result structs) are **untested**
   - [x] `platypus-build package` copies the Steam library beside the exe for games with `steam.appId`, per platform (from
     `--steam-library`, `steam/`, the game folder or the host's folder; never fetched: it is Valve's, check its terms) `M8-STM-13..14`
-  - [ ] A Steam relay `Transport` for `platypus_net` (`steamworks` networking sockets), lobby chat and invites (`connect` rich
-    presence), Valve SDK licence for shipping (see `tables.rs`)
+  - [x] (2026-11-13, branch `steam`) Lobby events (member joined / left, data, chat, invited, join requested, connect requested,
+    overlay: `Steam.takeEvents()`), lobby chat, invites, "Join Game" (`launchLobby` / `launchConnect`), the overlay calls, and a
+    `SteamTransport` for `platypus_net` over Steam's networking sockets with `Network.startSteamServer` and `connect("steam:<id>")`.
+    Guides `docs/steam.md` and `docs/steam-multiplayer.md` (lobby to multiplayer game; QUIC, WebRTC, Proton). Tests
+    `M8-STM-15..43`: a second member, chat, invites and ownership on a shared in-memory world, the transport on a fake wire
+    (mutation-checked ordering), and on the real Steam as app 480 (own lobby events and chat, a connection to the player's own
+    Steam id on every channel, a full session handshake in 17 ms)
+  - [ ] Needs two Steam accounts: a second member, chat between two, an invite or "Join Game" arriving, Steam's relays carrying
+    traffic between machines; the overlay (only exists when Steam starts the game)
+  - [ ] Linux and macOS, and a Windows build under Proton, run for real
+  - [ ] Script access to a Steam server's peer ids (`SteamTransport::steam_id` exists in Rust), a WebRTC transport (not linked
+    into the host; `docs/steam-multiplayer.md` sketches the lobby as its signalling), a `--headless` server over Steam,
+    messages over 512 KiB over Steam, Valve SDK licence for shipping (see `tables.rs`)
 - [ ] **M8.g** Tools: editor network panel, server metrics
 - [x] `examples/net-arena` first version (2026-11-08): a bounded white town (houses, cars, red lasers, invisible walls inside the
   fog), a laser gun with lag-compensated hits, Host / Join menu (address field; localhost), F1 debug panel (latency, jitter, loss,

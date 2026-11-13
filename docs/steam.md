@@ -22,9 +22,14 @@ and returns `false`, `0`, `""` or an empty list, so game code needs no `if (Stea
 | Achievements | `Steam.unlockAchievement(name)`, `isAchievementUnlocked`, `clearAchievement` |
 | Stats | `Steam.setStat(name, value)`, `getStat`, `storeStats` |
 | Lobbies: create, search, join, data | `Steam.createLobby`, `findLobbies`, `joinLobby`, `lobby()`, `lobbies()` |
+| What happens in the lobby (players coming and going, data, chat, invites, join requests) | `Steam.takeEvents()` |
+| Lobby chat | `Steam.sendLobbyMessage(text)` and `chat` events |
+| Invites and "Join Game" | `Steam.inviteToLobby(id)`, `invited` / `joinRequested` / `connectRequested` events, `Steam.launchLobby()`, `Steam.launchConnect()` |
+| The Steam overlay | `Steam.openOverlay(dialog)`, `Steam.openInviteDialog()`, `Steam.isOverlayEnabled()`, `overlay` events |
+| A multiplayer game over Steam (relayed, no ports to open) | `Network.startSteamServer(...)` and `Network.connect("steam:<id>")` |
 
-Not done yet (see [the end of this page](#not-done)): Steam networking as a `platypus_net` transport, lobby chat and
-invites, the overlay.
+From a lobby to a running multiplayer game: [steam-multiplayer.md](steam-multiplayer.md). What is not done yet is at
+[the end of this page](#not-done).
 
 ## 1. Get an app id
 
@@ -216,8 +221,98 @@ new GameObject("matchmaking").addComponent(Matchmaking);
 ```
 
 A lobby only finds and groups players. Moving game state between them is the `Network` namespace
-([multiplayer.md](multiplayer.md)); today the two are separate, so a game gives the joined players an address (for
-example in lobby data) and connects them with `Network`.
+([multiplayer.md](multiplayer.md)), and over Steam it needs no address: the lobby owner's Steam id is enough
+(`Network.startSteamServer`, `Network.connect("steam:<id>")`). The whole path, with the alternatives, is
+[steam-multiplayer.md](steam-multiplayer.md).
+
+### Events: what happens in the lobby
+
+Instead of polling `lobby()` for changes, read what happened once a frame with `Steam.takeEvents()`: a JSON array,
+oldest first, each event delivered once (the queue keeps the newest 512).
+
+```ts
+interface SteamEvent {
+  type: string;    // see the table; only the fields of that type are present
+  lobby: string;
+  user: string;
+  name: string;
+  reason: string;
+  text: string;
+  member: string;
+  from: string;
+  friend: string;
+  connect: string;
+  active: boolean;
+}
+
+const events = JSON.parse(Steam.takeEvents()) as SteamEvent[];
+for (const e of events) {
+  if (e.type === "memberJoined") console.log(e.name + " joined");
+  else if (e.type === "chat") console.log(e.name + ": " + e.text);
+}
+```
+
+| `type` | Fields | When |
+|---|---|---|
+| `memberJoined` | `lobby`, `user`, `name` | another player entered the lobby (you are not told about your own arrival) |
+| `memberLeft` | `lobby`, `user`, `name`, `reason` | a player is gone: `reason` is `"left"`, `"disconnected"`, `"kicked"` or `"banned"` |
+| `lobbyData` | `lobby`, `member` | the lobby's data changed (`member` is `""`), or one member's did; read `lobby()` again |
+| `chat` | `lobby`, `user`, `name`, `text` | a chat message arrived, yours included |
+| `invited` | `from`, `lobby` | a friend invited you to a lobby |
+| `joinRequested` | `lobby`, `friend` | you accepted an invite, or chose "Join Game" on a friend in a lobby, while the game runs |
+| `connectRequested` | `friend`, `connect` | you chose "Join Game" on a friend whose rich presence `connect` is set |
+| `overlay` | `active` | the Steam overlay opened or closed |
+
+Only the lobby you are in produces member, data and chat events (Steam also sends those for the lobbies a search
+found). A joining player is told who is already in with `lobby().members`, then of later changes by events.
+
+### Chat
+
+```ts
+Steam.sendLobbyMessage("ready when you are");   // true when it was sent: you must be in a lobby
+```
+
+A message reaches every player in the lobby as a `chat` event, the sender's own included (Steam echoes it back; the
+game's chat window can just draw what it receives). Steam allows about 4000 bytes a message.
+
+### Invites and joining from friends
+
+```ts
+Steam.inviteToLobby(friendId);   // the friend's Steam shows the invite: false if you are not in a lobby
+```
+
+There are three ways a friend ends up in your lobby, and each gives the game one thing to react to:
+
+| The friend... | The game is running | The game is not running |
+|---|---|---|
+| accepts your invite | an `invited` event, then `joinRequested` when they accept | Steam starts the game with `+connect_lobby <id>`: `Steam.launchLobby()` |
+| chooses "Join Game" on you in their friends list (you set rich presence `connect`) | a `connectRequested` event with your `connect` text | Steam starts the game with `+connect <text>`: `Steam.launchConnect()` |
+
+The game decides what to do: `joinRequested` and `launchLobby()` give a lobby id for `Steam.joinLobby`, a
+`connect` text is whatever the game put there (a lobby id, a room name).
+
+```ts
+// At start: a game launched from an invite joins that lobby.
+const launched = Steam.launchLobby();
+if (launched !== "") Steam.joinLobby(launched);
+
+// Every frame: a running game is asked to join.
+for (const e of JSON.parse(Steam.takeEvents()) as SteamEvent[]) {
+  if (e.type === "joinRequested") Steam.joinLobby(e.lobby);
+}
+```
+
+### The overlay
+
+```ts
+Steam.openOverlay("Friends");      // "Friends", "Community", "Players", "Settings", "Achievements", "Stats"
+Steam.openInviteDialog();          // Steam's own dialog to invite friends to the current lobby
+Steam.isOverlayEnabled();          // false when Steam did not start the game
+```
+
+The overlay only exists when Steam started the game (from the library, or added there as a non-Steam game); run
+from a terminal or an editor it is off, and the calls return `false` and open nothing, so a game offers its own
+invite button either way. `overlay` events say when it opens and closes (a game may pause on them).
 
 ## 6. Testing without your own app id
 
@@ -245,36 +340,65 @@ fetch it. See [platypus-build.md](platypus-build.md).
 ## How it works
 
 ```
- script      Steam.createLobby / lobby() / unlockAchievement ...          (steam.rs, thread-local state)
-   |
- Backend     the trait the namespace talks to; none installed = all no-ops (steam.rs)
-   |
- host        steam_host::start (project.json) / pump (each frame) / shutdown   (platypus_app)
-   |
- SteamBackend  lobbies as pending calls, results decoded each pump          (platypus_steam/lib.rs)
+ script      Steam.createLobby / takeEvents / sendLobbyMessage ...   Network.startSteamServer / connect("steam:..")
+   |                  (steam.rs, steam_events.rs)                              (network.rs, net_host.rs, net_steam.rs)
+ Backend     the trait the namespace talks to; none installed = all no-ops          |
+   |                                                                       SteamTransport  (transport.rs)
+ SteamBackend  lobbies as pending calls, callbacks as events (lib.rs, events.rs)        |
+   |                                                                       Wire  (sockets.rs: the real calls)
+ Hub         one loaded library, one callback stream, claimed by whoever owns each (hub.rs)
    |
  Api         the library loaded with libloading, our own table over its flat C API (api.rs)
 ```
 
-- The namespace holds a `Backend` per thread. `MemoryBackend` (in `steam.rs`) is an in-process stand-in that the tests use.
+- The namespace holds a `Backend` per thread. `MemoryBackend` (`steam_memory.rs`) is an in-process stand-in the tests
+  use; backends in one `MemoryWorld` are different players in the same fake Steam, so a lobby with a second member,
+  chat, invites and ownership hand-over are tested without a second account.
 - `Api` loads `steam_api64.dll` / `libsteam_api.so` / `libsteam_api.dylib`, calls `SteamAPI_InitFlat`, and uses
-  Steam's **manual callback dispatch** (`SteamAPI_ManualDispatch_*`) to collect the results of asynchronous calls
-  (create, join, search). Nothing links to Steam at build time, which is why a missing library only turns Steam off.
-- Result structs are decoded from bytes by offset because Steam packs them to 4 bytes off Windows and aligns them
-  on Windows (`api::lobby_created` and friends, `M8-STM-11`).
+  Steam's **manual callback dispatch** (`SteamAPI_ManualDispatch_*`) to collect what comes back: the results of
+  asynchronous calls (create, join, search) and Steam's own callbacks (a player entering the lobby, a chat message).
+  Nothing links to Steam at build time, which is why a missing library only turns Steam off.
+- The `Hub` runs that dispatch loop once per frame, from whichever of the lobby backend or a transport polls first, and
+  hands each callback to its owner: connection-status callbacks to the transport that owns the connection, the rest to
+  the lobby backend.
+- Callback and result structs are decoded from bytes by offset (`events.rs`, `api::lobby_created`,
+  `sockets::decode_status`). The lobby and friends callbacks sit at the same offsets everywhere; the large
+  connection-info inside the connection-status callback starts at byte 8 on Windows and byte 4 elsewhere, measured
+  from the SDK's own bindings for each (`M8-STM-11`, `M8-STM-25`, `M8-STM-27`).
+- `SteamTransport` is a `platypus_net` `Transport` over the sockets: it listens on a virtual port or connects to a Steam
+  id, tags each message with its channel (as the QUIC transport tags its datagrams), accepts incoming connections as
+  Steam announces them, and delivers a connection's last messages before telling the host it is gone. All its Steam
+  calls go through the `Wire` trait, so its logic is tested on a fake wire and the real calls are checked against
+  Steam separately.
 - The app id goes to Steam through the `SteamAppId` environment variable, set once at start-up.
 
 ## Not done
 
-- A Steam relay `Transport` for `platypus_net` (Steam networking sockets).
-- Lobby chat, invites, joining from a friend's rich presence (`connect`), the overlay.
-- Lobby member events: the script polls `lobby()`; there are no callbacks.
-- Linux and macOS: the library code and struct layouts are written for them but have not been run there.
-- Checked only with a single player: lobbies with a second member are untested.
+- **Linux and macOS** have not been run. The library lookup, the byte layouts and the sockets calls are written from the
+  SDK's headers and bindings for them (and the offsets that differ are tested for both layouts), but Steam, the
+  loader and the transport have only run on Windows.
+- **Checked with one account.** A lobby with a second member, chat between two players, an invite arriving and a
+  "Join Game" request are tested on the in-memory world, not on the real Steam: it needs two accounts. The same
+  player's own lobby, own chat message, own data change and a connection to their own Steam id are checked for real.
+- **The overlay** is checked only to be off when Steam did not start the game; whether it draws over Platypus's
+  renderers, and the invite dialog, are not.
+- **Who connected.** The transport knows each peer's Steam id (`SteamTransport::steam_id`, in Rust) but scripts cannot
+  ask yet, so a server over Steam cannot check from script that a connecting player is in its lobby. Anyone who knows
+  the server's Steam id and virtual port can try to connect (the session's player limit still applies); closing the
+  lobby with `setLobbyJoinable(false)` does not stop that.
+- **Messages over 512 KiB** are refused over Steam (QUIC allows 16 MiB).
+- **WebRTC** is not available to Platypus games (see [steam-multiplayer.md](steam-multiplayer.md#path-c-webrtc)).
+- A **`--headless` dedicated server** over Steam has not been tried.
 
 ## Tests
 
-`M8-STM-01..14` in [TESTS.md](../TESTS.md): the namespace with no backend and with `MemoryBackend` (01 to 05), lobby
-kinds and result decoding (07, 10 to 12), the `project.json` rules (09), the packaging step (13, 14). `M8-STM-08`
-is manual: with the Steam client running and your own app id,
-`PLATYPUS_STEAM_APP_ID=<id> cargo test -p platypus_steam -- --ignored`.
+`M8-STM-01..43` in [TESTS.md](../TESTS.md): the namespace with no backend and with `MemoryBackend` (01 to 05, 24), lobby
+kinds and result decoding (07, 10 to 12), the `project.json` rules (09), the packaging step (13, 14), events and the
+shared in-memory world (15 to 23), callback decoders (25), the sockets and the transport on a fake wire (27 to 40), the
+`Network` addresses (42). Against the real Steam client, manual (they need Steam running, its library on the path and
+`PLATYPUS_STEAM_APP_ID`): 08 (connect), 26 (lobby events and chat), 41 and 43 (the transport and a full session):
+
+```bash
+PLATYPUS_STEAM_APP_ID=480 cargo test -p platypus_steam -- --ignored --nocapture --test-threads=1
+```
+

@@ -124,9 +124,12 @@ What exists today; the dated overview with a picture of every example is [docs/P
 
 **Steam**
 - Opt-in per game with `"steam": { "appId": N }` in `project.json`: the game shows as running in Steam, rich presence,
-  achievements and stats, matchmaking lobbies (create, search, join). Steam's own library is loaded at run time, so a
-  game without it, or without Steam running, plays the same with Steam off. Not yet: Steam networking as a transport,
-  invites. Linux and macOS untested. **How to integrate a game: [docs/steam.md](docs/steam.md).**
+  achievements and stats, matchmaking lobbies (create, search, join, chat, events for players coming and going),
+  invites and "Join Game", the overlay calls, and a multiplayer server over Steam's networking (no ports to open).
+  Steam's own library is loaded at run time, so a game without it, or without Steam running, plays the same with
+  Steam off. Checked on Windows with one Steam account; Linux, macOS, Proton and a second player on real Steam are not.
+  **How to integrate a game: [docs/steam.md](docs/steam.md); from a lobby to a multiplayer game:
+  [docs/steam-multiplayer.md](docs/steam-multiplayer.md).**
 
 **Build and packaging**
 - `platypus-build`: `build`, `types`, `assets`, `dev` (rebuild on save, the running game reloads), `check`, `package`
@@ -184,6 +187,7 @@ Documentation
 
 - [docs/README.md](docs/README.md): how the code works, page by page.
 - [docs/steam.md](docs/steam.md): integrating a game with Steam (app id, achievements, lobbies, shipping).
+  [docs/steam-multiplayer.md](docs/steam-multiplayer.md): from a Steam lobby to a multiplayer game.
 - [docs/PROGRESS.md](docs/PROGRESS.md): where the project stands, with a picture of every example.
 - [DESIGN.md](DESIGN.md): the design and the decisions. [TODO.md](TODO.md): the plan by milestone.
 - [examples/](examples): 45 example games.
