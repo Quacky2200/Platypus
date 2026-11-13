@@ -2904,6 +2904,23 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-STM-24 | Unit | `Steam.sendLobbyMessage`, `takeEvents`, `inviteToLobby`, the overlay calls and `launchLobby` / `launchConnect` through the installed backend; all no-ops without one. |
 | M8-STM-25 | Unit | `platypus_steam::events`: the lobby and friends callbacks (invite, data update, chat update, chat message, join requested, connect requested, overlay) decode from their bytes at the SDK's offsets; the strongest leave reason wins; short bytes and unknown ids decode to nothing. |
 | M8-STM-26 | Manual | Against the real Steam client as a test app (`PLATYPUS_STEAM_APP_ID=480 cargo test -p platypus_steam a_private_lobby_of_one -- --ignored --nocapture`, library on the path): a private lobby of one gets its own chat message back as a `chat` event and a data change as `lobbyData`; leaving is quiet; the overlay is off unless Steam started the game. Checked 2026-11-13. |
+| M8-STM-27 | Unit | `platypus_steam::sockets`: the connection-status callback decodes (connection, listen socket, state, end reason and note) at the offsets measured from the SDK's bindings: the info starts at byte 8 on Windows and 4 elsewhere. |
+| M8-STM-28 | Unit | Steam transport frames: each channel's tag byte, the sequenced channel's counter, malformed frames refused. |
+| M8-STM-29 | Unit | Steam transport on a fake wire: a client connects to a listening Steam id and virtual port; both sides hear `Connected`; the server knows the client's Steam id. |
+| M8-STM-30 | Unit | Every channel carries data both ways; reliable messages keep their order. |
+| M8-STM-31 | Unit | A sequenced message older than one already delivered is dropped, with the counter allowed to wrap. |
+| M8-STM-32 | Unit | Sending to no one, or too much (unreliable over 1200 bytes, any over 512 KiB), is an error; right at the limit goes through. |
+| M8-STM-33 | Unit | A disconnect: the closing side hears `Disconnected(Local)`; the other gets the goodbye message first, then `Disconnected(Remote)` (a connection that closes in the same batch as its last message loses nothing). Mutation-checked: handling closes before messages fails it. |
+| M8-STM-34 | Unit | Connecting to a Steam id that is not listening ends with `Disconnected(Error(reason))`. |
+| M8-STM-35 | Unit | Two clients of one server get their own peers and their own messages; their connection events never cross. |
+| M8-STM-36 | Unit | Dropping a transport closes its connections (lingering) and its listen socket; the peer hears `Remote`. |
+| M8-STM-37 | Unit | A server that cannot accept closes the connection; the client hears why; the server never announced a half-open peer. |
+| M8-STM-38 | Unit | Reliable channels are sent reliably, the two unreliable ones unreliably and may be lost. |
+| M8-STM-39 | Unit | A path problem ends the connection with Steam's reason. |
+| M8-STM-40 | Unit | A `Session` handshakes and exchanges messages over the Steam transport (fake wire). |
+| M8-STM-41 | Manual | Against the real Steam: a listening transport and a client connecting to the same player's Steam id come up on both sides, every channel carries data, the goodbye arrives before `Disconnected(Remote)` (`PLATYPUS_STEAM_APP_ID=480 cargo test -p platypus_steam on_the_real_steam -- --ignored --nocapture`). Checked 2026-11-13. |
+| M8-STM-42 | Unit | `Network.connect` addresses: `steam:<id>[:<port>]` is told from QUIC ones and read; a Steam server without the feature or without a connection is a plain error. |
+| M8-STM-43 | Manual | Against the real Steam: a full `Session` handshake and a message each way over the Steam transport (17 ms). Checked 2026-11-13. |
 | M8-STM-08 | Manual | `platypus_steam` against the running Steam client (`PLATYPUS_STEAM_APP_ID=<your id> cargo test -p platypus_steam -- --ignored`): connects as that app and reports the app and user. |
 | M8-STM-09 | Unit | `project.json` `steam` is on only as an object with a non-zero numeric `appId`; `false`, `null`, `true`, `{}` and a text id leave it off. |
 | M8-NET-10 | Unit | A `Session` handshakes and exchanges messages in both directions over real QUIC with a pinned certificate. |

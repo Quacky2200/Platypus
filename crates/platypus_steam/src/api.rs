@@ -45,7 +45,7 @@ pub fn library_candidates(extra: &[PathBuf]) -> Vec<PathBuf> {
     found
 }
 
-type Ptr = *mut c_void;
+pub(crate) type Ptr = *mut c_void;
 type Id = u64;
 
 /// `CallbackMsg_t` (packed to 4 bytes; the offsets are the same on Windows).
@@ -253,6 +253,19 @@ impl Api {
             _lib: lib,
         };
         Ok(api)
+    }
+
+    /// A function of the loaded library, for the parts of the API that are looked up when first used
+    /// (the networking sockets): a library without them only disables those.
+    pub(crate) fn symbol<T: Copy>(&self, name: &str) -> Result<T, String> {
+        unsafe { self._lib.get::<T>(name.as_bytes()) }
+            .map(|s| *s)
+            .map_err(|e| format!("{name}: {e}"))
+    }
+
+    /// One of several versioned interface accessors of the loaded library (see [`interface`]).
+    pub(crate) fn interface_of(&self, names: &[&str]) -> Result<Ptr, String> {
+        interface(&self._lib, names)
     }
 
     /// Loads the library from the first place [`library_candidates`] finds it.

@@ -39,6 +39,12 @@ pub enum Request {
         max_players: u32,
         tick_rate: u32,
     },
+    /// A server over Steam's networking: clients connect to this player's Steam id.
+    StartSteamServer {
+        virtual_port: i32,
+        max_players: u32,
+        tick_rate: u32,
+    },
     Connect {
         address: String,
         name: String,
@@ -423,7 +429,38 @@ pub mod network_api {
         });
     }
 
-    /// Connects to a server (`host:port`). Events `connected`, `rejected` or `error` follow.
+    /// Starts a server over Steam's networking (`virtualPort` is yours to choose, 0 will do): players
+    /// connect with `Network.connect("steam:<your Steam id>")`, no address to share and no port to
+    /// forward, Steam relays the traffic. Needs `steam.appId` and a running Steam. The app serves
+    /// the request on the next frame; the server's events start with `listening-steam` (your Steam
+    /// id and the virtual port), or `error`.
+    #[optional(max_players, tick_rate)]
+    pub fn start_steam_server(virtual_port: f64, max_players: f64, tick_rate: f64) {
+        with(|s| {
+            s.requests.push(Request::StartSteamServer {
+                virtual_port: if virtual_port.is_nan() {
+                    0
+                } else {
+                    virtual_port as i32
+                },
+                max_players: if max_players.is_nan() {
+                    16
+                } else {
+                    max_players as u32
+                },
+                tick_rate: if tick_rate.is_nan() {
+                    30
+                } else {
+                    tick_rate as u32
+                },
+            })
+        });
+    }
+
+    /// Connects to a server: `host:port` (QUIC; add `#<fingerprint>` for a remote one), or
+    /// `steam:<Steam id>` / `steam:<Steam id>:<virtual port>` to a server started with
+    /// `startSteamServer`, for example a lobby's `owner`. Events `connected`, `rejected` or `error`
+    /// follow.
     pub fn connect(address: &str, name: &str) {
         with(|s| {
             s.requests.push(Request::Connect {

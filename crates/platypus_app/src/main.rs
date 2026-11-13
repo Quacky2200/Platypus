@@ -50,6 +50,7 @@ mod native;
 mod native_pump;
 mod native_render;
 mod net_host;
+mod net_steam;
 mod notice;
 mod panels;
 pub(crate) mod particles;

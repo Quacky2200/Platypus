@@ -15,10 +15,16 @@
 
 mod api;
 mod events;
+#[cfg(test)]
+mod fake_wire;
 mod hub;
+mod sockets;
+mod transport;
 
 pub use api::{LIBRARY_NAME, library_candidates};
 pub use hub::{Hub, current as current_hub};
+pub use sockets::{RealWire, Wire};
+pub use transport::{MAX_MESSAGE, SteamTransport};
 
 use api::{Api, LOBBY_CREATED, LOBBY_ENTER, LOBBY_MATCH_LIST, Polled};
 use events::Raw;

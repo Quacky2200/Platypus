@@ -10,5 +10,7 @@ license.workspace = true
 
 [dependencies]
 platypus_engine_api = { path = "../platypus_engine_api", default-features = false }
+# The `Transport` trait the Steam relay transport implements.
+platypus_net = { path = "../platypus_net", default-features = false }
 # Loads the Steam library at run time (steam_api64.dll / libsteam_api.so / libsteam_api.dylib).
 libloading = "0.8"

@@ -4467,6 +4467,7 @@ version = "0.1.0"
 dependencies = [
  "libloading",
  "platypus_engine_api",
+ "platypus_net",
 ]
 
 [[package]]

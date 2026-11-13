@@ -15,6 +15,9 @@ use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
 
+/// How many connection-status callbacks nobody claimed are kept.
+const MAX_UNCLAIMED: usize = 256;
+
 pub struct Hub {
     api: Api,
     pending: RefCell<Vec<Polled>>,
@@ -34,17 +37,34 @@ impl Hub {
         self.pending.borrow_mut().extend(polled);
     }
 
-    /// Takes the connection-status callbacks (for the transport).
-    pub fn take_connection_events(&self) -> Vec<Vec<u8>> {
+    /// Takes the connection-status callbacks `claims` says are the caller's (a transport takes the
+    /// ones for its own connections and listen socket); the others stay for whoever owns them.
+    pub fn take_connection_events(&self, claims: &mut dyn FnMut(&[u8]) -> bool) -> Vec<Vec<u8>> {
         let mut pending = self.pending.borrow_mut();
         let mut taken = Vec::new();
         pending.retain(|p| match p {
-            Polled::Callback { id, data } if *id == CONNECTION_STATUS => {
+            Polled::Callback { id, data } if *id == CONNECTION_STATUS && claims(data) => {
                 taken.push(data.clone());
                 false
             }
             _ => true,
         });
+        // An event nobody claims (a connection already closed here) must not pile up for ever.
+        let unclaimed = pending
+            .iter()
+            .filter(|p| matches!(p, Polled::Callback { id, .. } if *id == CONNECTION_STATUS))
+            .count();
+        if unclaimed > MAX_UNCLAIMED {
+            let mut drop_first = unclaimed - MAX_UNCLAIMED;
+            pending.retain(|p| {
+                let status = matches!(p, Polled::Callback { id, .. } if *id == CONNECTION_STATUS);
+                if status && drop_first > 0 {
+                    drop_first -= 1;
+                    return false;
+                }
+                true
+            });
+        }
         taken
     }
 
