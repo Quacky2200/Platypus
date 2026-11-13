@@ -1339,7 +1339,7 @@ export function lerp(a: number, b: number, t: number): number { return a + (b - 
             assert!(!proj.title.is_empty());
         }
         // Update when an example is added or removed (2026-11-09: `steam` added, `zombie-horders` left).
-        assert_eq!(games, 73);
+        assert_eq!(games, 74);
     }
 
     // M9-TS-2307
