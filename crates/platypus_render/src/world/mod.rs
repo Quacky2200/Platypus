@@ -1073,8 +1073,8 @@ struct GpuGlobals {
     bake_scale: [f32; 4],
     /// xyz: probes along each axis.
     bake_dims: [f32; 4],
-    /// Tiled lights: x the tile's edge in pixels, y tiles across, z 1 when this view uses them,
-    /// w tiles down.
+    /// Clustered lights: x the tile's edge in pixels, y tiles across, z depth slices (0: this
+    /// view loops over every light), w tiles down.
     tiles: [f32; 4],
     local_fogs: [GpuFogVolume; MAX_FOG_VOLUMES],
 }
@@ -3910,6 +3910,8 @@ impl WorldRenderer {
                 Some(tiles::build(
                     &items,
                     view.camera.view_proj,
+                    view.camera.position,
+                    view.camera.forward,
                     [px[0] as f32, px[1] as f32, px[2] as f32, px[3] as f32],
                 ))
             })
@@ -3956,7 +3958,12 @@ impl WorldRenderer {
             }
             globals.set_fog_volumes(&view.fog_volumes);
             if let Some(t) = &tile_data[i] {
-                globals.tiles = [tiles::TILE as f32, t.tiles_x as f32, 1.0, t.tiles_y as f32];
+                globals.tiles = [
+                    t.tile_px as f32,
+                    t.tiles_x as f32,
+                    t.slices as f32,
+                    t.tiles_y as f32,
+                ];
             }
             gpu.queue.write_buffer(
                 &self.globals,

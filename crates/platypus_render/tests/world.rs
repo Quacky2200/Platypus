@@ -5231,3 +5231,97 @@ fn tiled_light_lists_draw_the_same_picture_as_looping_over_every_light() {
     assert!(all.as_chunks::<4>().0.iter().filter(|p| p[0] > 80).count() > 500);
     assert_eq!(all, tiled, "tiled and untiled pictures differ");
 }
+
+// M7-TILE-06
+#[test]
+fn clustered_light_lists_of_a_large_view_draw_the_same_picture_too() {
+    use platypus_render::{Light, LightKind, MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (1600, 1000); // past 1.5 megapixels: sliced in depth
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 3.0, 9.0),
+            Vec3::new(0.0, 0.5, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        60.0,
+        0.1,
+        60.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    let mut render = |tiled: bool| {
+        world.tiled_lights = tiled;
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.02; 3];
+        v.meshes = vec![
+            MeshInstance {
+                mesh: primitive_id("plane").unwrap(),
+                model: Mat4::from_scale(Vec3::splat(1.5)),
+                smoothness: 0.2,
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("cube").unwrap(),
+                model: Mat4::from_translation(Vec3::new(-2.0, 0.5, 0.0)),
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("sphere").unwrap(),
+                model: Mat4::from_translation(Vec3::new(2.0, 0.5, 1.0)),
+                smoothness: 0.8,
+                ..Default::default()
+            },
+        ];
+        // Sixteen coloured lamps over the floor, a sun, and one round the camera.
+        let lamp = |position: Vec3, color: [f32; 3], range: f32| Light {
+            kind: LightKind::Point,
+            color,
+            position,
+            direction: Vec3::ZERO,
+            range,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        };
+        let mut lights = vec![Light {
+            kind: LightKind::Directional,
+            color: [0.1, 0.1, 0.12],
+            position: Vec3::ZERO,
+            direction: Vec3::new(-0.3, -1.0, -0.2).normalize(),
+            range: 0.0,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        }];
+        for i in 0..16 {
+            let (x, z) = ((i % 4) as f32 * 3.0 - 4.5, (i / 4) as f32 * 3.0 - 4.5);
+            let hue = i as f32 / 16.0;
+            lights.push(lamp(
+                Vec3::new(x, 1.5, z),
+                [3.0 * hue + 0.3, 3.0 * (1.0 - hue) + 0.3, 1.5],
+                3.5,
+            ));
+        }
+        lights.push(lamp(Vec3::new(0.0, 3.0, 9.0), [1.0, 1.0, 1.0], 2.0));
+        v.lights = lights;
+        world.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let all = render(false);
+    let tiled = render(true);
+    // The lamps do light the picture (not an all-dark pass), and tiling changes nothing.
+    assert!(all.as_chunks::<4>().0.iter().filter(|p| p[0] > 80).count() > 20_000);
+    assert_eq!(all, tiled, "tiled and untiled pictures differ");
+}

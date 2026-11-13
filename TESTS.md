@@ -581,6 +581,9 @@ layout pass):
 | M7-TILE-01 | Unit | Tiled lights: each screen tile lists the lights whose range sphere reaches it (directional lights and ones round the camera in every tile, out-of-view ones in none) (`platypus_render` `world/tiles.rs`). |
 | M7-TILE-02 | Unit | A viewport that is not a whole number of tiles and an empty light list still tile (`tiles.rs`). |
 | M7-TILE-03 | Integration | A scene with 18 lights draws the same pixels with tiled light lists as looping over every light (`tests/world.rs`). |
+| M7-TILE-04 | Unit | A view past 1.5 megapixels is cut in depth too (16 exponential slices, 128 px tiles): a light is only in the slices its sphere spans (`tiles.rs`). |
+| M7-TILE-05 | Unit | Slice boundaries: depth 0.5 m starts slice 1, two slices per doubling, the last slice takes everything beyond; grid size by viewport (`tiles.rs`). |
+| M7-TILE-06 | Integration | A 1600x1000 view with 18 lights (clustered lists) draws the same pixels as looping over every light (`tests/world.rs`). |
 | M5-LOD-02 | JS unit | `LODGroup` sends transition heights and renderer ids per level, hands out copies, forces levels and refuses heights that go up. |
 | M5-DSP-01 | Unit | Window modes this platform lacks fall back to the nearest it has (no exclusive fullscreen on Wayland, only fullscreen on phones); mode names round-trip. |
 | M5-DSP-02 | Unit | Saved display settings override the manifest's `platypus.display`; bad values are ignored; saving and reading back is exact. |
