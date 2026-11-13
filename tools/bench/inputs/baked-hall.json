@@ -2,39 +2,75 @@
   "warmup": 120,
   "segments": [
     {
-      "name": "live lights, full detail",
-      "warmup": 120,
+      "name": "live, full detail",
+      "warmup": 300,
       "frames": 600,
       "input": [
-        { "frame": 0, "kind": "key", "code": "KeyL", "hold": 2 },
-        { "frame": 116, "kind": "key", "code": "KeyR", "hold": 2 }
+        { "frame": 0, "kind": "key", "code": "Digit2", "hold": 2 },
+        { "frame": 296, "kind": "key", "code": "KeyR", "hold": 2 }
       ]
     },
     {
-      "name": "live lights, LOD",
-      "warmup": 120,
+      "name": "live, LOD",
+      "warmup": 300,
       "frames": 600,
       "input": [
-        { "frame": 0, "kind": "key", "code": "KeyL", "hold": 2 },
-        { "frame": 116, "kind": "key", "code": "KeyR", "hold": 2 }
+        { "frame": 0, "kind": "key", "code": "Digit1", "hold": 2 },
+        { "frame": 296, "kind": "key", "code": "KeyR", "hold": 2 }
       ]
     },
     {
-      "name": "baked lights, LOD",
+      "name": "live, LOD",
+      "warmup": 300,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "Digit1", "hold": 2 },
+        { "frame": 296, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    },
+    {
+      "name": "live, full detail",
+      "warmup": 300,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "Digit2", "hold": 2 },
+        { "frame": 296, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    },
+    {
+      "name": "baked, full detail",
       "warmup": 9000,
       "frames": 600,
       "input": [
-        { "frame": 0, "kind": "key", "code": "KeyB", "hold": 2 },
+        { "frame": 0, "kind": "key", "code": "Digit4", "hold": 2 },
         { "frame": 8996, "kind": "key", "code": "KeyR", "hold": 2 }
       ]
     },
     {
-      "name": "baked lights, full detail",
-      "warmup": 120,
+      "name": "baked, LOD",
+      "warmup": 300,
       "frames": 600,
       "input": [
-        { "frame": 0, "kind": "key", "code": "KeyL", "hold": 2 },
-        { "frame": 116, "kind": "key", "code": "KeyR", "hold": 2 }
+        { "frame": 0, "kind": "key", "code": "Digit1", "hold": 2 },
+        { "frame": 296, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    },
+    {
+      "name": "baked, LOD",
+      "warmup": 300,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "Digit1", "hold": 2 },
+        { "frame": 296, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    },
+    {
+      "name": "baked, full detail",
+      "warmup": 300,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "Digit2", "hold": 2 },
+        { "frame": 296, "kind": "key", "code": "KeyR", "hold": 2 }
       ]
     }
   ]

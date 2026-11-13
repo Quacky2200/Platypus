@@ -147,10 +147,14 @@ class Hall extends Component {
       if (Lightmapping.isBaked || Lightmapping.isBaking) Lightmapping.clear();
       else Lightmapping.bake();
     }
-    if (input.getKeyDown("KeyL")) {
-      this.lod = !this.lod;
+    // 1 / 2 set LOD on / off, 3 / 4 clear / start the bake: the benchmark sets each state outright.
+    const lodKey = input.getKeyDown("KeyL") ? !this.lod : input.getKeyDown("Digit1") ? true : input.getKeyDown("Digit2") ? false : this.lod;
+    if (lodKey !== this.lod) {
+      this.lod = lodKey;
       for (const g of this.groups) g.forceLod(this.lod ? -1 : 0);
     }
+    if (input.getKeyDown("Digit3")) Lightmapping.clear();
+    if (input.getKeyDown("Digit4") && !Lightmapping.isBaked && !Lightmapping.isBaking) Lightmapping.bake();
     if (input.getKeyDown("KeyC")) this.flying = !this.flying;
     // Back to the start of the flight, so a benchmark's segments see the same frames.
     if (input.getKeyDown("KeyR")) this.clock = 0;

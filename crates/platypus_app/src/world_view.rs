@@ -487,7 +487,7 @@ pub struct WorldViews {
     bake_job: Option<bake::BakeJob>,
     bake_serial: u64,
     /// Meshes' local boxes for `autoSize` LOD groups.
-    mesh_boxes: std::cell::RefCell<HashMap<u32, lod_bounds::MeshBox>>,
+    mesh_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::MeshBox>>,
     /// Script meshes to upload (`None`: remove), applied by the app before drawing.
     pub mesh_uploads: Vec<(u32, Option<MeshData>)>,
     /// Every script and model mesh's data, for mesh colliders (`MeshCollider.sharedMesh`).
@@ -1887,6 +1887,18 @@ impl WorldViews {
         size: (u32, u32),
         extra: &[(ScriptObject, WorldQuad)],
     ) -> Vec<WorldView> {
+        platypus_render::world::frame_times::begin();
+        let views = self.views_inner(scene, size, extra);
+        platypus_render::world::frame_times::mark("views()");
+        views
+    }
+
+    fn views_inner(
+        &self,
+        scene: &ScriptScene,
+        size: (u32, u32),
+        extra: &[(ScriptObject, WorldQuad)],
+    ) -> Vec<WorldView> {
         let world = |o: ScriptObject| scene.object(o).map(|id| scene.scene.world_matrix(id));
         // Each `LineRenderer2D`'s points through its object, as world segments, and its
         // fill's triangles.
@@ -2044,6 +2056,7 @@ impl WorldViews {
                 })
             })
             .collect();
+        platypus_render::world::frame_times::mark("v: meshes");
         // LOD groups on active objects: where they are, how big, and every renderer of
         // theirs (each camera shows one level's).
         let lods: Vec<(Vec3, f32, &LodGroup)> = self
@@ -2060,6 +2073,7 @@ impl WorldViews {
                 Some((at, g.size * scale.abs().max_element(), g))
             })
             .collect();
+        platypus_render::world::frame_times::mark("v: lods");
         // Visible spot light beams: cones as long as the light's range.
         let meshes: Vec<Tagged<MeshInstance>> = meshes
             .into_iter()
@@ -2186,12 +2200,12 @@ impl WorldViews {
                 let (_, rotation, position) = world(camera.object)?.to_scale_rotation_translation();
                 let forward = rotation * Vec3::NEG_Z;
                 let shows = |layer: u8, at: Vec3| camera.shows(layer, at, position, forward);
+                platypus_render::world::frame_times::mark("v: lights, fog");
                 // Renderers in a LOD group's other levels (or all of them when it's culled).
-                let mut lod_hidden = std::collections::HashSet::new();
+                let mut lod_hidden = rustc_hash::FxHashSet::default();
                 // Renderers dithering in or out between two levels: how much shows, and
                 // whether it's the one coming in.
-                let mut lod_fades: std::collections::HashMap<u32, (f32, bool)> =
-                    std::collections::HashMap::new();
+                let mut lod_fades: rustc_hash::FxHashMap<u32, (f32, bool)> = Default::default();
                 for &(at, size, group) in &lods {
                     let height =
                         camera.screen_height(size, at.distance(position)) * self.quality.lod_bias;
@@ -2211,6 +2225,7 @@ impl WorldViews {
                         }
                     }
                 }
+                platypus_render::world::frame_times::mark("v: lod select");
                 let mut quads: Vec<WorldQuad> = quads
                     .iter()
                     .filter(|q| shows(q.layer, q.at))
@@ -2278,6 +2293,7 @@ impl WorldViews {
                         strokes: s..shown_strokes.len() as u32,
                     });
                 }
+                platypus_render::world::frame_times::mark("v: quads etc");
                 Some(WorldView {
                     meshes: meshes
                         .iter()

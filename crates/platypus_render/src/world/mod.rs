@@ -18,6 +18,7 @@ mod bone_pack;
 pub mod cull;
 pub mod environment;
 mod fill;
+pub mod frame_times;
 mod fxaa;
 pub mod mesh;
 pub mod pipeline;
@@ -3383,6 +3384,7 @@ impl WorldRenderer {
         // Mirrors and probes render without MSAA.
         let wanted = if final_pass { self.msaa } else { 1 };
         let samples = Self::supported_samples(gpu, color_format, wanted);
+        frame_times::begin();
         let pipelines = self.pipelines(gpu, color_format, samples);
         let depth = self.depth_view(gpu, size, samples);
         let msaa = (samples > 1).then(|| self.msaa_target(gpu, size, color_format, samples));
@@ -3391,6 +3393,7 @@ impl WorldRenderer {
             self.redraw_sky(gpu);
         }
 
+        frame_times::mark("setup");
         // Everything for every view in shared buffers, with runs per view: opaque meshes
         // (grouped by mesh), then see-through meshes and quads back to front.
         let mut quads: Vec<GpuQuad> = Vec::new();
@@ -3761,6 +3764,7 @@ impl WorldRenderer {
             }));
             per_view.push((opaque_runs, blended, first_light..lights.len() as u32, kept));
         }
+        frame_times::mark("pack");
         Self::upload(gpu, &mut self.quads, "world quads", &quads);
         // Gizmo lines, every view's after the one before.
         let mut line_ranges = Vec::with_capacity(views.len());
@@ -3827,6 +3831,7 @@ impl WorldRenderer {
                 .write_buffer(&self.strokes, 0, bytemuck::cast_slice(&all_strokes));
         }
         Self::upload(gpu, &mut self.mesh_instances, "world meshes", &meshes);
+        frame_times::mark("upload");
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         self.stats.bones = self.bone_pack.get_mut().len();
         if self.globals.size() < self.stride * views.len().max(1) as u64 {
@@ -3911,6 +3916,7 @@ impl WorldRenderer {
                 buffer
             })
             .collect();
+        frame_times::mark("globals");
         let globals_groups: Vec<wgpu::BindGroup> = light_buffers
             .iter()
             .map(|lights| {
@@ -4029,6 +4035,7 @@ impl WorldRenderer {
             .iter()
             .map(|(id, map)| (*id, lighting_group(&map.cube)))
             .collect();
+        frame_times::mark("bind groups");
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         // Views with light shafts fill their fog volumes first.
         let shafts = self.pipeline.volumetric_fog;
@@ -4287,10 +4294,13 @@ impl WorldRenderer {
                 );
             }
         }
+        frame_times::mark("encode");
         gpu.queue.submit([encoder.finish()]);
+        frame_times::mark("submit");
         if post && let Some(pass) = self.bloom_pass.as_mut() {
             pass.after_submit(gpu);
         }
+        frame_times::end_frame();
     }
 }
 
