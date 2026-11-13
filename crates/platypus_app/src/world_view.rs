@@ -3300,6 +3300,10 @@ mod tests {
         assert_eq!(shown(&mut scene, &views, -1.5), [true]);
         assert_eq!(shown(&mut scene, &views, -3.0), [false]);
         assert!(shown(&mut scene, &views, -30.0).is_empty());
+        // Standing still keeps the measurement (one cached entry, same answer).
+        assert_eq!(shown(&mut scene, &views, -1.5), [true]);
+        assert_eq!(shown(&mut scene, &views, -1.5), [true]);
+        assert_eq!(views.group_boxes.borrow().len(), 1);
     }
 
     // M7-BAKE-10
