@@ -25,6 +25,7 @@ pub mod pipeline;
 mod post;
 mod shadows;
 pub mod texture;
+mod tiles;
 mod upscale;
 mod volume;
 
@@ -1002,6 +1003,9 @@ mod map_flags {
     pub const DETAIL: u32 = 32;
 }
 
+/// Views with at least this many lights use tiled light lists.
+const TILED_LIGHTS_MIN: usize = 8;
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuLight {
@@ -1069,6 +1073,9 @@ struct GpuGlobals {
     bake_scale: [f32; 4],
     /// xyz: probes along each axis.
     bake_dims: [f32; 4],
+    /// Tiled lights: x the tile's edge in pixels, y tiles across, z 1 when this view uses them,
+    /// w tiles down.
+    tiles: [f32; 4],
     local_fogs: [GpuFogVolume; MAX_FOG_VOLUMES],
 }
 
@@ -1304,6 +1311,11 @@ pub struct WorldRenderer {
     /// Mirrors' reflection textures, by mirror, with their sizes.
     reflection_targets: Vec<Option<(wgpu::TextureView, (u32, u32))>>,
     env_sampler: wgpu::Sampler,
+    /// Pixels loop over their screen tile's lights rather than all of a view's (views with
+    /// several lights); off only to compare the two.
+    pub tiled_lights: bool,
+    /// A one-word buffer bound where a view has no tiled light lists.
+    dummy_storage: wgpu::Buffer,
     /// The baked light probes in use ([`WorldRenderer::set_baked`]) and the stand-in bound
     /// when there are none.
     baked: Option<baked::BakedGpu>,
@@ -1472,6 +1484,9 @@ impl WorldRenderer {
                 ),
                 // Skinned meshes' bone matrices.
                 storage_entry(4, wgpu::ShaderStages::VERTEX),
+                // Tiled lights: each tile's range into the list, then the list (the fragment
+                // stage has four storage buffers to spend: meshes, lights, this and the shadows').
+                storage_entry(5, wgpu::ShaderStages::FRAGMENT),
             ],
         });
         // A draw's textures: the main one and its sampler, then the material's maps
@@ -1782,6 +1797,8 @@ impl WorldRenderer {
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             }),
+            tiled_lights: true,
+            dummy_storage: Self::storage::<u32>(gpu, "world dummy", 1),
             baked: None,
             baked_placeholder: baked::placeholder(gpu),
             environment_intensity: 1.0,
@@ -2544,6 +2561,10 @@ impl WorldRenderer {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: self.bones.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.dummy_storage.as_entire_binding(),
                 },
             ],
         });
@@ -3864,6 +3885,36 @@ impl WorldRenderer {
                     .unwrap_or(1.0)
             })
             .collect();
+        // Tiled light lists, for views with several lights (a pixel then loops over its tile's).
+        let tile_data: Vec<Option<tiles::Tiles>> = views
+            .iter()
+            .enumerate()
+            .map(|(i, view)| {
+                let slice = &lights[per_view[i].2.start as usize..per_view[i].2.end as usize];
+                if !self.tiled_lights || slice.len() < TILED_LIGHTS_MIN {
+                    return None;
+                }
+                let px = viewport_px(view.viewport, size)?;
+                let items: Vec<tiles::TileLight> = slice
+                    .iter()
+                    .map(|l| tiles::TileLight {
+                        // Kind 0 is directional; the rest reach as far as their range.
+                        sphere: (l.position[3] > 0.5).then(|| {
+                            (
+                                Vec3::new(l.position[0], l.position[1], l.position[2]),
+                                l.direction[3],
+                            )
+                        }),
+                    })
+                    .collect();
+                Some(tiles::build(
+                    &items,
+                    view.camera.view_proj,
+                    [px[0] as f32, px[1] as f32, px[2] as f32, px[3] as f32],
+                ))
+            })
+            .collect();
+        frame_times::mark("tiles");
         for (i, view) in views.iter().enumerate() {
             let c = view.camera.clear;
             let p = view.camera.position;
@@ -3904,6 +3955,9 @@ impl WorldRenderer {
                 globals.bake_dims = [b.dims[0] as f32, b.dims[1] as f32, b.dims[2] as f32, 0.0];
             }
             globals.set_fog_volumes(&view.fog_volumes);
+            if let Some(t) = &tile_data[i] {
+                globals.tiles = [tiles::TILE as f32, t.tiles_x as f32, 1.0, t.tiles_y as f32];
+            }
             gpu.queue.write_buffer(
                 &self.globals,
                 self.stride * i as u64,
@@ -3920,10 +3974,24 @@ impl WorldRenderer {
                 buffer
             })
             .collect();
+        // Each view's offsets, then its light indices, in one buffer.
+        let tile_buffers: Vec<wgpu::Buffer> = tile_data
+            .iter()
+            .map(|t| match t {
+                Some(t) => {
+                    let words: Vec<u32> = t.offsets.iter().chain(&t.indices).copied().collect();
+                    let mut buffer = Self::storage::<u32>(gpu, "tile lights", words.len());
+                    Self::upload(gpu, &mut buffer, "tile lights", &words);
+                    buffer
+                }
+                None => self.dummy_storage.clone(),
+            })
+            .collect();
         frame_times::mark("globals");
         let globals_groups: Vec<wgpu::BindGroup> = light_buffers
             .iter()
-            .map(|lights| {
+            .zip(&tile_buffers)
+            .map(|(lights, tile_buffer)| {
                 gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("world globals"),
                     layout: &self.globals_layout,
@@ -3953,6 +4021,10 @@ impl WorldRenderer {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: self.bones.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: tile_buffer.as_entire_binding(),
                         },
                     ],
                 })

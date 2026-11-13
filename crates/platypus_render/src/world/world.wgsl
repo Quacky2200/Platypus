@@ -61,6 +61,9 @@ struct Globals {
     bake_min: vec4<f32>,
     bake_scale: vec4<f32>,
     bake_dims: vec4<f32>,
+    // Tiled lights: x the tile's edge in pixels, y tiles across, z 1 when this view uses them,
+    // w tiles down.
+    tiles: vec4<f32>,
     local_fogs: array<LocalFog, 8>,
 };
 
@@ -143,6 +146,11 @@ struct Light {
 @group(0) @binding(3) var<storage, read> lights: array<Light>;
 // Skinned meshes' bones: world matrix times inverse bind pose.
 @group(0) @binding(4) var<storage, read> bones: array<mat4x4<f32>>;
+// Tiled lights, one buffer: the offsets of every tile (tiles + 1 words), then the light indices
+// they point into. Tile t's lights are tile_data[base + tile_data[t] .. base + tile_data[t + 1]]
+// with base = tiles + 1. A view with few lights has none: `g.tiles.z` is 0 and every light is
+// looped over.
+@group(0) @binding(5) var<storage, read> tile_data: array<u32>;
 // The material: its main texture and sampler (shared by the maps), then its maps.
 // Normal, metallic and occlusion maps are bound as data (linear), the rest as colour.
 @group(1) @binding(0) var tex: texture_2d<f32>;
@@ -1597,8 +1605,22 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let ndv = max(dot(n, v), 1e-4);
     var diffuse = vec3<f32>(0.0);
     var specular = vec3<f32>(0.0);
-    let count = u32(g.ambient.w);
-    for (var i = 0u; i < count; i++) {
+    var first = 0u;
+    var last = u32(g.ambient.w);
+    var tile_base = 0u;
+    let tiled = g.tiles.z > 0.5;
+    if (tiled) {
+        // This pixel's tile, and its slice of the light list.
+        let tp = (in.pos.xy - g.viewport.xy) / g.tiles.x;
+        let tx = min(u32(max(tp.x, 0.0)), u32(g.tiles.y) - 1u);
+        let ty = min(u32(max(tp.y, 0.0)), u32(g.tiles.w) - 1u);
+        let tile = ty * u32(g.tiles.y) + tx;
+        tile_base = u32(g.tiles.y) * u32(g.tiles.w) + 1u;
+        first = tile_data[tile];
+        last = tile_data[tile + 1u];
+    }
+    for (var k = first; k < last; k++) {
+        let i = select(k, tile_data[tile_base + k], tiled);
         let light = lights[i];
         // Lights skip layers outside their culling mask.
         if ((light.mask.x & m.layer.x) == 0u) {
