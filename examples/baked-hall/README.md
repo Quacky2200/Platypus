@@ -47,31 +47,46 @@ platypus-app examples/baked-hall --bench --bench-input tools/bench/inputs/baked-
 python -I tools/bench/baked_hall_summary.py out.json
 ```
 
-Measured on an RTX 5080 (Vulkan), release host, 248 lamps and 549 statues (median frame time; the spread is the gap between
-the state's two runs):
+Measured on an RTX 5080 (Vulkan), release host, 248 lamps and 549 statues, median frame time. The first table is the
+state of the renderer before the optimisations below, the second after all of them; the spread between each state's two
+runs was under 10% except where noted.
 
-| State | 3840x2160 | 1280x720 |
+| State | Before: 3840x2160 | Before: 1280x720 | After: 3840x2160 | After: 1280x720 |
+|---|---|---|---|---|
+| Live lights, full detail | 6.61 ms (151 fps) | 2.57 ms (389 fps) | 5.88 ms (170 fps) | 1.30 ms (769 fps) |
+| Live lights, LOD | 6.70 ms (149 fps) | 2.31 ms (433 fps) | 5.92 ms (169 fps) | 1.36 ms (736 fps) |
+| Baked lights, full detail | 2.77 ms (361 fps) | 2.26 ms (442 fps) | 1.38 ms (725 fps) | 1.24 ms (808 fps) |
+| Baked lights, LOD | 2.19 ms (456 fps) | 1.81 ms (554 fps) | 1.44 ms (693 fps) | 1.30 ms (771 fps) |
+
+Step by step (each step is its own commit, with its numbers in the message; 720p / 4K medians of the live full-detail and
+baked full-detail states; this session's runs, so the "before" row differs a little from the table above):
+
+| Step | Live | Baked |
 |---|---|---|
-| Live lights, full detail | 6.61 ms (151 fps) | 2.57 ms (389 fps) |
-| Live lights, LOD | 6.70 ms (149 fps) | 2.31 ms (433 fps) |
-| Baked lights, full detail | 2.77 ms (361 fps) | 2.26 ms (442 fps) |
-| Baked lights, LOD | 2.19 ms (456 fps) | 1.81 ms (554 fps) |
+| Before | 2.96 / 6.38 ms | 3.19 / 2.26 ms |
+| Lean instance build in `views()` | 2.41 / 6.39 ms | 1.89 / 1.71 ms |
+| + frustum pre-cull before copying | 2.66 / 6.53 ms | 1.53 / 1.45 ms |
+| + tiled light lists | 1.38 / 5.85 ms | 1.28 / 1.39 ms |
+| + cached `autoSize` LOD boxes | 1.30 / 5.88 ms | 1.24 / 1.38 ms |
 
 What it shows:
 
-- **Baking** removes 248 live lights from every pixel: 2.4 to 3 times faster at 4K, where the frame is pixel-bound.
-- **LOD** saves about a quarter once the lights are gone (baked: 25% at both sizes). Live at 4K the 248-light fragment shader
-  hides it completely. At 720p the frame is CPU-bound (about 2 ms of `WorldViews::views` and the renderer's packing for ~2700
-  instances), so what LOD saves there is mesh work, not pixels.
-- Single runs are noisy: an earlier un-interleaved run at 720p measured 187 fps for the same live state, and showed
-  baked + LOD slower than baked at full detail, which the interleaved runs do not. Compare the spread column before trusting
-  a small difference.
+- **Baking** removes 248 live lights from every pixel: 4x faster at 4K, where the live frame is pixel-bound.
+- **Tiled lights** (each pixel loops over the lights that reach its 32 px screen tile, not all 248) halve the live 720p frame;
+  at 4K they gain only about 10%, because the tiles are 2D: a tile still lists lights far in front of or behind the
+  surfaces in it. Depth-aware (clustered) lists are the next step for live lighting.
+- **Pre-culling** in `views()` (drop meshes outside the frustum before they are copied, when no light casts shadows and there
+  is no mirror or probe) is where the 720p CPU time went: the renderer's packing fell from 0.3 to 0.1 to 0.2 ms and
+  `views()`'s tail from 0.4 to 0.8 ms to 0.2 ms.
+- **LOD** still saves little here: the camera sees about 100 meshes of 2700 after culling, so there are few draws to save,
+  and the live frame is bound by lights, not meshes. The small differences between its rows are inside the noise.
+- Single runs are noisy (an early un-interleaved run measured 187 fps for a state that later measured 389): compare the
+  spread column of `baked_hall_summary.py` before trusting a small difference.
 
 ### Where the CPU time goes
 
 `PLATYPUS_WORLD_TIMES=1` prints the world pass's average phase times to stderr every 300 frames
-(`platypus_render::world::frame_times`). At 720p the renderer itself is cheap (packing 0.2 to 0.4 ms, upload 0.05, submit 0.1,
-drawing a handful of runs); `WorldViews::views` is 1.3 to 2 ms of the frame: about 0.5 ms building every renderer's
-`MeshInstance`, 0.25 ms measuring `autoSize` groups, 0.25 to 0.4 ms for the lights, fog volumes and beams, 0.1 ms selecting LOD
-levels and 0.3 ms filtering and copying. No single hot spot: the ideas that would help are a per-frame list kept between frames
-(only changed renderers rebuilt) and culling before copying.
+(`platypus_render::world::frame_times`). After the steps above, at 720p: `WorldViews::views` about 0.9 ms (building every
+renderer's `MeshInstance` 0.4 ms, `autoSize` groups 0.2 ms, LOD selection 0.06 ms, filtering and copying 0.2 ms), the
+renderer's packing 0.1 to 0.2 ms, tiles 0.04 ms, upload 0.03 ms, submit 0.1 ms. What is left is spread across many
+per-renderer passes; the next idea is a list of instances kept between frames, rebuilding only renderers that changed.

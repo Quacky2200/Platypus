@@ -78,3 +78,18 @@ app: a bake to a grid, baked lights leaving the live list).
 - `LODGroup.autoSize`: the group's size is the largest side of the world box round its renderers and
   its reference point that box's centre (`world_view/lod_bounds.rs`; mesh boxes are cached by mesh id and
   vertex count). Skinned meshes use their bind-pose box.
+
+# World pass CPU and light culling (2026-11-13)
+
+- `PLATYPUS_WORLD_TIMES=1` prints average CPU phase times of `WorldViews::views` and the renderer to stderr
+  (`platypus_render::world::frame_times`; one relaxed load per mark when off).
+- **Pre-cull:** `views()` drops meshes outside the camera frustum before copying them when no light casts shadows, there is
+  no mirror or reflection probe, and the mesh is not skinned (`WorldView::precull` counts them, so
+  `RenderStats.culledMeshes` still adds up). Casters out of view must still reach the shadow maps, mirrors and probes
+  draw from the main view's list, so those cases keep everything.
+- **Tiled lights** (`world/tiles.rs`): views with 8 or more lights get per-tile lists (32 px tiles, a light's range sphere
+  projected to a tile rectangle; directional lights and spheres that reach the camera plane are in every tile), built on
+  the CPU as compressed rows (offsets, then indices) in one storage buffer at globals binding 5 (the fragment stage has
+  four storage buffers to spend). `fs_mesh` loops over its tile's slice; the fog volume's light pass still loops over all
+  lights. `WorldRenderer::tiled_lights` turns it off for comparisons (`M7-TILE-03` checks the two draw the same pixels).
+- **`autoSize` cache:** `WorldViews::group_box` keeps each group's box until a renderer's mesh or world matrix changes.
