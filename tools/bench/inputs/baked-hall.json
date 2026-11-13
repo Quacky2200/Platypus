@@ -1,0 +1,41 @@
+{
+  "warmup": 120,
+  "segments": [
+    {
+      "name": "live lights, full detail",
+      "warmup": 120,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "KeyL", "hold": 2 },
+        { "frame": 116, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    },
+    {
+      "name": "live lights, LOD",
+      "warmup": 120,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "KeyL", "hold": 2 },
+        { "frame": 116, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    },
+    {
+      "name": "baked lights, LOD",
+      "warmup": 9000,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "KeyB", "hold": 2 },
+        { "frame": 8996, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    },
+    {
+      "name": "baked lights, full detail",
+      "warmup": 120,
+      "frames": 600,
+      "input": [
+        { "frame": 0, "kind": "key", "code": "KeyL", "hold": 2 },
+        { "frame": 116, "kind": "key", "code": "KeyR", "hold": 2 }
+      ]
+    }
+  ]
+}

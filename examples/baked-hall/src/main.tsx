@@ -1,22 +1,29 @@
 // Copyright 2026 The Platypus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A performance test for baked lighting and levels of detail: a long gallery lit by 60 lamps, with
-// 63 statues down its sides, flown through by a camera on a fixed path so frame times compare.
+// A performance test for baked lighting and levels of detail: a long gallery lit by 248 lamps, with
+// 549 statues in nine rows, flown through by a camera on a fixed path so frame times compare.
 //
 //   B  bake the lamps into light probes (every lamp then leaves the live light list), press again
 //      to throw the bake away and light the hall live
 //   L  statues' levels of detail on or off (off: every statue always at full detail)
 //   C  pause or resume the camera's flight
+//   R  restart the flight from its start
 //
-// The first run is the "live" version: 60 point lights evaluated for every pixel. After B it is the
+// `tools/bench/inputs/baked-hall.json` drives these keys for `platypus-app --bench`: the same 600
+// frames of the flight with live or baked lights and statue LOD on or off.
+//
+// The first run is the "live" version: 248 point lights evaluated for every pixel. After B it is the
 // "baked" version: the same light from one 3D texture read, plus bounced light the live lamps don't
 // have. The HUD shows the smoothed frame rate, the live light count and what the camera drew.
 
 /** Start with the bake already running (for screenshot runs and benchmarks; `B` still toggles it). */
 const START_BAKED = false;
-const LAMPS_X = 15; // along the hall
-const LAMPS_Z = 4; // across it
+const LAMPS_X = 31; // along the hall
+const LAMPS_Z = 8; // across it
+/** Statues every this many metres along the hall, in this many rows (the LOD stress). */
+const STATUE_STEP = 1;
+const STATUE_ROWS = [-8, -6, -4, -2, 0, 2, 4, 6, 8];
 const HALL = { x: 32, z: 13, height: 7 };
 
 type Stats = {
@@ -79,16 +86,16 @@ class Hall extends Component {
     // `Lightmapping.bake()` finishes they are live like any other, then they leave the live list.
     for (let i = 0; i < LAMPS_X; i++) {
       for (let j = 0; j < LAMPS_Z; j++) {
-        const x = -28 + i * 4;
-        const z = -9 + j * 6;
+        const x = -29 + (i * 58) / (LAMPS_X - 1);
+        const z = -10 + (j * 20) / (LAMPS_Z - 1);
         const lamp = new GameObject("Lamp", { position: new Vector3(x, h - 0.7, z) });
         // Warm and cool lamps alternate so the baked colour bleed has something to show.
         const warm = (i + j) % 2 === 0;
         lamp.addComponent(Light, {
           type: "point",
           color: warm ? new Color(1, 0.78, 0.5, 1) : new Color(0.6, 0.78, 1, 1),
-          intensity: 8,
-          range: 9,
+          intensity: 2.5,
+          range: 5,
           bakeMode: "baked",
         });
         new GameObject("Bead", { position: new Vector3(x, h - 0.9, z), scale: Vector3.one.scale(0.25) }).addComponent(MeshRenderer, {
@@ -100,8 +107,8 @@ class Hall extends Component {
 
     // Statues: a plinth, a body, a head and two arms up close; a plinth and a body further out;
     // nothing when tiny. The group measures itself (`autoSize`) and dithers between levels.
-    for (let x = -30; x <= 30; x += 3) {
-      for (const z of [-5.5, 0, 5.5]) {
+    for (let x = -30; x <= 30; x += STATUE_STEP) {
+      for (const z of STATUE_ROWS) {
         const statue = new GameObject("Statue", { position: new Vector3(x, 0, z) });
         const part = (mesh: "cube" | "sphere" | "capsule" | "cylinder", at: Vector3, scale: Vector3) => {
           const go = new GameObject("Part", { position: at, scale, parent: statue });
@@ -145,6 +152,8 @@ class Hall extends Component {
       for (const g of this.groups) g.forceLod(this.lod ? -1 : 0);
     }
     if (input.getKeyDown("KeyC")) this.flying = !this.flying;
+    // Back to the start of the flight, so a benchmark's segments see the same frames.
+    if (input.getKeyDown("KeyR")) this.clock = 0;
 
     if (this.flying) this.clock += dt;
     const eye = this.eye;
