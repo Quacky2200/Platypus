@@ -2362,7 +2362,7 @@ impl WorldViews {
                         continue;
                     }
                     let (lod_fade, lod_fade_in) = fade_of(Some(b.id));
-                    kept.push(self.instance(b, &mirror_planes, &skinned, lod_fade, lod_fade_in));
+                    kept.push(self.instance(b, &mirror_planes, skinned, lod_fade, lod_fade_in));
                 }
                 kept.extend(meshes.iter().filter(|m| shows(m.layer, m.at)).map(|m| {
                     let (lod_fade, lod_fade_in) = fade_of(m.renderer);
