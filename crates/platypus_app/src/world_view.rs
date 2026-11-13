@@ -115,6 +115,15 @@ impl<T> Tagged<T> {
     }
 }
 
+/// An active renderer in the world this frame: where it is, before its `MeshInstance` exists.
+struct Body<'a> {
+    id: u32,
+    r: &'a Renderer,
+    layer: u8,
+    at: Vec3,
+    model: Mat4,
+}
+
 /// A `LODGroup`: renderers per level of detail, the most detailed first, picked by how
 /// tall the group looks on screen.
 #[derive(Clone, Debug)]
@@ -1110,6 +1119,42 @@ impl WorldViews {
         self.lod_groups.clear();
     }
 
+    /// The renderer's instance for a camera that keeps it.
+    fn instance(
+        &self,
+        b: &Body,
+        mirrors: &HashMap<ScriptObject, Mirror>,
+        skinned: &crate::bone_cache::Ranges,
+        lod_fade: f32,
+        lod_fade_in: bool,
+    ) -> MeshInstance {
+        let r = b.r;
+        MeshInstance {
+            mesh: r.mesh,
+            model: b.model,
+            color: r.color,
+            emission: r.emission,
+            smoothness: r.smoothness,
+            metallic: r.metallic,
+            unlit: r.unlit,
+            texture: r.texture.map(WorldTexture::Asset),
+            tiling: r.tiling,
+            glow: MeshGlow::None,
+            cast_shadows: r.cast_shadows,
+            mirror: mirrors.get(&r.object).copied(),
+            layer: b.layer,
+            maps: r.extras.maps,
+            specular: r.extras.specular,
+            mode: r.extras.mode,
+            alpha_cutoff: r.extras.alpha_cutoff,
+            double_sided: r.extras.double_sided,
+            bones: skinned.get(&b.id).copied(),
+            visibility_key: self.culling.key(b.id),
+            lod_fade,
+            lod_fade_in,
+        }
+    }
+
     /// A mesh renderer (`meshRenderer`), with its bones if it is skinned.
     pub(crate) fn set_renderer(&mut self, id: u32, renderer: Renderer, skin: Option<Skin>) {
         match skin {
@@ -2025,46 +2070,28 @@ impl WorldViews {
         // Skinned renderers' bone matrices, one list for every view (`bone_cache.rs`).
         let mut cache = self.bone_cache.borrow_mut();
         let (bones, skinned) = cache.update(&self.skins, scene);
-        // One object lookup per renderer: its active state, world matrix and layer all read
-        // from it.
-        let mut meshes: Vec<Tagged<MeshInstance>> = Vec::with_capacity(self.renderers.len() + 8);
-        meshes.extend(self.renderers.iter().filter_map(|(&id, r)| {
-            let object = scene.object(r.object)?;
-            if !scene.scene.active(object) {
-                return None;
-            }
-            let model = scene.scene.world_matrix(object);
-            let mesh = MeshInstance {
-                mesh: r.mesh,
-                model: Mat4::from(model),
-                color: r.color,
-                emission: r.emission,
-                smoothness: r.smoothness,
-                metallic: r.metallic,
-                unlit: r.unlit,
-                texture: r.texture.map(WorldTexture::Asset),
-                tiling: r.tiling,
-                glow: MeshGlow::None,
-                cast_shadows: r.cast_shadows,
-                mirror: mirror_planes.get(&r.object).copied(),
-                layer: 0,
-                maps: r.extras.maps,
-                specular: r.extras.specular,
-                mode: r.extras.mode,
-                alpha_cutoff: r.extras.alpha_cutoff,
-                double_sided: r.extras.double_sided,
-                bones: skinned.get(&id).copied(),
-                visibility_key: self.culling.key(id),
-                lod_fade: 1.0,
-                lod_fade_in: false,
-            };
-            Some(Tagged {
-                layer: scene.scene.layer(object),
-                at: model.translation.into(),
-                item: mesh,
-                renderer: Some(id),
+        // Where each active renderer is: one object lookup gives its active state, world matrix and
+        // layer. A camera builds the full `MeshInstance` only for the ones it keeps.
+        let bodies: Vec<Body> = self
+            .renderers
+            .iter()
+            .filter_map(|(&id, r)| {
+                let object = scene.object(r.object)?;
+                if !scene.scene.active(object) {
+                    return None;
+                }
+                let model = scene.scene.world_matrix(object);
+                Some(Body {
+                    id,
+                    r,
+                    layer: scene.scene.layer(object),
+                    at: model.translation.into(),
+                    model: Mat4::from(model),
+                })
             })
-        }));
+            .collect();
+        // Spot beams and the like, ready-made.
+        let mut meshes: Vec<Tagged<MeshInstance>> = Vec::new();
         platypus_render::world::frame_times::mark("v: meshes");
         // LOD groups on active objects: where they are, how big, and every renderer of
         // theirs (each camera shows one level's).
@@ -2316,33 +2343,36 @@ impl WorldViews {
                 // else needs them: shadows, mirrors and probe views use the whole list.
                 let frustum = precull.then(|| Frustum::from_view_proj(view_camera.view_proj));
                 let mut dropped = 0u32;
-                let kept: Vec<MeshInstance> = meshes
-                    .iter()
-                    .filter(|m| shows(m.layer, m.at))
-                    .filter(|m| m.renderer.is_none_or(|r| !lod_hidden.contains(&r)))
-                    .filter(|m| {
-                        let out = frustum.as_ref().is_some_and(|f| {
-                            m.item.bones.is_none()
-                                && self
-                                    .mesh_box(m.item.mesh)
-                                    .is_some_and(|b| !f.transformed(b, m.item.model))
-                        });
-                        dropped += u32::from(out);
-                        !out
-                    })
-                    .map(|m| {
-                        let (lod_fade, lod_fade_in) = m
-                            .renderer
-                            .and_then(|r| lod_fades.get(&r).copied())
-                            .unwrap_or((1.0, false));
-                        MeshInstance {
-                            layer: m.layer,
-                            lod_fade,
-                            lod_fade_in,
-                            ..m.item
-                        }
-                    })
-                    .collect();
+                let fade_of = |id: Option<u32>| {
+                    id.and_then(|r| lod_fades.get(&r).copied())
+                        .unwrap_or((1.0, false))
+                };
+                let mut kept: Vec<MeshInstance> = Vec::with_capacity(128);
+                for b in &bodies {
+                    if !shows(b.layer, b.at) || lod_hidden.contains(&b.id) {
+                        continue;
+                    }
+                    if let Some(f) = &frustum
+                        && !skinned.contains_key(&b.id)
+                        && self
+                            .mesh_box(b.r.mesh)
+                            .is_some_and(|bx| !f.transformed(bx, b.model))
+                    {
+                        dropped += 1;
+                        continue;
+                    }
+                    let (lod_fade, lod_fade_in) = fade_of(Some(b.id));
+                    kept.push(self.instance(b, &mirror_planes, &skinned, lod_fade, lod_fade_in));
+                }
+                kept.extend(meshes.iter().filter(|m| shows(m.layer, m.at)).map(|m| {
+                    let (lod_fade, lod_fade_in) = fade_of(m.renderer);
+                    MeshInstance {
+                        layer: m.layer,
+                        lod_fade,
+                        lod_fade_in,
+                        ..m.item
+                    }
+                }));
                 Some(WorldView {
                     meshes: kept,
                     precull: dropped,
