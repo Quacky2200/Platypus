@@ -222,6 +222,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
             camera: WorldCamera::new(
                 look(Vec3::new(0.0, 2.0, 4.0)),
@@ -255,6 +256,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
             camera: WorldCamera::new(
                 Mat4::from_rotation_translation(flat, Vec3::new(0.0, 5.0, 0.0)),
@@ -295,6 +297,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
             camera: WorldCamera::new(
                 look(Vec3::new(3.0, 1.0, 0.0)),

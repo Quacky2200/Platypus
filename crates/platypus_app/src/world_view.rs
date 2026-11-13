@@ -19,6 +19,7 @@ use platypus_render::{
     Mirror, PipelineAsset, Projection, ReflectionProbe, RenderMode, ShadowQuality, Shadows,
     ShapeRun, Sky, Stroke, TextureData, TextureFilter, TextureWrap, Tonemapping, VolumetricFog,
     WorldCamera, WorldQuad, WorldTexture, WorldView, primitive_id, viewport_size,
+    world::cull::Frustum,
 };
 use platypus_scene::{ScriptObject, ScriptScene};
 
@@ -2021,41 +2022,46 @@ impl WorldViews {
         // Skinned renderers' bone matrices, one list for every view (`bone_cache.rs`).
         let mut cache = self.bone_cache.borrow_mut();
         let (bones, skinned) = cache.update(&self.skins, scene);
-        let meshes: Vec<Tagged<MeshInstance>> = self
-            .renderers
-            .iter()
-            .filter(|(_, r)| scene.active(r.object))
-            .filter_map(|(&id, r)| {
-                let mesh = MeshInstance {
-                    mesh: r.mesh,
-                    model: Mat4::from(world(r.object)?),
-                    color: r.color,
-                    emission: r.emission,
-                    smoothness: r.smoothness,
-                    metallic: r.metallic,
-                    unlit: r.unlit,
-                    texture: r.texture.map(WorldTexture::Asset),
-                    tiling: r.tiling,
-                    glow: MeshGlow::None,
-                    cast_shadows: r.cast_shadows,
-                    mirror: mirror_planes.get(&r.object).copied(),
-                    layer: 0,
-                    maps: r.extras.maps,
-                    specular: r.extras.specular,
-                    mode: r.extras.mode,
-                    alpha_cutoff: r.extras.alpha_cutoff,
-                    double_sided: r.extras.double_sided,
-                    bones: skinned.get(&id).copied(),
-                    visibility_key: self.culling.key(id),
-                    lod_fade: 1.0,
-                    lod_fade_in: false,
-                };
-                Some(Tagged {
-                    renderer: Some(id),
-                    ..Tagged::new(scene, r.object, mesh)?
-                })
+        // One object lookup per renderer: its active state, world matrix and layer all read
+        // from it.
+        let mut meshes: Vec<Tagged<MeshInstance>> = Vec::with_capacity(self.renderers.len() + 8);
+        meshes.extend(self.renderers.iter().filter_map(|(&id, r)| {
+            let object = scene.object(r.object)?;
+            if !scene.scene.active(object) {
+                return None;
+            }
+            let model = scene.scene.world_matrix(object);
+            let mesh = MeshInstance {
+                mesh: r.mesh,
+                model: Mat4::from(model),
+                color: r.color,
+                emission: r.emission,
+                smoothness: r.smoothness,
+                metallic: r.metallic,
+                unlit: r.unlit,
+                texture: r.texture.map(WorldTexture::Asset),
+                tiling: r.tiling,
+                glow: MeshGlow::None,
+                cast_shadows: r.cast_shadows,
+                mirror: mirror_planes.get(&r.object).copied(),
+                layer: 0,
+                maps: r.extras.maps,
+                specular: r.extras.specular,
+                mode: r.extras.mode,
+                alpha_cutoff: r.extras.alpha_cutoff,
+                double_sided: r.extras.double_sided,
+                bones: skinned.get(&id).copied(),
+                visibility_key: self.culling.key(id),
+                lod_fade: 1.0,
+                lod_fade_in: false,
+            };
+            Some(Tagged {
+                layer: scene.scene.layer(object),
+                at: model.translation.into(),
+                item: mesh,
+                renderer: Some(id),
             })
-            .collect();
+        }));
         platypus_render::world::frame_times::mark("v: meshes");
         // LOD groups on active objects: where they are, how big, and every renderer of
         // theirs (each camera shows one level's).
@@ -2075,45 +2081,41 @@ impl WorldViews {
             .collect();
         platypus_render::world::frame_times::mark("v: lods");
         // Visible spot light beams: cones as long as the light's range.
-        let meshes: Vec<Tagged<MeshInstance>> = meshes
-            .into_iter()
-            .chain(
-                self.lights
-                    .values()
-                    .filter(|l| l.beam > 0.0 && scene.active(l.object))
-                    .filter_map(|l| {
-                        let LightKind::Spot { outer_degrees, .. } = l.kind else {
-                            return None;
-                        };
-                        let (_, rotation, position) =
-                            world(l.object)?.to_scale_rotation_translation();
-                        let radius = l.range * (outer_degrees.min(170.0).to_radians() / 2.0).tan();
-                        let [r, g, b] = l.color;
-                        let peak = r.max(g).max(b).max(1e-6) / l.beam;
-                        let beam = MeshInstance {
-                            mesh: BEAM_MESH,
-                            model: Mat4::from_scale_rotation_translation(
-                                Vec3::new(radius, radius, l.range),
-                                rotation,
-                                position,
-                            ),
-                            color: [r / peak, g / peak, b / peak, 1.0],
-                            emission: [0.0; 3],
-                            smoothness: 0.0,
-                            metallic: 0.0,
-                            unlit: true,
-                            texture: None,
-                            tiling: [1.0, 1.0, 0.0, 0.0],
-                            glow: MeshGlow::Beam,
-                            cast_shadows: false,
-                            mirror: None,
-                            layer: 0,
-                            ..Default::default()
-                        };
-                        Tagged::new(scene, l.object, beam)
-                    }),
-            )
-            .collect();
+        meshes.extend(
+            self.lights
+                .values()
+                .filter(|l| l.beam > 0.0 && scene.active(l.object))
+                .filter_map(|l| {
+                    let LightKind::Spot { outer_degrees, .. } = l.kind else {
+                        return None;
+                    };
+                    let (_, rotation, position) = world(l.object)?.to_scale_rotation_translation();
+                    let radius = l.range * (outer_degrees.min(170.0).to_radians() / 2.0).tan();
+                    let [r, g, b] = l.color;
+                    let peak = r.max(g).max(b).max(1e-6) / l.beam;
+                    let beam = MeshInstance {
+                        mesh: BEAM_MESH,
+                        model: Mat4::from_scale_rotation_translation(
+                            Vec3::new(radius, radius, l.range),
+                            rotation,
+                            position,
+                        ),
+                        color: [r / peak, g / peak, b / peak, 1.0],
+                        emission: [0.0; 3],
+                        smoothness: 0.0,
+                        metallic: 0.0,
+                        unlit: true,
+                        texture: None,
+                        tiling: [1.0, 1.0, 0.0, 0.0],
+                        glow: MeshGlow::Beam,
+                        cast_shadows: false,
+                        mirror: None,
+                        layer: 0,
+                        ..Default::default()
+                    };
+                    Tagged::new(scene, l.object, beam)
+                }),
+        );
         // Light halos: a glow at each light, facing each camera.
         let halos: Vec<Tagged<(f32, [f32; 4])>> = self
             .lights
@@ -2165,6 +2167,11 @@ impl WorldViews {
                 })
             })
             .collect();
+        let precull = mirror_planes.is_empty()
+            && probes.is_empty()
+            && !lights
+                .iter()
+                .any(|l| l.shadows.is_some_and(|s| s.strength > 0.0));
         // Fog volumes in the world: centred on their objects, stretched by their scale.
         let fog_volumes: Vec<Tagged<FogVolume>> = self
             .fog_volumes
@@ -2294,24 +2301,48 @@ impl WorldViews {
                     });
                 }
                 platypus_render::world::frame_times::mark("v: quads etc");
+                let view_camera = WorldCamera::new(
+                    Mat4::from_rotation_translation(rotation, position),
+                    camera.projection,
+                    camera.near,
+                    camera.far,
+                    viewport_size(camera.rect, target_size),
+                    clear,
+                );
+                // Meshes outside the view are dropped here, before they are copied, when nothing
+                // else needs them: shadows, mirrors and probe views use the whole list.
+                let frustum = precull.then(|| Frustum::from_view_proj(view_camera.view_proj));
+                let mut dropped = 0u32;
+                let kept: Vec<MeshInstance> = meshes
+                    .iter()
+                    .filter(|m| shows(m.layer, m.at))
+                    .filter(|m| m.renderer.is_none_or(|r| !lod_hidden.contains(&r)))
+                    .filter(|m| {
+                        let out = frustum.as_ref().is_some_and(|f| {
+                            m.item.bones.is_none()
+                                && self
+                                    .mesh_box(m.item.mesh)
+                                    .is_some_and(|b| !f.transformed(b, m.item.model))
+                        });
+                        dropped += u32::from(out);
+                        !out
+                    })
+                    .map(|m| {
+                        let (lod_fade, lod_fade_in) = m
+                            .renderer
+                            .and_then(|r| lod_fades.get(&r).copied())
+                            .unwrap_or((1.0, false));
+                        MeshInstance {
+                            layer: m.layer,
+                            lod_fade,
+                            lod_fade_in,
+                            ..m.item
+                        }
+                    })
+                    .collect();
                 Some(WorldView {
-                    meshes: meshes
-                        .iter()
-                        .filter(|m| shows(m.layer, m.at))
-                        .filter(|m| m.renderer.is_none_or(|r| !lod_hidden.contains(&r)))
-                        .map(|m| {
-                            let (lod_fade, lod_fade_in) = m
-                                .renderer
-                                .and_then(|r| lod_fades.get(&r).copied())
-                                .unwrap_or((1.0, false));
-                            MeshInstance {
-                                layer: m.layer,
-                                lod_fade,
-                                lod_fade_in,
-                                ..m.item
-                            }
-                        })
-                        .collect(),
+                    meshes: kept,
+                    precull: dropped,
                     lights: lights.clone(),
                     ambient: self.ambient,
                     skybox: camera.skybox,
@@ -2346,14 +2377,7 @@ impl WorldViews {
                     } else {
                         Vec::new()
                     },
-                    camera: WorldCamera::new(
-                        Mat4::from_rotation_translation(rotation, position),
-                        camera.projection,
-                        camera.near,
-                        camera.far,
-                        viewport_size(camera.rect, target_size),
-                        clear,
-                    ),
+                    camera: view_camera,
                     viewport: camera.rect,
                     quads,
                 })
@@ -2712,7 +2736,9 @@ mod tests {
             vec![
                 n(100.0),
                 n(1.0),
-                n(60.0),
+                // Wide enough that the cube 8 m to the side stays in view (meshes outside it are
+                // dropped before they reach the renderer).
+                n(130.0),
                 n(0.1),
                 n(1000.0),
                 Value::Null,
@@ -3143,6 +3169,67 @@ mod tests {
         assert_eq!(both.len(), 2);
         assert!(both[0].0 && (both[0].1 - 0.4).abs() < 0.02 && !both[0].2);
         assert!(!both[1].0 && (both[1].1 - 0.6).abs() < 0.02 && both[1].2);
+    }
+
+    // M5-CUL-04
+    #[test]
+    fn meshes_outside_the_view_are_dropped_unless_shadows_may_need_them() {
+        let n = Value::from;
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        for (id, name) in [
+            (1.0, "camera"),
+            (2.0, "near"),
+            (3.0, "far side"),
+            (4.0, "sun"),
+        ] {
+            scene
+                .apply("create", &[n(id), name.into(), Value::Null])
+                .unwrap();
+        }
+        let at = |x: f64, z: f64| Value::Array(vec![n(x), n(0.0), n(z)]);
+        scene.apply("local", &[n(2.0), at(0.0, -5.0)]).unwrap();
+        scene.apply("local", &[n(3.0), at(50.0, -5.0)]).unwrap();
+        scene.scene.update_world();
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        for (renderer, object) in [(20.0, 2.0), (21.0, 3.0)] {
+            views
+                .apply("meshRenderer", &[n(renderer), n(object), "cube".into()])
+                .unwrap();
+        }
+        let first = |views: &WorldViews| views.views(&scene, (64, 64), &[]).remove(0);
+        let v = first(&views);
+        assert_eq!(
+            (v.meshes.len(), v.precull),
+            (1, 1),
+            "the one to the side is dropped"
+        );
+        // A shadow-casting light: casters out of view still shade what is in it.
+        let light = |shadows: &str| {
+            let mut a = vec![
+                n(40.0),
+                n(4.0),
+                "point".into(),
+                Value::Array(vec![n(1.0); 3]),
+                n(1.0),
+                n(10.0),
+            ];
+            a.resize(10, n(0.0));
+            a.push(shadows.into());
+            a
+        };
+        views.apply("light", &light("hard")).unwrap();
+        let v = first(&views);
+        assert_eq!(
+            (v.meshes.len(), v.precull),
+            (2, 0),
+            "kept for the shadow maps"
+        );
+        views.apply("light", &light("none")).unwrap();
+        let v = first(&views);
+        assert_eq!((v.meshes.len(), v.precull), (1, 1), "unshadowed again");
     }
 
     // M5-LOD-06

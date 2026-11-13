@@ -17,7 +17,7 @@ pub(super) type MeshBox = (usize, Vec3, Vec3);
 
 impl WorldViews {
     /// A mesh's box in its own space.
-    fn mesh_box(&self, mesh: u32) -> Option<(Vec3, Vec3)> {
+    pub(super) fn mesh_box(&self, mesh: u32) -> Option<(Vec3, Vec3)> {
         let data = (mesh < PRIMITIVE_BASE)
             .then(|| self.mesh_data.get(&mesh))
             .flatten();

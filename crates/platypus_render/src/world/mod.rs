@@ -600,6 +600,9 @@ pub struct WorldView {
     pub fog_volumes: Vec<FogVolume>,
     /// Whose exposure the view uses (its camera's id): each camera adapts on its own.
     pub exposure_key: u32,
+    /// Meshes the host left out because they are out of this view (counted as culled in
+    /// [`WorldStats`]).
+    pub precull: u32,
     /// A deck of cloud drawn with the background (HDRP's cloud layer): behind everything, so
     /// distance fog doesn't hide it (`None`: none).
     pub clouds: Option<CloudLayer>,
@@ -910,6 +913,7 @@ impl WorldView {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
         }
     }
@@ -3700,7 +3704,7 @@ impl WorldRenderer {
                 .map(|(_, r)| r.range.len())
                 .sum::<usize>();
             self.stats.meshes += drawn;
-            self.stats.culled_meshes += all_meshes - drawn;
+            self.stats.culled_meshes += all_meshes - drawn + view.precull as usize;
             self.stats.quads += drawn_quads;
             self.stats.culled_quads += view.quads.len() - drawn_quads;
             self.stats.fog_culled += fog_hid.get();
