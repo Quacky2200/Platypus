@@ -68,6 +68,8 @@ baked full-detail states; this session's runs, so the "before" row differs a lit
 | + frustum pre-cull before copying | 2.66 / 6.53 ms | 1.53 / 1.45 ms |
 | + tiled light lists | 1.38 / 5.85 ms | 1.28 / 1.39 ms |
 | + cached `autoSize` LOD boxes | 1.30 / 5.88 ms | 1.24 / 1.38 ms |
+| + `MeshInstance` built per camera, only for the renderers it keeps | 1.07 / 5.87 ms | 0.95 / 1.00 ms |
+| + depth-sliced (clustered) lights past 1.5 MP | 1.07 / about 5.1 ms | 0.95 / 1.00 ms |
 
 What it shows:
 
@@ -75,6 +77,12 @@ What it shows:
 - **Tiled lights** (each pixel loops over the lights that reach its 32 px screen tile, not all 248) halve the live 720p frame;
   at 4K they gain only about 10%, because the tiles are 2D: a tile still lists lights far in front of or behind the
   surfaces in it. Depth-aware (clustered) lists are the next step for live lighting.
+- **Building the instance per camera**: the per-frame pass makes a small `Body` (id, layer, position, matrix) for each of the
+  2700 renderers and each camera builds the full 270-byte `MeshInstance` only for the ~100 it keeps: "v: meshes" fell from
+  0.43 to 0.13 ms, and the 720p frame from about 1.3 to about 1.0 ms.
+- **Depth slices** for large views (past 1.5 MP: 16 slices, 128 px tiles) cut the 4K live frame by about 13% (3 runs each,
+  5.9 vs 5.1 ms) and cost too much CPU at 720p, so small views keep 2D tiles. The 4K live frame stays at 5 ms against 1.1
+  baked because the lamps genuinely overlap: about 13 per pixel here. That is shading cost, not list length.
 - **Pre-culling** in `views()` (drop meshes outside the frustum before they are copied, when no light casts shadows and there
   is no mirror or probe) is where the 720p CPU time went: the renderer's packing fell from 0.3 to 0.1 to 0.2 ms and
   `views()`'s tail from 0.4 to 0.8 ms to 0.2 ms.

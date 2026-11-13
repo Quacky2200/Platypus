@@ -92,4 +92,9 @@ app: a bake to a grid, baked lights leaving the live list).
   the CPU as compressed rows (offsets, then indices) in one storage buffer at globals binding 5 (the fragment stage has
   four storage buffers to spend). `fs_mesh` loops over its tile's slice; the fog volume's light pass still loops over all
   lights. `WorldRenderer::tiled_lights` turns it off for comparisons (`M7-TILE-03` checks the two draw the same pixels).
+- **Clusters:** views past 1.5 megapixels also slice the tiles in depth (16 exponential slices from 0.5 m, 128 px tiles;
+  `tiles::grid_for`), so a light is only listed where its sphere spans the surface's depth. Small views keep plain 32 px
+  tiles. The shader reads the slice count from `Globals.tiles.z`.
+- **Instances per camera:** `views()` makes a small `Body` per renderer each frame and each camera builds the
+  `MeshInstance` only for the bodies it keeps (layer, LOD, frustum).
 - **`autoSize` cache:** `WorldViews::group_box` keeps each group's box until a renderer's mesh or world matrix changes.
