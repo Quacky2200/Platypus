@@ -17,6 +17,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use ts_api::ts_api;
 
+pub use crate::steam_events::{Event, LeftReason};
+pub use crate::steam_memory::{MEMORY_USER, MemoryBackend, MemoryWorld};
+
 /// Who can find and join a lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyKind {
@@ -145,7 +148,30 @@ pub trait Backend {
     fn lobby(&self) -> LobbyState;
     fn search(&self) -> SearchState;
 
+    /// Sends a chat message to everyone in the lobby (the sender gets it back as an event).
+    fn send_lobby_message(&mut self, _text: &str) -> bool {
+        false
+    }
+    /// Invites a friend (a Steam id) to the current lobby.
+    fn invite_to_lobby(&mut self, _user: u64) -> bool {
+        false
+    }
+    /// Opens one of Steam's overlay dialogs (`"Friends"`, `"Community"`, `"Players"`, `"Settings"`,
+    /// `"Achievements"`, ...). False when there is no overlay.
+    fn open_overlay(&mut self, _dialog: &str) -> bool {
+        false
+    }
+    /// Opens the overlay's dialog to invite friends to the current lobby.
+    fn open_invite_dialog(&mut self) -> bool {
+        false
+    }
+    /// Whether the Steam overlay is running in this game (it only is when Steam started the game).
+    fn overlay_enabled(&self) -> bool {
+        false
+    }
+
     /// Runs the backend's callbacks and moves finished requests into the state (each frame).
+    /// What happened without the script asking goes out through [`crate::steam_events::emit`].
     fn pump(&mut self);
 }
 
@@ -338,176 +364,55 @@ pub mod steam_api {
     pub fn lobbies() -> String {
         with(|b| lobbies_json(&b.search().results)).unwrap_or_else(|| "[]".to_string())
     }
-}
 
-/// A stand-in that keeps everything in the process (tests, and running without Steam on
-/// purpose). Requests finish at once, a search sees the lobbies this backend made.
-#[derive(Default)]
-pub struct MemoryBackend {
-    pub presence: BTreeMap<String, String>,
-    achievements: BTreeMap<String, bool>,
-    stats: BTreeMap<String, f64>,
-    /// Achievements and stats the last `store_stats` sent (what "Steam" would show).
-    pub stored: Vec<String>,
-    lobby: LobbyState,
-    lobby_joinable: bool,
-    known: Vec<LobbyInfo>,
-    search: SearchState,
-}
+    /// Sends a chat message to every player in the current lobby. You get it back as a `chat` event
+    /// like everyone else. False when not in a lobby.
+    pub fn send_lobby_message(text: &str) -> bool {
+        with(|b| b.send_lobby_message(text)).unwrap_or(false)
+    }
 
-const MEMORY_USER: u64 = 76561190000000001;
-
-impl MemoryBackend {
-    pub fn new() -> Self {
-        MemoryBackend {
-            lobby_joinable: true,
-            ..Default::default()
+    /// Invites a friend (`userId`, a string) to the current lobby: their Steam shows the invite.
+    pub fn invite_to_lobby(user_id: &str) -> bool {
+        match user_id.parse::<u64>() {
+            Ok(id) => with(|b| b.invite_to_lobby(id)).unwrap_or(false),
+            Err(_) => false,
         }
     }
 
-    fn member() -> Member {
-        Member {
-            id: MEMORY_USER,
-            name: "Player".to_string(),
-        }
+    /// Opens a Steam overlay dialog: `"Friends"`, `"Community"`, `"Players"`, `"Settings"`,
+    /// `"Achievements"`, `"Stats"`. False when the overlay isn't running (it only is when Steam
+    /// started the game).
+    pub fn open_overlay(dialog: &str) -> bool {
+        with(|b| b.open_overlay(dialog)).unwrap_or(false)
     }
 
-    fn sync_known(&mut self) {
-        let lobby = &self.lobby;
-        if let Some(info) = self.known.iter_mut().find(|l| l.id == lobby.id) {
-            info.members = lobby.members.len() as u32;
-            info.data = lobby.data.clone();
-        }
+    /// Opens the overlay's invite dialog for the current lobby.
+    pub fn open_invite_dialog() -> bool {
+        with(|b| b.open_invite_dialog()).unwrap_or(false)
     }
-}
 
-impl Backend for MemoryBackend {
-    fn available(&self) -> bool {
-        true
+    pub fn is_overlay_enabled() -> bool {
+        with(|b| b.overlay_enabled()).unwrap_or(false)
     }
-    fn app_id(&self) -> u32 {
-        1
+
+    /// What happened since the last call, oldest first, as JSON: an array of objects with a `type`:
+    /// `memberJoined`, `memberLeft` (with a `reason`), `lobbyData`, `chat`, `invited`, `joinRequested`,
+    /// `connectRequested`, `overlay`. Each is delivered once.
+    pub fn take_events() -> String {
+        crate::steam_events::events_json(&crate::steam_events::take())
     }
-    fn user_name(&self) -> String {
-        "Player".to_string()
+
+    /// The lobby id the game was launched to join (`+connect_lobby <id>`, from an invite while the
+    /// game wasn't running), "" for none.
+    pub fn launch_lobby() -> String {
+        id_text(crate::steam_events::launch_lobby())
     }
-    fn user_id(&self) -> u64 {
-        MEMORY_USER
+
+    /// The text the game was launched with from a friend's "Join Game" (`+connect <text>`: the
+    /// friend's `connect` rich presence), "" for none.
+    pub fn launch_connect() -> String {
+        crate::steam_events::launch_connect()
     }
-    fn set_rich_presence(&mut self, key: &str, value: Option<&str>) -> bool {
-        match value {
-            Some(v) => self.presence.insert(key.to_string(), v.to_string()),
-            None => self.presence.remove(key),
-        };
-        true
-    }
-    fn clear_rich_presence(&mut self) {
-        self.presence.clear();
-    }
-    fn achievement(&mut self, name: &str) -> Option<bool> {
-        self.achievements.get(name).copied()
-    }
-    fn set_achievement(&mut self, name: &str, unlocked: bool) -> bool {
-        self.achievements.insert(name.to_string(), unlocked);
-        true
-    }
-    fn stat(&mut self, name: &str) -> Option<f64> {
-        self.stats.get(name).copied()
-    }
-    fn set_stat(&mut self, name: &str, value: f64) -> bool {
-        self.stats.insert(name.to_string(), value);
-        true
-    }
-    fn store_stats(&mut self) -> bool {
-        self.stored = self
-            .achievements
-            .iter()
-            .filter(|(_, on)| **on)
-            .map(|(n, _)| n.clone())
-            .collect();
-        true
-    }
-    fn create_lobby(&mut self, kind: LobbyKind, max_members: u32) {
-        let id = 109775240000000000 + self.known.len() as u64 + 1;
-        self.lobby = LobbyState {
-            status: LobbyStatus::In,
-            id,
-            owner: MEMORY_USER,
-            max_members,
-            members: vec![Self::member()],
-            data: BTreeMap::new(),
-            error: String::new(),
-        };
-        self.lobby_joinable = true;
-        if matches!(kind, LobbyKind::Public | LobbyKind::FriendsOnly) {
-            self.known.push(LobbyInfo {
-                id,
-                owner: MEMORY_USER,
-                members: 1,
-                max_members,
-                data: BTreeMap::new(),
-            });
-        }
-    }
-    fn find_lobbies(&mut self, filters: &[(String, String)]) {
-        let results = self
-            .known
-            .iter()
-            .filter(|l| filters.iter().all(|(k, v)| l.data.get(k) == Some(v)))
-            .cloned()
-            .collect();
-        self.search = SearchState {
-            status: SearchStatus::Done,
-            results,
-        };
-    }
-    fn join_lobby(&mut self, id: u64) {
-        match self.known.iter().find(|l| l.id == id) {
-            Some(info) if self.lobby_joinable && info.members < info.max_members => {
-                self.lobby = LobbyState {
-                    status: LobbyStatus::In,
-                    id,
-                    owner: info.owner,
-                    max_members: info.max_members,
-                    members: vec![Self::member()],
-                    data: info.data.clone(),
-                    error: String::new(),
-                };
-            }
-            _ => {
-                self.lobby = LobbyState {
-                    status: LobbyStatus::Failed,
-                    error: "the lobby is closed, full or gone".to_string(),
-                    ..Default::default()
-                }
-            }
-        }
-    }
-    fn leave_lobby(&mut self) {
-        self.lobby = LobbyState::default();
-    }
-    fn set_lobby_data(&mut self, key: &str, value: &str) -> bool {
-        if self.lobby.status != LobbyStatus::In || self.lobby.owner != MEMORY_USER {
-            return false;
-        }
-        self.lobby.data.insert(key.to_string(), value.to_string());
-        self.sync_known();
-        true
-    }
-    fn set_lobby_joinable(&mut self, joinable: bool) -> bool {
-        if self.lobby.status != LobbyStatus::In {
-            return false;
-        }
-        self.lobby_joinable = joinable;
-        true
-    }
-    fn lobby(&self) -> LobbyState {
-        self.lobby.clone()
-    }
-    fn search(&self) -> SearchState {
-        self.search.clone()
-    }
-    fn pump(&mut self) {}
 }
 
 #[cfg(test)]
@@ -576,8 +481,7 @@ mod tests {
         let id = found[0]["id"].as_str().unwrap().to_string();
         assert_eq!(found[0]["data"]["mode"], "ctf");
 
-        steam::leave_lobby();
-        assert_eq!(steam::lobby_status(), "none");
+        // Joining the lobby you are already in just keeps you there.
         steam::join_lobby(&id);
         let lobby: Value = serde_json::from_str(&steam::lobby()).unwrap();
         assert_eq!(lobby["status"], "in");
@@ -585,19 +489,48 @@ mod tests {
         assert_eq!(lobby["data"]["mode"], "ctf");
     }
 
+    // M8-STM-24
+    #[test]
+    fn chat_events_invites_and_launch_arguments_reach_the_script_api() {
+        crate::steam_events::reset();
+        with_memory();
+        assert!(!steam::send_lobby_message("hi"), "not in a lobby");
+        steam::create_lobby("public", 4.0);
+        assert!(steam::send_lobby_message("hi"));
+        assert!(!steam::send_lobby_message(""), "nothing to say");
+        pump();
+        let events: Value = serde_json::from_str(&steam::take_events()).unwrap();
+        assert_eq!(events[0]["type"], "chat");
+        assert_eq!(events[0]["text"], "hi");
+        assert_eq!(events[0]["name"], "Player");
+        assert_eq!(steam::take_events(), "[]", "taken once");
+
+        assert!(!steam::invite_to_lobby("not an id"));
+        assert!(!steam::invite_to_lobby("999"), "Steam does not know them");
+        assert!(!steam::open_overlay("Friends") && !steam::is_overlay_enabled());
+
+        crate::steam_events::set_launch(Some(109775), Some("room42".into()));
+        assert_eq!(steam::launch_lobby(), "109775");
+        assert_eq!(steam::launch_connect(), "room42");
+        crate::steam_events::reset();
+        assert_eq!(steam::launch_lobby(), "");
+
+        // With no backend all of it is a no-op.
+        install(None);
+        assert!(!steam::send_lobby_message("hi") && !steam::open_invite_dialog());
+        assert_eq!(steam::take_events(), "[]");
+    }
+
     // M8-STM-05
     #[test]
-    fn joining_a_closed_or_unknown_lobby_fails() {
+    fn joining_an_unknown_lobby_fails_with_a_reason() {
         with_memory();
-        steam::create_lobby("public", 2.0);
-        let id = serde_json::from_str::<Value>(&steam::lobby()).unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        assert!(steam::set_lobby_joinable(false));
-        steam::join_lobby(&id);
-        assert_eq!(steam::lobby_status(), "failed");
         steam::join_lobby("12345");
+        assert_eq!(steam::lobby_status(), "failed");
+        let lobby: Value = serde_json::from_str(&steam::lobby()).unwrap();
+        assert_eq!(lobby["error"], "the lobby is gone");
+        // Not a number: nothing is asked of Steam.
+        steam::join_lobby("not-an-id");
         assert_eq!(steam::lobby_status(), "failed");
     }
 }

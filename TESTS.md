@@ -2892,6 +2892,16 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-STM-12 | Unit | Each pending Steam call only accepts the result type it was started for. |
 | M8-STM-13 | Unit | `platypus-build` Steam library lookup: a name per desktop platform; found in `steam/`, then the game folder, then beside the host; an explicit `--steam-library` wins and a missing one is an error. |
 | M8-STM-14 | Unit | `package`: a game with `steam.appId` gets the Steam library beside its exe; no library found is a warning, not an error; a game without `steam` gets none even when one lies around. |
+| M8-STM-15 | Unit | Steam events (`steam_events`): taken once, oldest first, read as JSON with string ids; the queue is bounded; `+connect_lobby <id>` and `+connect <text>` are read from the launch command line. |
+| M8-STM-16 | Unit | A second player in a shared `MemoryWorld`: finds, joins, chats and leaves; the host gets `memberJoined` / `chat` / `lobbyData` / `memberLeft` events, a chat reaches the sender too, only the owner changes lobby data. |
+| M8-STM-17 | Unit | Ownership passes to the next member when the owner leaves; an empty lobby is gone. |
+| M8-STM-18 | Unit | A full, closed or missing lobby turns a player away with a reason in `lobby().error`. |
+| M8-STM-19 | Unit | An invite reaches the friend and is accepted by joining the lobby id; not to yourself, an unknown user or a member; a private lobby is joinable by id but not searchable. |
+| M8-STM-20 | Unit | A player who drops is reported to the others as `disconnected`. |
+| M8-STM-21 | Unit | Search visibility: friends-only lobbies are listed to others but not their owner; private and invisible ones never. |
+| M8-STM-22 | Unit | Events sent by Steam itself (join request, connect request, overlay) arrive once through `pump`. |
+| M8-STM-23 | Unit | The overlay calls say whether there is an overlay; the invite dialog needs a lobby. |
+| M8-STM-24 | Unit | `Steam.sendLobbyMessage`, `takeEvents`, `inviteToLobby`, the overlay calls and `launchLobby` / `launchConnect` through the installed backend; all no-ops without one. |
 | M8-STM-08 | Manual | `platypus_steam` against the running Steam client (`PLATYPUS_STEAM_APP_ID=<your id> cargo test -p platypus_steam -- --ignored`): connects as that app and reports the app and user. |
 | M8-STM-09 | Unit | `project.json` `steam` is on only as an object with a non-zero numeric `appId`; `false`, `null`, `true`, `{}` and a text id leave it off. |
 | M8-NET-10 | Unit | A `Session` handshakes and exchanges messages in both directions over real QUIC with a pinned certificate. |
