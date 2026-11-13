@@ -489,6 +489,8 @@ pub struct WorldViews {
     bake_serial: u64,
     /// Meshes' local boxes for `autoSize` LOD groups.
     mesh_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::MeshBox>>,
+    /// `autoSize` LOD groups' last measurements, by group.
+    group_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::GroupBox>>,
     /// Script meshes to upload (`None`: remove), applied by the app before drawing.
     pub mesh_uploads: Vec<(u32, Option<MeshData>)>,
     /// Every script and model mesh's data, for mesh colliders (`MeshCollider.sharedMesh`).
@@ -567,6 +569,7 @@ impl Default for WorldViews {
             bake_job: None,
             bake_serial: 0,
             mesh_boxes: Default::default(),
+            group_boxes: Default::default(),
             mesh_uploads: Vec::new(),
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
@@ -2067,11 +2070,11 @@ impl WorldViews {
         // theirs (each camera shows one level's).
         let lods: Vec<(Vec3, f32, &LodGroup)> = self
             .lod_groups
-            .values()
-            .filter(|g| scene.active(g.object))
-            .filter_map(|g| {
+            .iter()
+            .filter(|(_, g)| scene.active(g.object))
+            .filter_map(|(&id, g)| {
                 if g.auto_size
-                    && let Some((centre, size)) = self.group_box(scene, g)
+                    && let Some((centre, size)) = self.group_box(scene, id, g)
                 {
                     return Some((centre, size, g));
                 }
