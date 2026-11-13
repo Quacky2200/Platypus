@@ -14,15 +14,21 @@
 //! another game's would put lobbies and searches among that game's real players.
 
 mod api;
+mod events;
+mod hub;
 
 pub use api::{LIBRARY_NAME, library_candidates};
+pub use hub::{Hub, current as current_hub};
 
-use api::{Api, LOBBY_CREATED, LOBBY_ENTER, LOBBY_MATCH_LIST};
+use api::{Api, LOBBY_CREATED, LOBBY_ENTER, LOBBY_MATCH_LIST, Polled};
+use events::Raw;
 use platypus_engine_api::steam::{
-    Backend, LobbyInfo, LobbyKind, LobbyState, LobbyStatus, Member, SearchState, SearchStatus,
-    install as install_backend,
+    Backend, Event, LobbyInfo, LobbyKind, LobbyState, LobbyStatus, Member, SearchState,
+    SearchStatus, install as install_backend,
 };
+use platypus_engine_api::steam_events::emit;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 /// What an asynchronous Steam call was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,11 +49,13 @@ impl Pending {
 }
 
 pub struct SteamBackend {
-    api: Api,
+    api: Rc<Hub>,
     app_id: u32,
     pending: Vec<(u64, Pending)>,
     lobby: LobbyState,
     search: SearchState,
+    /// `PLATYPUS_STEAM_TRACE=1`: print every callback Steam sends (for finding out what it does).
+    trace: bool,
 }
 
 /// Loads the Steam library and connects to the running Steam client as `app_id`.
@@ -61,14 +69,23 @@ pub fn connect(app_id: u32, search: &[PathBuf]) -> Result<SteamBackend, String> 
         std::env::set_var("SteamAppId", app_id.to_string());
         std::env::set_var("SteamGameId", app_id.to_string());
     }
-    let api = Api::load(search)?;
+    let api = Rc::new(Hub::new(Api::load(search)?));
+    hub::set_current(Some(api.clone()));
     Ok(SteamBackend {
         api,
         app_id,
         pending: Vec::new(),
         lobby: LobbyState::default(),
         search: SearchState::default(),
+        trace: std::env::var_os("PLATYPUS_STEAM_TRACE").is_some_and(|v| v != "0"),
     })
+}
+
+/// Drops the connection: the script API goes back to no-ops and the library is shut down once the
+/// last user of it (a Steam transport still running) lets go.
+pub fn shutdown() {
+    hub::set_current(None);
+    install_backend(None);
 }
 
 /// Connects as `app_id` and installs it as the script API's backend.
@@ -274,22 +291,114 @@ impl Backend for SteamBackend {
         self.search.clone()
     }
 
+    fn send_lobby_message(&mut self, text: &str) -> bool {
+        self.lobby.status == LobbyStatus::In
+            && !text.is_empty()
+            && self.api.send_lobby_chat(self.lobby.id, text)
+    }
+
+    fn invite_to_lobby(&mut self, user: u64) -> bool {
+        self.lobby.status == LobbyStatus::In && self.api.invite_user(self.lobby.id, user)
+    }
+
+    fn open_overlay(&mut self, dialog: &str) -> bool {
+        self.api.open_overlay(dialog)
+    }
+
+    fn open_invite_dialog(&mut self) -> bool {
+        self.lobby.status == LobbyStatus::In && self.api.open_invite_dialog(self.lobby.id)
+    }
+
+    fn overlay_enabled(&self) -> bool {
+        self.api.overlay_enabled()
+    }
+
     fn pump(&mut self) {
-        let mut done = Vec::new();
-        self.api
-            .poll(|call, callback, result| done.push((call, callback, result)));
-        for (call, callback, result) in done {
-            // A call counts only for the kind of result it was started for.
-            if let Some(at) = self
-                .pending
-                .iter()
-                .position(|(c, what)| *c == call && what.callback() == callback)
-            {
-                let (_, what) = self.pending.remove(at);
-                self.finish(what, result);
+        self.api.pump();
+        for polled in self.api.take_lobby_events() {
+            match polled {
+                Polled::Call { handle, id, result } => {
+                    // A call counts only for the kind of result it was started for.
+                    if let Some(at) = self
+                        .pending
+                        .iter()
+                        .position(|(c, what)| *c == handle && what.callback() == id)
+                    {
+                        let (_, what) = self.pending.remove(at);
+                        self.finish(what, result);
+                    }
+                }
+                Polled::Callback { id, data } => {
+                    if self.trace {
+                        eprintln!(
+                            "steam callback {id}: {} bytes {:02x?}",
+                            data.len(),
+                            &data[..data.len().min(40)]
+                        );
+                    }
+                    if let Some(raw) = events::decode(id, &data) {
+                        self.on_callback(raw);
+                    }
+                }
             }
         }
         self.refresh_lobby();
+    }
+}
+
+impl SteamBackend {
+    /// Turns a callback into the event the script reads. Lobby callbacks only count for the
+    /// lobby the player is in: Steam also sends them for the lobbies a search found.
+    fn on_callback(&mut self, raw: Raw) {
+        let in_lobby = |lobby: u64, me: &SteamBackend| {
+            me.lobby.id == lobby && me.lobby.status == LobbyStatus::In
+        };
+        match raw {
+            Raw::Invite { from, lobby } => emit(Event::Invited { from, lobby }),
+            Raw::JoinRequested { lobby, friend } => emit(Event::JoinRequested { lobby, friend }),
+            Raw::ConnectRequested { friend, connect } => {
+                emit(Event::ConnectRequested { friend, connect })
+            }
+            Raw::Overlay { active } => emit(Event::Overlay { active }),
+            Raw::DataUpdate {
+                lobby,
+                member,
+                success,
+            } if success && in_lobby(lobby, self) => emit(Event::LobbyData {
+                lobby,
+                // Steam says the lobby itself by its own id as the member.
+                member: if member == lobby { 0 } else { member },
+            }),
+            Raw::ChatMsg { lobby, chat_id, .. } if in_lobby(lobby, self) => {
+                if let Some((user, text)) = self.api.chat_entry(lobby, chat_id) {
+                    let name = self.api.friend_name(user);
+                    emit(Event::Chat {
+                        lobby,
+                        user,
+                        name,
+                        text,
+                    });
+                }
+            }
+            Raw::ChatUpdate { lobby, user, state } if in_lobby(lobby, self) => {
+                let name = self.api.friend_name(user);
+                if state & events::MEMBER_ENTERED != 0 {
+                    // The player is not told about their own arrival: they asked for it.
+                    if user != self.api.user_id() {
+                        emit(Event::MemberJoined { lobby, user, name });
+                    }
+                } else {
+                    let reason = events::left_reason(state);
+                    emit(Event::MemberLeft {
+                        lobby,
+                        user,
+                        name,
+                        reason,
+                    });
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -329,5 +438,71 @@ mod tests {
         let b = connect(id, &[]).expect("Steam is running and its library is found");
         assert_eq!(b.app_id(), id);
         assert_ne!(b.user_id(), 0);
+    }
+
+    /// Pumps `b` for up to `ms` milliseconds, or until `done` is true; returns the events.
+    fn pump_until(
+        b: &mut SteamBackend,
+        ms: u64,
+        mut done: impl FnMut(&SteamBackend, &[Event]) -> bool,
+    ) -> Vec<Event> {
+        let start = std::time::Instant::now();
+        let mut all = Vec::new();
+        while start.elapsed() < std::time::Duration::from_millis(ms) {
+            b.pump();
+            all.extend(platypus_engine_api::steam_events::take());
+            if done(b, &all) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        all
+    }
+
+    // M8-STM-26: against the real Steam client, a private lobby of one: its own chat message comes
+    // back as an event, a data change is announced, and leaving is quiet. Needs the Steam client, its
+    // library on the path and `PLATYPUS_STEAM_APP_ID` (a test app such as Valve's 480).
+    #[test]
+    #[ignore = "needs the Steam client, its library and PLATYPUS_STEAM_APP_ID"]
+    fn a_private_lobby_of_one_reports_its_own_chat_and_data_changes() {
+        let Some(id) = std::env::var("PLATYPUS_STEAM_APP_ID")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+        else {
+            return;
+        };
+        let mut b = connect(id, &[]).expect("Steam is running and its library is found");
+        println!("overlay enabled: {}", b.overlay_enabled());
+        b.create_lobby(LobbyKind::Private, 2);
+        pump_until(&mut b, 8000, |b, _| b.lobby.status == LobbyStatus::In);
+        assert_eq!(b.lobby.status, LobbyStatus::In, "{}", b.lobby.error);
+        let lobby = b.lobby.id;
+
+        assert!(b.set_lobby_data("platypus", "test"));
+        assert!(b.send_lobby_message("hello from the test"));
+        let events = pump_until(&mut b, 4000, |_, e| {
+            e.iter().any(|e| matches!(e, Event::Chat { .. }))
+                && e.iter().any(|e| matches!(e, Event::LobbyData { .. }))
+        });
+        println!("events while in the lobby: {events:#?}");
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Chat { text, .. } if text == "hello from the test")),
+            "a sender gets its own chat message back"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::LobbyData { lobby: l, member: 0 } if *l == lobby))
+        );
+
+        // Steam has no one to invite here, and no overlay unless it started the game.
+        println!("invite nobody: {}", b.invite_to_lobby(0));
+        println!("open Friends: {}", b.open_overlay("Friends"));
+        b.leave_lobby();
+        let after = pump_until(&mut b, 1500, |_, _| false);
+        println!("events after leaving: {after:#?}");
+        assert_eq!(b.lobby.status, LobbyStatus::None);
     }
 }

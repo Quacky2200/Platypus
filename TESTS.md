@@ -2902,6 +2902,8 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-STM-22 | Unit | Events sent by Steam itself (join request, connect request, overlay) arrive once through `pump`. |
 | M8-STM-23 | Unit | The overlay calls say whether there is an overlay; the invite dialog needs a lobby. |
 | M8-STM-24 | Unit | `Steam.sendLobbyMessage`, `takeEvents`, `inviteToLobby`, the overlay calls and `launchLobby` / `launchConnect` through the installed backend; all no-ops without one. |
+| M8-STM-25 | Unit | `platypus_steam::events`: the lobby and friends callbacks (invite, data update, chat update, chat message, join requested, connect requested, overlay) decode from their bytes at the SDK's offsets; the strongest leave reason wins; short bytes and unknown ids decode to nothing. |
+| M8-STM-26 | Manual | Against the real Steam client as a test app (`PLATYPUS_STEAM_APP_ID=480 cargo test -p platypus_steam a_private_lobby_of_one -- --ignored --nocapture`, library on the path): a private lobby of one gets its own chat message back as a `chat` event and a data change as `lobbyData`; leaving is quiet; the overlay is off unless Steam started the game. Checked 2026-11-13. |
 | M8-STM-08 | Manual | `platypus_steam` against the running Steam client (`PLATYPUS_STEAM_APP_ID=<your id> cargo test -p platypus_steam -- --ignored`): connects as that app and reports the app and user. |
 | M8-STM-09 | Unit | `project.json` `steam` is on only as an object with a non-zero numeric `appId`; `false`, `null`, `true`, `{}` and a text id leave it off. |
 | M8-NET-10 | Unit | A `Session` handshakes and exchanges messages in both directions over real QUIC with a pinned certificate. |
