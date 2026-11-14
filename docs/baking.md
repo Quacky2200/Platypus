@@ -97,4 +97,10 @@ app: a bake to a grid, baked lights leaving the live list).
   tiles. The shader reads the slice count from `Globals.tiles.z`.
 - **Instances per camera:** `views()` makes a small `Body` per renderer each frame and each camera builds the
   `MeshInstance` only for the bodies it keeps (layer, LOD, frustum).
+- **Shadow casters per layer:** each cascade of the sun and each face of a point light draws only the casters whose box reaches
+  its own volume (`aabb_past_near`), not every caster of the light.
+- **Near fade:** `Material.nearFadeDistance` (metres, 0 off) dithers a surface away close to the camera (perspective views; bits 9 to
+  16 of `GpuMesh.layer.w` in tenths of a metre). A leaf card at the camera's nose would otherwise fill the screen many times over:
+  in `forest-flight`, flying through crowns, the 99th percentile frame fell from 10.4 to 6.9 ms (640x360) and the worst from 19.9 to
+  11.5 ms.
 - **`autoSize` cache:** `WorldViews::group_box` keeps each group's box until a renderer's mesh or world matrix changes.

@@ -234,6 +234,8 @@ pub(crate) struct MaterialExtras {
     pub(crate) mode: RenderMode,
     pub(crate) alpha_cutoff: f32,
     pub(crate) double_sided: bool,
+    /// Dithers away inside this many metres of the camera (0: never).
+    pub(crate) near_fade: f32,
 }
 
 /// A table of components (ids are per kind), for [`WorldViews::remove_component`].
@@ -315,6 +317,7 @@ fn material_extras(v: Option<&Value>) -> Result<MaterialExtras, String> {
         mode,
         alpha_cutoff: number(11, 0.5),
         double_sided: matches!(a.get(12), Some(Value::Bool(true))),
+        near_fade: 0.0,
     })
 }
 
@@ -1148,6 +1151,7 @@ impl WorldViews {
             mode: r.extras.mode,
             alpha_cutoff: r.extras.alpha_cutoff,
             double_sided: r.extras.double_sided,
+            near_fade: r.extras.near_fade,
             bones: skinned.get(&b.id).copied(),
             visibility_key: self.culling.key(b.id),
             lod_fade,

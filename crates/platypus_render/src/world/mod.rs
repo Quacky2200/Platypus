@@ -428,6 +428,8 @@ pub struct MeshInstance {
     pub alpha_cutoff: f32,
     /// Draws its back faces too (leaves, cloth, open meshes), lit from that side.
     pub double_sided: bool,
+    /// Dithers away inside this many metres of the camera (0: never): leaf cards at the nose.
+    pub near_fade: f32,
     /// A skinned mesh's bones: the first of its matrices in [`WorldView::bones`] and how
     /// many. Its vertices go through them (`model` is then ignored: bones are in world
     /// space).
@@ -462,6 +464,7 @@ impl Default for MeshInstance {
             mode: RenderMode::Opaque,
             alpha_cutoff: 0.5,
             double_sided: false,
+            near_fade: 0.0,
             bones: None,
             visibility_key: 0,
             lod_fade: 1.0,
@@ -471,9 +474,12 @@ impl Default for MeshInstance {
 }
 
 impl MeshInstance {
-    /// `GpuMesh::layer.w`: the dither share in 0..=255, bit 8 for the level fading in.
+    /// `GpuMesh::layer.w`: the LOD dither share in 0..=255, bit 8 for the level fading in, and in
+    /// bits 9 to 16 the near fade distance in tenths of a metre (to 25.5 m).
     fn lod_fade_bits(&self) -> u32 {
-        (self.lod_fade.clamp(0.0, 1.0) * 255.0).round() as u32 | (u32::from(self.lod_fade_in) << 8)
+        (self.lod_fade.clamp(0.0, 1.0) * 255.0).round() as u32
+            | (u32::from(self.lod_fade_in) << 8)
+            | ((self.near_fade * 10.0).round().clamp(0.0, 255.0) as u32) << 9
     }
 
     /// Drawn in the see-through pass (blended back to front) rather than the opaque one.
@@ -2427,28 +2433,32 @@ impl WorldRenderer {
             skinned: bool,
             range: Range<u32>,
         }
+        frame_times::mark("shadows: before");
         let mut instances: Vec<GpuMesh> = Vec::new();
-        let mut runs_by_mask: Vec<(u32, Vec<ShadowRun>)> = Vec::new();
         // A caster outside every layer of its lights (what lies before a layer's near plane
         // still casts into it) leaves the maps as they are.
         let layers = Self::shadow_layers(&plan);
+        // Skinned cut-outs cast solid shadows.
+        let cutout = |m: &MeshInstance| m.mode == RenderMode::Cutout && m.bones.is_none();
+        // Per culling mask: the casters sorted by mesh (and cut-out material), each with its box.
+        type Caster<'a> = (&'a MeshInstance, Option<(Vec3, Vec3)>);
+        let mut casters_by_mask: Vec<(u32, Vec<Caster>)> = Vec::new();
         for &mask in &masks {
-            let mut casters: Vec<&MeshInstance> = view
+            let mut casters: Vec<Caster> = view
                 .meshes
                 .iter()
                 .filter(|m| self.meshes.contains_key(&m.mesh))
                 .filter(|m| m.cast_shadows && !m.blended() && in_mask(mask, m.layer))
-                .filter(|m| {
-                    self.world_box(view, m).is_none_or(|(lo, hi)| {
+                .map(|m| (m, self.world_box(view, m)))
+                .filter(|(_, b)| {
+                    b.is_none_or(|(lo, hi)| {
                         layers.iter().any(|(f, light)| {
                             light.culling_mask == mask && f.aabb_past_near(lo, hi)
                         })
                     })
                 })
                 .collect();
-            // Skinned cut-outs cast solid shadows.
-            let cutout = |m: &MeshInstance| m.mode == RenderMode::Cutout && m.bones.is_none();
-            casters.sort_by_key(|m| {
+            casters.sort_by_key(|(m, _)| {
                 (
                     m.mesh,
                     m.bones.is_some(),
@@ -2456,55 +2466,80 @@ impl WorldRenderer {
                     cutout(m).then(|| m.material_key()),
                 )
             });
-            let mut runs: Vec<ShadowRun> = Vec::new();
-            for m in casters {
-                let i = instances.len() as u32;
-                instances.push(GpuMesh {
-                    model: m.model.to_cols_array_2d(),
-                    color: m.color,
-                    tiling: m.tiling,
-                    maps: [
-                        0.0,
-                        0.0,
-                        m.alpha_cutoff,
-                        m.bones.map_or(0.0, |run| {
-                            (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
-                        }),
-                    ],
-                    ..Zeroable::zeroed()
-                });
-                let key = if cutout(m) {
-                    m.material_key()
-                } else {
-                    MaterialKey::default()
-                };
-                match runs.last_mut() {
-                    Some(r)
-                        if r.mesh == m.mesh
-                            && r.cutout == cutout(m)
-                            && r.skinned == m.bones.is_some()
-                            && r.material == key
-                            && r.range.end == i =>
-                    {
-                        r.range.end += 1
-                    }
-                    _ => runs.push(ShadowRun {
-                        mesh: m.mesh,
-                        material: key,
-                        cutout: cutout(m),
-                        skinned: m.bones.is_some(),
-                        range: i..i + 1,
-                    }),
-                }
-            }
-            runs_by_mask.push((mask, runs));
+            casters_by_mask.push((mask, casters));
         }
+        // Each layer (a cascade of the sun, a face of a point light) draws only the casters that reach
+        // its own volume: a tree outside a cascade's box is not drawn into that cascade.
+        let mut runs_by_layer: Vec<(u32, Vec<ShadowRun>)> = Vec::new();
+        for slot in &plan.slots {
+            let casters = &casters_by_mask
+                .iter()
+                .find(|(mask, _)| *mask == slot.light.culling_mask)
+                .expect("made above")
+                .1;
+            let count = if slot.first < shadows::MAX_CASCADES {
+                plan.cascades
+            } else if slot.light.kind == LightKind::Point {
+                6
+            } else {
+                1
+            };
+            for matrix in slot.first..slot.first + count {
+                let frustum = cull::Frustum::from_view_proj(plan.matrices[matrix as usize]);
+                let mut runs: Vec<ShadowRun> = Vec::new();
+                for (m, bounds) in casters {
+                    if bounds.is_some_and(|(lo, hi)| !frustum.aabb_past_near(lo, hi)) {
+                        continue;
+                    }
+                    let i = instances.len() as u32;
+                    instances.push(GpuMesh {
+                        model: m.model.to_cols_array_2d(),
+                        color: m.color,
+                        tiling: m.tiling,
+                        maps: [
+                            0.0,
+                            0.0,
+                            m.alpha_cutoff,
+                            m.bones.map_or(0.0, |run| {
+                                (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
+                            }),
+                        ],
+                        ..Zeroable::zeroed()
+                    });
+                    let key = if cutout(m) {
+                        m.material_key()
+                    } else {
+                        MaterialKey::default()
+                    };
+                    match runs.last_mut() {
+                        Some(r)
+                            if r.mesh == m.mesh
+                                && r.cutout == cutout(m)
+                                && r.skinned == m.bones.is_some()
+                                && r.material == key
+                                && r.range.end == i =>
+                        {
+                            r.range.end += 1
+                        }
+                        _ => runs.push(ShadowRun {
+                            mesh: m.mesh,
+                            material: key,
+                            cutout: cutout(m),
+                            skinned: m.bones.is_some(),
+                            range: i..i + 1,
+                        }),
+                    }
+                }
+                runs_by_layer.push((matrix, runs));
+            }
+        }
+        frame_times::mark("shadows: cull");
         self.stats.shadow_casters = instances.len();
         Self::upload(gpu, &mut self.shadow_casters, "shadow casters", &instances);
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         // Cut-out casters need their textures.
         let mut groups: HashMap<MaterialKey, wgpu::BindGroup> = HashMap::new();
-        for key in runs_by_mask
+        for key in runs_by_layer
             .iter()
             .flat_map(|(_, runs)| runs.iter().map(|r| r.material))
             .chain(std::iter::once(MaterialKey::default()))
@@ -2570,11 +2605,6 @@ impl WorldRenderer {
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         for slot in &plan.slots {
-            let runs = &runs_by_mask
-                .iter()
-                .find(|(mask, _)| *mask == slot.light.culling_mask)
-                .expect("made above")
-                .1;
             let layers: Vec<(u32, &wgpu::TextureView)> = if slot.first < shadows::MAX_CASCADES {
                 (0..plan.cascades)
                     .map(|c| (c, &self.sun_shadows.layers[c as usize]))
@@ -2597,6 +2627,11 @@ impl WorldRenderer {
             };
             for (matrix, target) in layers {
                 self.stats.shadow_maps += 1;
+                let runs = &runs_by_layer
+                    .iter()
+                    .find(|(m, _)| *m == matrix)
+                    .expect("made above")
+                    .1;
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("world shadow map"),
                     color_attachments: &[],
@@ -2631,7 +2666,9 @@ impl WorldRenderer {
                 }
             }
         }
+        frame_times::mark("shadows: encode");
         gpu.queue.submit([encoder.finish()]);
+        frame_times::mark("shadows: submit");
         self.shadow_plan = plan;
     }
 

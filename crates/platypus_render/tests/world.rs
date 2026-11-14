@@ -5325,3 +5325,67 @@ fn clustered_light_lists_of_a_large_view_draw_the_same_picture_too() {
     assert!(all.as_chunks::<4>().0.iter().filter(|p| p[0] > 80).count() > 20_000);
     assert_eq!(all, tiled, "tiled and untiled pictures differ");
 }
+
+// M5-RND-28
+#[test]
+fn a_material_with_a_near_fade_dithers_away_close_to_the_camera() {
+    use platypus_render::{MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (64, 64);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        Mat4::IDENTITY,
+        60.0,
+        0.05,
+        50.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    // How many pixels a big unlit card `distance` metres ahead covers, with a near fade of 4 m or none.
+    let mut covered = |distance: f32, near_fade: f32| {
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.meshes = vec![MeshInstance {
+            mesh: primitive_id("quad").unwrap(),
+            model: Mat4::from_scale_rotation_translation(
+                Vec3::splat(40.0),
+                Quat::IDENTITY,
+                Vec3::new(0.0, 0.0, -distance),
+            ),
+            color: [1.0, 1.0, 1.0, 1.0],
+            unlit: true,
+            double_sided: true,
+            near_fade,
+            ..Default::default()
+        }];
+        world.render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 60)
+            .count()
+    };
+    let all = (size.0 * size.1) as usize;
+    assert!(
+        covered(1.0, 0.0) > all * 95 / 100,
+        "no fade: it fills the view"
+    );
+    // Close (within the fade): mostly dithered away. Beyond it: whole.
+    assert!(covered(0.4, 4.0) < all * 25 / 100, "faded at the nose");
+    let mid = covered(2.0, 4.0);
+    assert!(
+        mid > all * 25 / 100 && mid < all * 90 / 100,
+        "partly: {mid}"
+    );
+    assert!(covered(6.0, 4.0) > all * 95 / 100, "whole past the fade");
+}

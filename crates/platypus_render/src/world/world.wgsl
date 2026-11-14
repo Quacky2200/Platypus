@@ -103,7 +103,7 @@ struct MeshInstance {
     probe_box: vec4<f32>,
     // x: its layer's bit, for lights' masks; y: its maps (MAP_* bits); z: its render
     // mode (0 opaque, 1 cutout, 2 fade, 3 transparent); w: LOD cross-fade, the share drawn
-    // in 0..255 and bit 8 for the level fading in.
+    // in 0..255, bit 8 for the level fading in, bits 9..16 the near fade distance in 0.1 m.
     layer: vec4<u32>,
     // rgb: the specular colour; w: 1 for the specular workflow.
     specular: vec4<f32>,
@@ -1511,6 +1511,17 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
         let coming = (m.layer.w & 256u) != 0u;
         if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
+            discard;
+        }
+    }
+    // Near fade: leaf cards and grass close to the camera dither away, so one at the nose doesn't
+    // fill the screen again and again.
+    let near_fade = f32((m.layer.w >> 9u) & 255u) * 0.1;
+    if (near_fade > 0.0 && g.view_dir.w < 0.5) {
+        let d = length(in.world - g.camera.xyz);
+        let keep = smoothstep(near_fade * 0.3, near_fade, d);
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        if (noise >= keep) {
             discard;
         }
     }

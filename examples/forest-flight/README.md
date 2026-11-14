@@ -40,6 +40,8 @@ What it also has:
 
 | Key | What |
 |---|---|
+| `K` | near fade on or off: foliage within 4 m of the camera dithers away (`Material.nearFadeDistance`) |
+| `V` | camera height: over the crowns, through them, among the trunks |
 | `T` | texture mip limit (0 to 3) |
 | `A` | anti-aliasing 4x / 2x / off |
 | `X` | LOD cross-fade on or off: off, the levels pop |
@@ -61,6 +63,22 @@ What it also has:
 - **Frame rate.** The frame was CPU-bound (the same time at 360p and 1080p): 8,600 renderers looked at every frame. Streaming
   the near trees, a fixed LOD size, fewer leaf cards per crown and sway on half the trees each frame took the 720p frame
   from 5.3 ms to 2.7 ms.
+
+## A tree right in front of the camera
+
+When a crown fills the view, nothing can be culled (all of it is visible): the cost is overdraw, hundreds of leaf cards each
+shaded with lighting, shadows and 4x MSAA. The first version's camera sometimes flew into crowns (17 fps in the worst frames).
+What helps, in this example:
+
+- the camera flies above the crowns by default (`V` to fly through them or among the trunks);
+- `nearFadeDistance` on the foliage materials: cards within 4 m of the camera dither away (`K` turns it off to compare).
+  Flying through crowns at 14 m, 640x360: the 99th percentile frame went from 10.4 to 6.9 ms and the worst from 19.9 to 11.5 ms
+  (1920x1080: 9.6 to 6.3 and 15.8 to 7.5);
+- shadow casters are culled per cascade, not once per light (the engine used to draw every caster into every cascade);
+- the near trees exist only for chunks within 175 m, so there are about 500 individual trees, not 2,350.
+
+Typical frames among the trees are 2.6 to 2.9 ms; the engine cannot do more here without a depth pre-pass (so overlapping cards
+are not all shaded), which it does not have.
 
 ## Benchmarks
 

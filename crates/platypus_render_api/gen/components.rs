@@ -2390,6 +2390,13 @@ pub struct ClothBox {
                 doc: r#"Draws back faces too, lit from that side."#,
             },
             Field {
+                ts: r#"nearFadeDistance"#,
+                rs: r#"near_fade_distance"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"Metres from the camera inside which the surface dithers away (0: never). For leaf cards and grass: a card at the camera's nose would otherwise fill the screen many times over."#,
+            },
+            Field {
                 ts: r#"gltfPacking"#,
                 rs: r#"gltf_packing"#,
                 ty: r#"bool"#,

@@ -244,6 +244,7 @@ fn renderer(
             mode,
             alpha_cutoff: fin(m.alpha_cutoff, 0.5),
             double_sided: m.double_sided,
+            near_fade: fin(m.near_fade_distance, 0.0).max(0.0),
         },
     })
 }

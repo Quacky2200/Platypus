@@ -1338,7 +1338,9 @@ for GameObjects and scene serialization (M5.a/b), which it reuses — see "Hot r
       quad, point and spot lights by the sphere they reach; every view, mirror and probe
       face. Casters out of view still go into the shadow map. `WorldRenderer::stats()`
       counts drawn and culled meshes, quads and lights (`M5-CUL-01`, `M5-CUL-02`)
-    - [ ] Later: skip casters outside the shadow map's box too; cull whole particle
+    - [x] Shadow casters are culled per cascade and per point-light face (2026-11-14): each layer draws only the
+      casters that reach its own volume (`forest-flight`, near trees)
+    - [ ] Later: cull whole particle
       systems by their bounds before building quads; expose the stats to scripts
     - [x] LOD groups (Unity's `LODGroup`): `setLODs` / `getLODs` / `forceLOD` / `size`;
       each camera shows one level's MeshRenderers by the group's screen-relative height

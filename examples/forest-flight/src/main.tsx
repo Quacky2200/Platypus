@@ -17,10 +17,11 @@
 // Near trees sway in the breeze; a river, a pond and a gravel path wind through; the sky is the
 // procedural sky with a cloud layer.
 //
+//   K  near fade: foliage within 4 m of the camera dithers away
 //   T  texture mip limit (0 to 3)   A  anti-aliasing 4x / 2x / off   X  LOD cross-fade on or off (off: levels pop)
 //   Y  texture levels of detail on or off (off: every level uses the 512 px textures)
 //   L  geometry levels of detail on or off (off: everything at full detail)
-//   W  wind    S  shadows    G  grass and flowers    C  pause the flight    Z  slow flight    H  hide the panel
+//   W  wind    S  shadows    G  grass and flowers    C  pause the flight    Z  slow flight    V  height: over the crowns, through them, among the trunks    H  hide the panel
 
 import { addBush, addFlower, addTuft, makeVariants, type Variant } from "./trees.ts";
 import { CHUNK, CHUNKS, GROUND_TILE, HALF, WATER_LEVEL, dry, height, pathMesh, terrainChunk } from "./terrain.ts";
@@ -52,6 +53,7 @@ type Stats = {
   swaying: number;
   mip: number;
   aa: number;
+  nearFade: boolean;
   fade: number;
   texLod: boolean;
   geoLod: boolean;
@@ -115,6 +117,8 @@ class Forest extends Component {
   private flying = true;
   /** 1, or a crawl (Z) so a level of detail's change is the only thing that moves between frames. */
   private speed = 1;
+  /** How high the camera flies above the ground (V): over the crowns, through them, or among the trunks. */
+  private altitude = 33;
   private wind = true;
   private shadows = true;
   private grass = true;
@@ -123,6 +127,9 @@ class Forest extends Component {
   private fade = 0.18;
   private mip = 0;
   private aa = 4;
+  /** Foliage within 4 m of the camera dithers away (K). */
+  private nearFade = true;
+  private foliageMats: Material[] = [];
   private treeCount = 0;
   private nearTrees = 0;
   private frameNo = 0;
@@ -209,6 +216,9 @@ class Forest extends Component {
       m.renderingMode = "cutout";
       m.alphaCutoff = cutoff;
       m.doubleSided = true;
+      // Cards within 4 m of the camera dither away: one at the nose would fill the screen many times over.
+      m.nearFadeDistance = this.nearFade ? 4 : 0;
+      this.foliageMats.push(m);
       return m;
     };
     const ground = (t: Texture, detail: Texture | null) => {
@@ -493,13 +503,15 @@ class Forest extends Component {
     const x = Math.cos(a) * 250 + Math.sin(a * 3.1) * 25;
     const z = Math.sin(a) * 215 + Math.cos(a * 2.3) * 25;
     // Well above the tallest tree (a fir can be 21 m): flying through a crown is not a level of detail test.
-    const y = Math.max(height(x, z) + 33 + Math.sin(a * 4.7) * 5, WATER_LEVEL + 30);
+    const bob = this.altitude > 20 ? 5 : 1.5;
+    const y = Math.max(height(x, z) + this.altitude + Math.sin(a * 4.7) * bob, WATER_LEVEL + this.altitude - 3);
     return new Vector3(x, y, z);
   }
 
   override onUpdate(dt: number) {
     if (input.getKeyDown("KeyC")) this.flying = !this.flying;
     if (input.getKeyDown("KeyZ")) this.speed = this.speed === 1 ? 0.12 : 1;
+    if (input.getKeyDown("KeyV")) this.altitude = this.altitude > 20 ? 14 : this.altitude > 8 ? 5 : 33;
     if (input.getKeyDown("KeyW")) this.wind = !this.wind;
     if (input.getKeyDown("KeyH")) showPanel = !showPanel;
     if (input.getKeyDown("KeyG")) {
@@ -522,6 +534,10 @@ class Forest extends Component {
     if (input.getKeyDown("KeyL")) {
       this.geoLod = !this.geoLod;
       for (const g of this.groups) g.forceLod(this.geoLod ? -1 : 0);
+    }
+    if (input.getKeyDown("KeyK")) {
+      this.nearFade = !this.nearFade;
+      for (const m of this.foliageMats) m.nearFadeDistance = this.nearFade ? 4 : 0;
     }
     if (input.getKeyDown("KeyA")) {
       this.aa = this.aa === 4 ? 2 : this.aa === 2 ? 1 : 4;
@@ -587,6 +603,7 @@ class Forest extends Component {
         swaying: this.swaying,
         mip: this.mip,
         aa: this.aa,
+        nearFade: this.nearFade,
         fade: this.fade,
         texLod: this.texLod,
         geoLod: this.geoLod,
@@ -628,6 +645,7 @@ function Hud() {
         <Line label="Texture levels (Y)" value={`${onOff(s.texLod)}, about ${s.texMemory} MB`} hot={s.texLod} />
         <Line label="Mip limit (T) / AA (A)" value={`${s.mip} / ${s.aa}x`} />
         <Line label="Geometry levels (L)" value={onOff(s.geoLod)} />
+        <Line label="Near fade (K)" value={onOff(s.nearFade)} />
         <Line label="Cross-fade (X)" value={s.fade > 0 ? `on (${s.fade})` : "off: pops"} />
         <Line label="Wind (W) / Shadows (S)" value={`${onOff(s.wind)} / ${onOff(s.shadows)}`} />
         <Line label="Grass and flowers (G)" value={onOff(s.grass)} />
