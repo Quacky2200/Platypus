@@ -1,0 +1,8 @@
+{
+  "name": "forest-flight",
+  "title": "Platypus - Forest flight",
+  "layers": {
+    "8": "Grass",
+    "9": "Detail"
+  }
+}
