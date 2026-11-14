@@ -5326,6 +5326,85 @@ fn clustered_light_lists_of_a_large_view_draw_the_same_picture_too() {
     assert_eq!(all, tiled, "tiled and untiled pictures differ");
 }
 
+// M5-RND-29
+#[test]
+fn a_depth_pre_pass_draws_the_same_picture_as_none() {
+    use platypus_render::{Light, LightKind, MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (128, 96);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 3.0, 7.0),
+            Vec3::new(0.0, 0.5, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        60.0,
+        0.1,
+        60.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    let mut render = |prepass: bool| {
+        world.depth_prepass = prepass;
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.1; 3];
+        // Overlapping cubes and spheres: the pre-pass must keep the nearest of each pixel.
+        v.meshes = vec![
+            MeshInstance {
+                mesh: primitive_id("plane").unwrap(),
+                model: Mat4::from_scale(Vec3::splat(1.5)),
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("cube").unwrap(),
+                model: Mat4::from_translation(Vec3::new(-0.6, 0.5, 0.0)),
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("sphere").unwrap(),
+                model: Mat4::from_translation(Vec3::new(0.4, 0.6, 0.5)),
+                smoothness: 0.8,
+                ..Default::default()
+            },
+        ];
+        v.lights = vec![Light {
+            kind: LightKind::Directional,
+            color: [1.0, 1.0, 1.0],
+            position: Vec3::ZERO,
+            direction: Vec3::new(-0.3, -1.0, -0.2).normalize(),
+            range: 0.0,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        }];
+        world.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let plain = render(false);
+    let pre = render(true);
+    assert!(
+        plain
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 40)
+            .count()
+            > 1000
+    );
+    assert_eq!(plain, pre, "pictures with and without the pre-pass differ");
+}
+
 // M5-RND-28
 #[test]
 fn a_material_with_a_near_fade_dithers_away_close_to_the_camera() {

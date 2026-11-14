@@ -103,4 +103,9 @@ app: a bake to a grid, baked lights leaving the live list).
   16 of `GpuMesh.layer.w` in tenths of a metre). A leaf card at the camera's nose would otherwise fill the screen many times over:
   in `forest-flight`, flying through crowns, the 99th percentile frame fell from 10.4 to 6.9 ms (640x360) and the worst from 19.9 to
   11.5 ms.
+- **Depth pre-pass:** the opaque and cut-out meshes (not skinned, not glowing) are drawn first with `fs_mesh_depth` (the discards
+  of `fs_mesh` only, colour masked off), then the main pass draws them with depth `LessEqual` and no writes (`mesh_after`), so each
+  pixel is lit once. `WorldRenderer::depth_prepass`, on unless `PLATYPUS_DEPTH_PREPASS=0`. Windowless, 1080p, medians:
+  `forest-flight` through the crowns 3.57 to 2.78 ms, among the trunks 3.90 to 2.82 ms (over the crowns 3.19 to 2.84); `baked-hall`
+  live lights 1.66 to 1.07 ms (baked 0.91 to 0.88); `world` unchanged. `tools/bench/forest_prepass.sh` and its summary script.
 - **`autoSize` cache:** `WorldViews::group_box` keeps each group's box until a renderer's mesh or world matrix changes.

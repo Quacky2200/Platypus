@@ -77,8 +77,11 @@ What helps, in this example:
 - shadow casters are culled per cascade, not once per light (the engine used to draw every caster into every cascade);
 - the near trees exist only for chunks within 175 m, so there are about 500 individual trees, not 2,350.
 
-Typical frames among the trees are 2.6 to 2.9 ms; the engine cannot do more here without a depth pre-pass (so overlapping cards
-are not all shaded), which it does not have.
+- the engine's **depth pre-pass** (opaque and cut-out meshes' depth first, then lit once). 1920x1080 medians, pre-pass off to on:
+  over the crowns 3.19 to 2.84 ms, through them 3.57 to 2.78, among the trunks 3.90 to 2.82 (99th percentile 6.05 to 3.90).
+  `PLATYPUS_DEPTH_PREPASS=0` turns it off; `tools/bench/forest_prepass.sh` measures it.
+
+Typical frames among the trees are now 2.4 to 2.9 ms.
 
 ## Benchmarks
 

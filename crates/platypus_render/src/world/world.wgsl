@@ -1491,6 +1491,38 @@ fn local_shadow(light: Light, world: vec3<f32>, n: vec3<f32>, r: i32) -> f32 {
     return mix(1.0, pcf(local_shadows, index - MAX_CASCADES, s.xy, s.z, r), light.shadow.y);
 }
 
+// The depth pre-pass: only the discards of `fs_mesh` (clip plane, LOD dither, near fade, cut-out
+// holes), so the main pass shades each pixel once. Colour writes are masked off by the pipeline.
+@fragment
+fn fs_mesh_depth(in: MeshOut) -> @location(0) vec4<f32> {
+    let m = meshes[in.instance];
+    let sampled = textureSample(tex, samp, in.uv);
+    if (clipped(in.world)) {
+        discard;
+    }
+    let lod_share = f32(m.layer.w & 255u) / 255.0;
+    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let coming = (m.layer.w & 256u) != 0u;
+        if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
+            discard;
+        }
+    }
+    let near_fade = f32((m.layer.w >> 9u) & 255u) * 0.1;
+    if (near_fade > 0.0 && g.view_dir.w < 0.5) {
+        let d = length(in.world - g.camera.xyz);
+        let keep = smoothstep(near_fade * 0.3, near_fade, d);
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        if (noise >= keep) {
+            discard;
+        }
+    }
+    if (m.layer.z == 1u && sampled.a * m.color.a < m.maps.z) {
+        discard;
+    }
+    return vec4<f32>(0.0);
+}
+
 @fragment
 fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let m = meshes[in.instance];

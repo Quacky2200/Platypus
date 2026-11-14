@@ -1235,6 +1235,10 @@ struct Pipelines {
     /// Double-sided materials: both faces drawn.
     mesh_double: wgpu::RenderPipeline,
     mesh_blend_double: wgpu::RenderPipeline,
+    /// The depth pre-pass (colour masked off), one- and double-sided, and the main pass's opaque
+    /// meshes after it: depth equal or nearer, no writes.
+    mesh_depth: [wgpu::RenderPipeline; 2],
+    mesh_after: [wgpu::RenderPipeline; 2],
     /// Skinned meshes: opaque, see-through, each one- or double-sided.
     skinned: [wgpu::RenderPipeline; 4],
 }
@@ -1320,6 +1324,9 @@ pub struct WorldRenderer {
     /// Pixels loop over their screen tile's lights rather than all of a view's (views with
     /// several lights); off only to compare the two.
     pub tiled_lights: bool,
+    /// Draw the opaque and cut-out meshes' depth first, so the main pass shades each pixel once
+    /// (overdraw of leaf cards, overlapping lights). On; `PLATYPUS_DEPTH_PREPASS=0` turns it off.
+    pub depth_prepass: bool,
     /// A one-word buffer bound where a view has no tiled light lists.
     dummy_storage: wgpu::Buffer,
     /// The baked light probes in use ([`WorldRenderer::set_baked`]) and the stand-in bound
@@ -1804,6 +1811,7 @@ impl WorldRenderer {
                 ..Default::default()
             }),
             tiled_lights: true,
+            depth_prepass: std::env::var("PLATYPUS_DEPTH_PREPASS").map_or(true, |v| v != "0"),
             dummy_storage: Self::storage::<u32>(gpu, "world dummy", 1),
             baked: None,
             baked_placeholder: baked::placeholder(gpu),
@@ -2916,6 +2924,56 @@ impl WorldRenderer {
                     (less, false),
                     blend,
                 ),
+                mesh_depth: [Some(wgpu::Face::Back), None].map(|cull| {
+                    gpu.device
+                        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                            label: Some("world depth pre-pass"),
+                            layout: Some(layout),
+                            vertex: wgpu::VertexState {
+                                module,
+                                entry_point: Some("vs_mesh"),
+                                compilation_options: Default::default(),
+                                buffers: &[Some(vertex_layout.clone())],
+                            },
+                            primitive: wgpu::PrimitiveState {
+                                cull_mode: cull,
+                                ..Default::default()
+                            },
+                            depth_stencil: Some(wgpu::DepthStencilState {
+                                format: DEPTH_FORMAT,
+                                depth_write_enabled: Some(true),
+                                depth_compare: Some(less),
+                                stencil: Default::default(),
+                                bias: Default::default(),
+                            }),
+                            multisample: wgpu::MultisampleState {
+                                count: samples,
+                                ..Default::default()
+                            },
+                            fragment: Some(wgpu::FragmentState {
+                                module,
+                                entry_point: Some("fs_mesh_depth"),
+                                compilation_options: Default::default(),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format,
+                                    blend: None,
+                                    write_mask: wgpu::ColorWrites::empty(),
+                                })],
+                            }),
+                            multiview_mask: None,
+                            cache: None,
+                        })
+                }),
+                mesh_after: [Some(wgpu::Face::Back), None].map(|cull| {
+                    make(
+                        "world meshes after the depth pre-pass",
+                        ("vs_mesh", "fs_mesh"),
+                        &[Some(vertex_layout.clone())],
+                        cull,
+                        (less_equal, false),
+                        blend,
+                    )
+                }),
                 skinned: [
                     (Some(wgpu::Face::Back), true),
                     (None, true),
@@ -4260,6 +4318,7 @@ impl WorldRenderer {
                 pass.set_pipeline(&pipelines.fill);
                 pass.draw(0..3, 0..1);
 
+                let prepass = self.depth_prepass;
                 let draw = |pass: &mut wgpu::RenderPass<'_>, run: &Run, blend: bool| {
                     pass.set_bind_group(1, group_for(&run.material), &[]);
                     let lighting = run.probe.and_then(|id| probe_groups.get(&id));
@@ -4267,6 +4326,9 @@ impl WorldRenderer {
                     match run.mesh.and_then(|m| self.meshes.get(&m)) {
                         Some(mesh) => {
                             pass.set_pipeline(match (run.glow, blend, run.double_sided) {
+                                (false, false, d) if prepass && !run.skinned => {
+                                    &pipelines.mesh_after[usize::from(d)]
+                                }
                                 (true, ..) => &pipelines.mesh_glow,
                                 (false, b, d) if run.skinned => {
                                     &pipelines.skinned[usize::from(d) + 2 * usize::from(b)]
@@ -4297,6 +4359,18 @@ impl WorldRenderer {
                         None => {}
                     }
                 };
+                if prepass {
+                    for run in opaque.iter().filter(|r| !r.skinned && !r.glow) {
+                        let Some(mesh) = run.mesh.and_then(|m| self.meshes.get(&m)) else {
+                            continue;
+                        };
+                        pass.set_bind_group(1, group_for(&run.material), &[]);
+                        pass.set_pipeline(&pipelines.mesh_depth[usize::from(run.double_sided)]);
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..mesh.count, 0, run.range.clone());
+                    }
+                }
                 for run in opaque {
                     draw(&mut pass, run, false);
                 }
