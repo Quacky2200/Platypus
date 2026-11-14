@@ -3,6 +3,8 @@
   "title": "Platypus - Forest flight",
   "layers": {
     "8": "Grass",
-    "9": "Detail"
+    "9": "Detail",
+    "10": "Grass2",
+    "11": "Grass3"
   }
 }

@@ -1,30 +1,42 @@
 {
   "warmup": 120,
   "segments": [
-    { "name": "default", "warmup": 300, "frames": 600 },
+    { "name": "default (4x AA)", "warmup": 300, "frames": 600 },
     {
-      "name": "no shadows",
+      "name": "2x AA",
+      "warmup": 120,
+      "frames": 600,
+      "input": [{ "frame": 0, "kind": "key", "code": "KeyA", "hold": 2 }]
+    },
+    {
+      "name": "no AA",
+      "warmup": 120,
+      "frames": 600,
+      "input": [{ "frame": 0, "kind": "key", "code": "KeyA", "hold": 2 }]
+    },
+    {
+      "name": "no AA, no shadows",
       "warmup": 120,
       "frames": 600,
       "input": [{ "frame": 0, "kind": "key", "code": "KeyS", "hold": 2 }]
     },
     {
-      "name": "no shadows, no grass",
+      "name": "no AA, no shadows, no grass",
       "warmup": 120,
       "frames": 600,
       "input": [{ "frame": 0, "kind": "key", "code": "KeyG", "hold": 2 }]
     },
     {
-      "name": "no shadows, no grass, no wind",
+      "name": "... no wind",
       "warmup": 120,
       "frames": 600,
       "input": [{ "frame": 0, "kind": "key", "code": "KeyW", "hold": 2 }]
     },
     {
-      "name": "... and no cross-fade",
+      "name": "... no geometry LOD (all full detail)",
       "warmup": 120,
       "frames": 600,
-      "input": [{ "frame": 0, "kind": "key", "code": "KeyX", "hold": 2 }]
+      "input": [{ "frame": 0, "kind": "key", "code": "KeyL", "hold": 2 }]
     }
   ]
 }

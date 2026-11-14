@@ -12,14 +12,15 @@
 //                     cards, in 128 px bark and 128 x 64 foliage; ground in 128 px;
 //   far  (< ~1.3 km): the chunk's trees as crossed billboards of a silhouette in a 64 x 32 atlas
 //                     (a 32 px tall tree is about the size one is on screen out there); ground in 32 px.
-// Grass, flowers and bushes are merged per chunk on their own layers and drop out past 90 / 140 m.
+// Grass, flowers and bushes are merged per chunk on their own layers (grass in three, thinning out at 110, 80 and
+// 50 m) and drop out past 150 m.
 // Near trees sway in the breeze; a river, a pond and a gravel path wind through; the sky is the
 // procedural sky with a cloud layer.
 //
-//   T  texture mip limit (0 to 3)      X  LOD cross-fade on or off (off: levels pop)
+//   T  texture mip limit (0 to 3)   A  anti-aliasing 4x / 2x / off   X  LOD cross-fade on or off (off: levels pop)
 //   Y  texture levels of detail on or off (off: every level uses the 512 px textures)
 //   L  geometry levels of detail on or off (off: everything at full detail)
-//   W  wind    S  shadows    G  grass and flowers    C  pause the flight    H  hide the panel
+//   W  wind    S  shadows    G  grass and flowers    C  pause the flight    Z  slow flight    H  hide the panel
 
 import { addBush, addFlower, addTuft, makeVariants, type Variant } from "./trees.ts";
 import { CHUNK, CHUNKS, GROUND_TILE, HALF, WATER_LEVEL, dry, height, pathMesh, terrainChunk } from "./terrain.ts";
@@ -27,19 +28,30 @@ import { MB } from "./meshbuilder.ts";
 import { fbm2, rng } from "./noise.ts";
 
 /** Chunks nearer than this to the camera (metres) have their trees swaying. */
-const SWAY_RANGE = 120;
+const SWAY_RANGE = 90;
 /** Trees a chunk can hold at most, and how dense the thickest forest is. */
 const MAX_TREES = 30;
 /** A chunk's size for its LODGroup: its diagonal plus a tree's height. */
 const CHUNK_SIZE = 100;
+/**
+ * The individual near trees of a chunk exist only while the camera is within this many metres of its centre,
+ * and go again past `DESPAWN_RANGE` (further, so a chunk on the edge doesn't flicker in and out). The near level
+ * starts at about 120 m, so they are built well before they can be seen.
+ */
+const SPAWN_RANGE = 175;
+const DESPAWN_RANGE = 215;
+/** Chunks of trees built and torn down per frame at most. */
+const SPAWNS_PER_FRAME = 3;
 
 type Stats = {
   fps: number;
   drawn: number;
   culled: number;
   trees: number;
+  nearTrees: number;
   swaying: number;
   mip: number;
+  aa: number;
   fade: number;
   texLod: boolean;
   geoLod: boolean;
@@ -59,8 +71,21 @@ type Swappable = { renderer: MeshRenderer; lod: Material; high: Material };
 
 type Sway = { sway: GameObject; phase: number; strength: number };
 
+type Spot = { x: number; y: number; z: number; v: number; yaw: number; s: number };
+
 class ChunkInfo {
   centre: Vector3;
+  chunk!: GameObject;
+  group!: LODGroup;
+  spots: Spot[] = [];
+  /** The levels' renderers that always exist; the near trees' are added while the chunk is close. */
+  baseNear: MeshRenderer[] = [];
+  midR: MeshRenderer[] = [];
+  farR: MeshRenderer[] = [];
+  /** The individual near trees, alive only while the camera is within `SPAWN_RANGE` of the chunk. */
+  treesRoot: GameObject | null = null;
+  treeRenderers: MeshRenderer[] = [];
+  treeSwaps: Swappable[] = [];
   swayers: Sway[] = [];
   constructor(centre: Vector3) {
     this.centre = centre;
@@ -88,6 +113,8 @@ class Forest extends Component {
   private water?: Material;
   private clock = 0;
   private flying = true;
+  /** 1, or a crawl (Z) so a level of detail's change is the only thing that moves between frames. */
+  private speed = 1;
   private wind = true;
   private shadows = true;
   private grass = true;
@@ -95,21 +122,37 @@ class Forest extends Component {
   private geoLod = true;
   private fade = 0.18;
   private mip = 0;
+  private aa = 4;
   private treeCount = 0;
+  private nearTrees = 0;
+  private frameNo = 0;
+  private treeAssets?: {
+    meshes: { trunk: Mesh; crown: Mesh; blob: Mesh }[];
+    variants: Variant[];
+    bark: Material;
+    barkHigh: Material;
+    leaf: Material;
+    leafHigh: Material;
+    blob: Material;
+  };
   private swaying = 0;
   private fpsSmooth = 60;
   private hudTimer = 0;
-  private grassLayer = 0;
+  /** Grass thins out with distance in three steps: layers cut at 110, 80 and 50 m, each holding a share of the tufts. */
+  private grassLayers: number[] = [];
   private detailLayer = 0;
   private lodTextures: Texture[] = [];
   private highTextures: Texture[] = [];
 
   override onStart() {
-    this.grassLayer = LayerMask.nameToLayer("Grass");
+    this.grassLayers = ["Grass", "Grass2", "Grass3"].map((n) => LayerMask.nameToLayer(n));
     this.detailLayer = LayerMask.nameToLayer("Detail");
+    QualitySettings.antiAliasing = this.aa;
     this.setupSky();
     this.buildWorld();
     this.buildCamera();
+    // The trees round the starting point exist from the first frame.
+    this.streamTrees(this.flightAt(0), true);
   }
 
   private setupSky() {
@@ -198,6 +241,8 @@ class Forest extends Component {
     const matGroundHigh = matGroundNear;
     const matGravelHigh = matGravelNear;
 
+    this.treeAssets = { meshes: near, variants, bark: matBarkNear, barkHigh: matBarkHigh, leaf: matLeafNear, leafHigh: matLeafHigh, blob: matBlob };
+
     const attach = (parent: GameObject, name: string, mesh: Mesh, lod: Material, high: Material, shadows = true) => {
       const go = new GameObject(name, { parent });
       const renderer = go.addComponent(MeshRenderer, { mesh, material: lod, shadowCastingMode: shadows ? "on" : "off" });
@@ -215,6 +260,7 @@ class Forest extends Component {
         // The chunk's object is at its centre, so its LODGroup measures distance to the middle of it; the
         // meshes below are built relative to that.
         const chunk = new GameObject(`Chunk ${cx},${cz}`, { position: centre });
+        // (`rand` below keeps the forest the same on every run.)
 
         // The three levels' renderers.
         const nearR: MeshRenderer[] = [];
@@ -230,7 +276,7 @@ class Forest extends Component {
         const midTrunk = new MB();
         const midCrown = new MB();
         const farMb = new MB();
-        const spots: { x: number; y: number; z: number; v: number; yaw: number; s: number }[] = [];
+        const spots: Spot[] = [];
         for (let tries = 0; tries < wanted * 3 && spots.length < wanted; tries++) {
           const x = x0 + rand() * CHUNK;
           const z = z0 + rand() * CHUNK;
@@ -245,17 +291,7 @@ class Forest extends Component {
         }
         for (const p of spots) {
           const variant: Variant = variants[p.v]!;
-          const root = new GameObject("Tree", { position: new Vector3(p.x - centre.x, p.y - 0.15 - centre.y, p.z - centre.z), rotation: Quaternion.euler(0, (p.yaw * 180) / Math.PI, 0), scale: Vector3.one.scale(p.s), parent: chunk });
-          const sway = new GameObject("Sway", { parent: root });
-          const meshes = near[p.v]!;
-          nearR.push(this.swap(sway.addComponent(MeshRenderer, { mesh: meshes.trunk, material: matBarkNear }), matBarkNear, matBarkHigh));
-          // The leaves don't cast shadows (cards speckle); the solid blob inside them does.
-          const crown = new GameObject("Crown", { parent: sway });
-          nearR.push(this.swap(crown.addComponent(MeshRenderer, { mesh: meshes.crown, material: matLeafNear, shadowCastingMode: "off" }), matLeafNear, matLeafHigh));
-          const blob = new GameObject("Crown shadow", { parent: sway });
-          nearR.push(blob.addComponent(MeshRenderer, { mesh: meshes.blob, material: matBlob }));
-          info.swayers.push({ sway, phase: rand() * 6.28, strength: variant.species === "oak" ? 1 : 0.55 });
-          // The same tree in the merged levels.
+          // The tree in the merged levels; the individual near tree is made when the camera comes close.
           const lx = p.x - centre.x;
           const ly = p.y - 0.15 - centre.y;
           const lz = p.z - centre.z;
@@ -280,15 +316,22 @@ class Forest extends Component {
           { screenRelativeTransitionHeight: 0.052, renderers: farR },
         ]);
         this.groups.push(group);
+        info.chunk = chunk;
+        info.group = group;
+        info.spots = spots;
+        info.baseNear = nearR;
+        info.midR = midR;
+        info.farR = farR;
 
         // Plants on the ground, merged per chunk: grass, then flowers and bushes.
-        const grassMb = new MB();
+        // A quarter of the tufts are seen out to 110 m, a quarter to 80 m, half to 50 m: a ramp, not a cliff.
+        const grassMbs = [new MB(), new MB(), new MB()];
         const detailMb = new MB();
-        for (let i = 0; i < 300; i++) {
+        for (let i = 0; i < 360; i++) {
           const x = x0 + rand() * CHUNK;
           const z = z0 + rand() * CHUNK;
           if (!dry(x, z, 0.3)) continue;
-          addTuft(grassMb, x - centre.x, height(x, z) - 0.05 - centre.y, z - centre.z, rand() * 3.14, 0.9 + rand() * 0.6);
+          addTuft(grassMbs[i % 4 === 0 ? 0 : i % 4 === 1 ? 1 : 2]!, x - centre.x, height(x, z) - 0.05 - centre.y, z - centre.z, rand() * 3.14, 0.9 + rand() * 0.6);
         }
         for (let i = 0; i < 70; i++) {
           const x = x0 + rand() * CHUNK;
@@ -304,9 +347,12 @@ class Forest extends Component {
           addBush(bushMb, x - centre.x, height(x, z) - 0.1 - centre.y, z - centre.z, 1.3 + rand() * 1.1, rand);
         }
         const plants = new GameObject("Plants", { parent: chunk });
-        const grassGo = new GameObject("Grass", { parent: plants });
-        grassGo.layer = this.grassLayer;
-        if (grassMb.vertexCount > 0) grassGo.addComponent(MeshRenderer, { mesh: grassMb.build(), material: matGrass, shadowCastingMode: "off" });
+        grassMbs.forEach((mb, k) => {
+          if (mb.vertexCount === 0) return;
+          const go = new GameObject(`Grass ${k}`, { parent: plants });
+          go.layer = this.grassLayers[k]!;
+          go.addComponent(MeshRenderer, { mesh: mb.build(), material: matGrass, shadowCastingMode: "off" });
+        });
         const detailGo = new GameObject("Flowers and bushes", { parent: plants });
         detailGo.layer = this.detailLayer;
         if (detailMb.vertexCount > 0) {
@@ -346,16 +392,89 @@ class Forest extends Component {
     water.addComponent(MeshRenderer, { mesh: "plane", material: waterMat, shadowCastingMode: "off" });
   }
 
-  private swap(renderer: MeshRenderer, lod: Material, high: Material) {
-    if (lod !== high) this.swappables.push({ renderer, lod, high });
-    return renderer;
+  private setLevels(info: ChunkInfo) {
+    info.group.setLODs([
+      { screenRelativeTransitionHeight: 0.7, renderers: [...info.baseNear, ...info.treeRenderers] },
+      { screenRelativeTransitionHeight: 0.24, renderers: info.midR },
+      { screenRelativeTransitionHeight: 0.052, renderers: info.farR },
+    ]);
+  }
+
+  /** Makes the chunk's near trees: a trunk with a solid crown shadow, a crown of leaves, swaying together. */
+  private spawnTrees(info: ChunkInfo) {
+    const a = this.treeAssets!;
+    const root = new GameObject("Trees", { parent: info.chunk });
+    info.treesRoot = root;
+    for (const p of info.spots) {
+      const tree = new GameObject("Tree", {
+        position: new Vector3(p.x - info.centre.x, p.y - 0.15 - info.centre.y, p.z - info.centre.z),
+        rotation: Quaternion.euler(0, (p.yaw * 180) / Math.PI, 0),
+        scale: Vector3.one.scale(p.s),
+        parent: root,
+      });
+      const sway = new GameObject("Sway", { parent: tree });
+      const meshes = a.meshes[p.v]!;
+      const trunk = sway.addComponent(MeshRenderer, { mesh: meshes.trunk, material: this.texLod ? a.bark : a.barkHigh });
+      const crown = new GameObject("Crown", { parent: sway }).addComponent(MeshRenderer, {
+        mesh: meshes.crown,
+        material: this.texLod ? a.leaf : a.leafHigh,
+        // The leaves don't cast shadows (cards speckle); the solid blob does.
+        shadowCastingMode: "off",
+      });
+      const blob = new GameObject("Crown shadow", { parent: sway }).addComponent(MeshRenderer, { mesh: meshes.blob, material: a.blob });
+      info.treeRenderers.push(trunk, crown, blob);
+      info.treeSwaps.push({ renderer: trunk, lod: a.bark, high: a.barkHigh }, { renderer: crown, lod: a.leaf, high: a.leafHigh });
+      info.swayers.push({ sway, phase: (p.x * 12.9898 + p.z * 78.233) % 6.28, strength: a.variants[p.v]!.species === "oak" ? 1 : 0.55 });
+    }
+    this.nearTrees += info.spots.length;
+    this.setLevels(info);
+  }
+
+  private despawnTrees(info: ChunkInfo) {
+    info.treesRoot?.destroy();
+    info.treesRoot = null;
+    this.nearTrees -= info.spots.length;
+    info.treeRenderers = [];
+    info.treeSwaps = [];
+    info.swayers = [];
+    this.setLevels(info);
+  }
+
+  /** Builds the trees of the nearest chunks inside `SPAWN_RANGE` and drops those past `DESPAWN_RANGE`. */
+  private streamTrees(cam: Vector3, unlimited: boolean) {
+    let builds = unlimited ? 1e9 : SPAWNS_PER_FRAME;
+    let drops = unlimited ? 1e9 : SPAWNS_PER_FRAME;
+    // With geometry levels of detail off every tree is built (a few chunks a frame), to show what that costs.
+    const spawn = this.geoLod ? SPAWN_RANGE : 1e5;
+    const despawn = this.geoLod ? DESPAWN_RANGE : 2e5;
+    const wanted: { info: ChunkInfo; d2: number }[] = [];
+    for (const c of this.chunks) {
+      const dx = c.centre.x - cam.x;
+      const dz = c.centre.z - cam.z;
+      const d2 = dx * dx + dz * dz;
+      if (c.treesRoot) {
+        if (d2 > despawn * despawn && drops > 0) {
+          this.despawnTrees(c);
+          drops--;
+        }
+      } else if (c.spots.length > 0 && d2 < spawn * spawn) {
+        wanted.push({ info: c, d2 });
+      }
+    }
+    wanted.sort((a, b) => a.d2 - b.d2);
+    for (const w of wanted) {
+      if (builds-- <= 0) break;
+      this.spawnTrees(w.info);
+    }
   }
 
   private buildCamera() {
     this.eye = new GameObject("Camera", { position: new Vector3(0, 60, 0) });
     this.camera = this.eye.addComponent(Camera, { fieldOfView: 62, nearClipPlane: 0.3, farClipPlane: 3000, clearFlags: "skybox" });
     const far = this.camera.layerCullDistances;
-    far[this.grassLayer] = 100;
+    far[this.grassLayers[0]!] = 110;
+    far[this.grassLayers[1]!] = 80;
+    far[this.grassLayers[2]!] = 50;
     far[this.detailLayer] = 150;
     this.camera.layerCullDistances = far;
   }
@@ -366,23 +485,26 @@ class Forest extends Component {
 
   private applyTextureLods() {
     for (const s of this.swappables) s.renderer.material = this.texLod ? s.lod : s.high;
+    for (const c of this.chunks) for (const s of c.treeSwaps) s.renderer.material = this.texLod ? s.lod : s.high;
   }
 
   private flightAt(t: number): Vector3 {
     const a = t * 0.062;
     const x = Math.cos(a) * 250 + Math.sin(a * 3.1) * 25;
     const z = Math.sin(a) * 215 + Math.cos(a * 2.3) * 25;
-    const y = Math.max(height(x, z) + 24 + Math.sin(a * 4.7) * 8, WATER_LEVEL + 22);
+    // Well above the tallest tree (a fir can be 21 m): flying through a crown is not a level of detail test.
+    const y = Math.max(height(x, z) + 33 + Math.sin(a * 4.7) * 5, WATER_LEVEL + 30);
     return new Vector3(x, y, z);
   }
 
   override onUpdate(dt: number) {
     if (input.getKeyDown("KeyC")) this.flying = !this.flying;
+    if (input.getKeyDown("KeyZ")) this.speed = this.speed === 1 ? 0.12 : 1;
     if (input.getKeyDown("KeyW")) this.wind = !this.wind;
     if (input.getKeyDown("KeyH")) showPanel = !showPanel;
     if (input.getKeyDown("KeyG")) {
       this.grass = !this.grass;
-      const mask = this.grass ? LayerMask.everything : LayerMask.everything & ~(LayerMask.getMask("Grass", "Detail"));
+      const mask = this.grass ? LayerMask.everything : LayerMask.everything & ~LayerMask.getMask("Grass", "Grass2", "Grass3", "Detail");
       if (this.camera) this.camera.cullingMask = mask;
     }
     if (input.getKeyDown("KeyS")) {
@@ -401,12 +523,16 @@ class Forest extends Component {
       this.geoLod = !this.geoLod;
       for (const g of this.groups) g.forceLod(this.geoLod ? -1 : 0);
     }
+    if (input.getKeyDown("KeyA")) {
+      this.aa = this.aa === 4 ? 2 : this.aa === 2 ? 1 : 4;
+      QualitySettings.antiAliasing = this.aa;
+    }
     if (input.getKeyDown("KeyT")) {
       this.mip = (this.mip + 1) % 4;
       QualitySettings.globalTextureMipmapLimit = this.mip;
     }
 
-    if (this.flying) this.clock += dt;
+    if (this.flying) this.clock += dt * this.speed;
     const eye = this.eye;
     if (eye) {
       const here = this.flightAt(this.clock);
@@ -415,16 +541,24 @@ class Forest extends Component {
       eye.transform.rotation = Quaternion.lookRotation(new Vector3(ahead.x - here.x, ahead.y - here.y - 4.5, ahead.z - here.z));
     }
 
-    // The breeze: chunks near the camera sway their trees.
+    // Near trees exist only for the chunks the camera is close to.
+    this.frameNo++;
+    if (eye) this.streamTrees(eye.transform.position, false);
+
+    // The breeze: chunks near the camera sway their trees, half of them each frame (the steps are 30 Hz).
     this.swaying = 0;
     if (eye) {
       const cam = eye.transform.position;
       const t = this.clock;
       for (const c of this.chunks) {
+        if (!c.treesRoot) continue;
         const dx = c.centre.x - cam.x;
         const dz = c.centre.z - cam.z;
         if (dx * dx + dz * dz > SWAY_RANGE * SWAY_RANGE) continue;
-        for (const s of c.swayers) {
+        for (let k = 0; k < c.swayers.length; k++) {
+          const s = c.swayers[k]!;
+          this.swaying++;
+          if ((k + this.frameNo) % 2 !== 0) continue;
           if (!this.wind) {
             s.sway.transform.localRotation = Quaternion.identity;
             continue;
@@ -433,7 +567,6 @@ class Forest extends Component {
           const a = s.strength * gust * (1.6 * Math.sin(t * 1.5 + s.phase) + 0.8 * Math.sin(t * 2.7 + s.phase * 2.3));
           const b = s.strength * gust * (1.2 * Math.sin(t * 1.2 + s.phase * 1.7) + 0.6 * Math.sin(t * 2.3 + s.phase));
           s.sway.transform.localRotation = Quaternion.euler(a, 0, b);
-          this.swaying++;
         }
       }
     }
@@ -450,8 +583,10 @@ class Forest extends Component {
         drawn: RenderStats.meshes,
         culled: RenderStats.culledMeshes,
         trees: this.treeCount,
+        nearTrees: this.nearTrees,
         swaying: this.swaying,
         mip: this.mip,
+        aa: this.aa,
         fade: this.fade,
         texLod: this.texLod,
         geoLod: this.geoLod,
@@ -487,10 +622,11 @@ function Hud() {
       <box style={{ alignSelf: "flex-start", padding: 14, gap: 6, borderRadius: 10, backgroundColor: "rgba(12, 14, 20, 0.72)", flexDirection: "column", width: 330 }}>
         <text style={{ color: "#ffffff", fontSize: 16, fontWeight: 600 }}>Forest flight</text>
         <Line label="Frame rate" value={`${s.fps.toFixed(0)} fps, ${(1000 / Math.max(s.fps, 1)).toFixed(1)} ms`} hot />
-        <Line label="Trees" value={`${s.trees} (${s.swaying} swaying)`} />
+        <Line label="Trees (individual near)" value={`${s.trees} (${s.nearTrees})`} />
+        <Line label="Swaying" value={`${s.swaying}`} />
         <Line label="Meshes" value={`${s.drawn} drawn, ${s.culled} culled`} />
         <Line label="Texture levels (Y)" value={`${onOff(s.texLod)}, about ${s.texMemory} MB`} hot={s.texLod} />
-        <Line label="Mip limit (T)" value={`${s.mip}`} />
+        <Line label="Mip limit (T) / AA (A)" value={`${s.mip} / ${s.aa}x`} />
         <Line label="Geometry levels (L)" value={onOff(s.geoLod)} />
         <Line label="Cross-fade (X)" value={s.fade > 0 ? `on (${s.fade})` : "off: pops"} />
         <Line label="Wind (W) / Shadows (S)" value={`${onOff(s.wind)} / ${onOff(s.shadows)}`} />

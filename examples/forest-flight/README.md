@@ -15,19 +15,24 @@ one level into the next over a narrow band (`fadeTransitionWidth`), so geometry 
 | mid | 350 m | the chunk's trees merged into one trunk mesh and one crown mesh of a few big cards | bark 128 px, foliage 128 x 64 | every 4 m, 128 px |
 | far | 1.6 km | the chunk's trees as crossed billboards of a silhouette in one 64 x 32 atlas | 64 x 32 | every 16 m, 32 px |
 
-A tree 12 m tall is about 40 px high on screen at 300 m, which is what the mid and far textures are sized for. The mesh levels
-and the texture levels are made by `tools/make_forest_textures.py` (standard library only; the smaller sizes are box-filtered
-down from the biggest, so a distant tree is the same picture, blurrier). Chunk meshes are built relative to the chunk's
-centre, where its object stands, so the group measures distance to the middle of the chunk and has a fixed size (nothing is
-re-measured each frame).
+A tree 12 m tall is about 40 px high on screen at 300 m, which is what the mid and far textures are sized for. The textures
+are made by `tools/make_forest_textures.py` (standard library only; the smaller sizes are box-filtered down from the biggest,
+so a distant tree is the same picture, blurrier). Chunk meshes are built relative to the chunk's centre, where its object
+stands, so the group measures distance to the middle of the chunk and has a fixed size (nothing is re-measured each frame).
+
+**Streaming the near trees.** The individual trees (three renderers each) exist only for chunks within 175 m of the camera
+and are destroyed past 215 m; the chunk's `LODGroup` is told its new near renderers each time (`setLODs`). The near level
+starts at about 120 m, so a chunk's trees are built well before they can be seen, and the scene holds about 500 individual
+trees instead of 2,350. That removed most of the per-frame CPU work (a renderer costs about 130 ns a frame just to be
+looked at) and the start-up time. Pressing `L` (geometry levels off) builds every tree to show what the alternative costs.
 
 What it also has:
 
 - **Trees** in nine variants (five broad-leaf, four fir) shared by every tree of a kind, so thousands of trees cost a handful
-  of meshes. The near trees sway in the breeze (a gust field moves over the land); the chunks within 120 m of the camera
-  swing their trees, and the rest stand still.
-- **Plants**: grass tufts, four kinds of flowers and bushes, merged per chunk, on layers that the camera drops past 100 and 150 m
-  (`Camera.layerCullDistances`).
+  of meshes. The near trees sway in the breeze (a gust field moves over the land): the chunks within 90 m of the camera swing
+  their trees, half of them each frame.
+- **Plants**: grass tufts, four kinds of flowers and bushes, merged per chunk. Grass thins out in three steps (layers the camera
+  cuts at 110, 80 and 50 m, each holding a share of the tufts) and flowers and bushes go at 150 m (`Camera.layerCullDistances`).
 - **Water**: one plane under the whole land; the river and the pond are where the ground dips below it. Scrolling normal map.
 - **Gravel path** in two texture levels per chunk column.
 
@@ -36,11 +41,12 @@ What it also has:
 | Key | What |
 |---|---|
 | `T` | texture mip limit (0 to 3) |
+| `A` | anti-aliasing 4x / 2x / off |
 | `X` | LOD cross-fade on or off: off, the levels pop |
 | `Y` | texture levels of detail on or off: off, every level uses the 512 px textures (the HUD shows the texture memory) |
 | `L` | geometry levels of detail on or off: off, everything at full detail |
 | `W` | wind, `S` shadows, `G` grass and flowers |
-| `C` | pause the flight, `H` hide the panel |
+| `C` | pause the flight, `Z` slow it to a crawl, `H` hide the panel |
 
 ## What went wrong at first, and what fixed it
 
@@ -50,29 +56,40 @@ What it also has:
 - **Popping.** The first version faded over a third of each level's range (a stippled band 40 m deep) and the mid level
   looked very different from the near one. The fade is now 0.18 and the mid crowns use many smaller clusters, so the
   levels look alike where they meet.
-- **Frame rate.** Near crowns had about 240 leaf cards each; now about 150, and the transitions are further out.
+- **The camera flew through crowns.** It bobbed down to 16 m over the ground while a fir can be 21 m tall; frames inside a
+  giant leaf card read as huge jumps and made the frame time spike. It now stays at least 28 m above the ground.
+- **Frame rate.** The frame was CPU-bound (the same time at 360p and 1080p): 8,600 renderers looked at every frame. Streaming
+  the near trees, a fixed LOD size, fewer leaf cards per crown and sway on half the trees each frame took the 720p frame
+  from 5.3 ms to 2.7 ms.
 
-## Benchmark
+## Benchmarks
 
-`tools/bench/inputs/forest-flight.json` runs the flight in five states (each also turning the one before's option off):
-default, no shadows, no grass, no wind, no cross-fade. Windowless, 1280x720, RTX 5080:
+`tools/bench/inputs/forest-flight.json` runs the flight in seven states, each also turning the one before's option off.
+Windowless, RTX 5080, fixed 1/60 s steps:
 
 ```bash
 platypus-app examples/forest-flight --bench --bench-input tools/bench/inputs/forest-flight.json \
   --bench-out out.json --fixed-dt 0.016666667 --size 1280x720
 ```
 
-| State | Median frame |
-|---|---|
-| Default (shadows, grass, wind, cross-fade) | 3.6 ms (266 fps) |
-| No shadows | 3.7 ms |
-| No shadows, no grass | 3.1 ms |
-| ... no wind | 3.7 ms |
-| ... no cross-fade | 3.2 ms |
+| State (each also turns off the one before's option) | 1280x720 | 1920x1080 |
+|---|---|---|
+| Default (4x AA, shadows, grass, wind, cross-fade) | 2.68 ms (350 fps) | 2.59 ms (355 fps) |
+| 2x AA | 2.66 ms | 2.89 ms |
+| No AA | 2.77 ms | 2.95 ms |
+| No shadows | 2.40 ms | 2.11 ms |
+| No grass | 2.12 ms | 2.07 ms |
+| No wind | 1.89 ms | 1.91 ms |
+| No geometry levels of detail (all 2,350 trees at full detail) | 5.14 ms | 5.63 ms |
 
-Runs of this machine vary by about 10%, so only the gaps between the first and last segments are more than noise: the
-frame is bound by drawing the leaf cards (alpha-tested overdraw under 4x MSAA) and by about 2 ms of CPU for ~2,400 chunk
-objects and their meshes.
+- Resolution changes almost nothing: the frame is bound by the CPU (renderers, shadows' second pass over them, the sway).
+- **Geometry LOD with streaming is worth 2.7x** against building every tree at full detail (1.9 ms against 5.1 ms).
+- The single biggest costs left are shadows (0.3 to 0.8 ms: a second pass over the casters) and the sway (0.2 ms).
+
+**Popping**, measured: `tools/bench/make_pop_input.py` writes a bench input of one-frame segments, `--bench-shots` saves a
+PNG of each and `tools/bench/frame_diff.py` compares consecutive ones (the HUD masked). Over 480 frames of the flight
+(8 s, 130 m) no step is more than 1.8x the median step, so no level change shows as a jump bigger than the camera's own
+motion; with the camera flying through crowns (the bug above) there were 12 steps over twice the median.
 
 ## Build and run
 
