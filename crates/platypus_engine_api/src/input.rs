@@ -611,7 +611,7 @@ const MOUSE_SENSITIVITY: f64 = 0.1;
         ],
         /// What an `input.on` listener gets: the fields of its kind (`code`, `key` and `repeat` for
         /// keys; `gamepad`, and `button` or `axis` and `value`, for pads), the others empty.
-        InputEvent = InputEvent [
+        InputEventArgs = InputEvent [
             gamepad: Gamepad,
             button: string,
             axis: string,
@@ -647,9 +647,9 @@ pub mod input_api {
     /// (`{ gamepad }`), `gamepadbuttondown` / `up` (`{ gamepad, button }`) and `gamepadaxis`
     /// (`{ gamepad, axis, value }`); returns a function that stops listening. The callback gets the
     /// event as JSON text, which the compiler parses.
-    #[subscription(off = "off", json = "InputEvent")]
+    #[subscription(off = "off", json = "InputEventArgs")]
     pub fn on(kind: InputEventType, f: Callback<(String,)>) -> u32 {
-        let send = move |e: InputEvent| f.call((__to_json_InputEvent(&e).to_string(),));
+        let send = move |e: InputEvent| f.call((__to_json_InputEventArgs(&e).to_string(),));
         let pad = |id: f64| STATE.with(|s| pad_state(&s.borrow(), id as i64));
         let key_text = || STATE.with(|s| s.borrow().key_text.clone());
         STATE.with(|s| {

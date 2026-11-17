@@ -2104,14 +2104,14 @@ declare interface HeightFogSettings
 declare interface HeightFogSettings :: baseHeight: number;
 declare interface HeightFogSettings :: density: number;
 declare interface HeightFogSettings :: falloff: number;
-declare interface InputEvent
-declare interface InputEvent :: axis: string;
-declare interface InputEvent :: button: string;
-declare interface InputEvent :: code: string;
-declare interface InputEvent :: gamepad: Gamepad;
-declare interface InputEvent :: key: string;
-declare interface InputEvent :: repeat: boolean;
-declare interface InputEvent :: value: number;
+declare interface InputEventArgs
+declare interface InputEventArgs :: axis: string;
+declare interface InputEventArgs :: button: string;
+declare interface InputEventArgs :: code: string;
+declare interface InputEventArgs :: gamepad: Gamepad;
+declare interface InputEventArgs :: key: string;
+declare interface InputEventArgs :: repeat: boolean;
+declare interface InputEventArgs :: value: number;
 declare interface LodLevel
 declare interface LodLevel :: renderers: MeshRenderer[];
 declare interface LodLevel :: screenRelativeTransitionHeight: number;
@@ -2337,7 +2337,7 @@ declare module "@platypus/engine" :: export import HideFlags = globalThis.HideFl
 declare module "@platypus/engine" :: export import HingeJoint = globalThis.HingeJoint;
 declare module "@platypus/engine" :: export import HingeJoint2D = globalThis.HingeJoint2D;
 declare module "@platypus/engine" :: export import Htn = globalThis.Htn;
-declare module "@platypus/engine" :: export import InputEvent = globalThis.InputEvent;
+declare module "@platypus/engine" :: export import InputEventArgs = globalThis.InputEventArgs;
 declare module "@platypus/engine" :: export import InputEventType = globalThis.InputEventType;
 declare module "@platypus/engine" :: export import InstantiateObjectOptions = globalThis.InstantiateObjectOptions;
 declare module "@platypus/engine" :: export import Keyframe = globalThis.Keyframe;
@@ -3439,7 +3439,7 @@ declare namespace input :: function getMouseButtonUp(button: number): boolean;
 declare namespace input :: function isButtonDown(button: string): boolean;
 declare namespace input :: function isKeyDown(code: string): boolean;
 declare namespace input :: function off(token: number): boolean;
-declare namespace input :: function on(kind: InputEventType, f: (e: InputEvent) => void): () => void;
+declare namespace input :: function on(kind: InputEventType, f: (e: InputEventArgs) => void): () => void;
 declare namespace input :: function onGamepadAxis(f: (a0: number, a1: string, a2: number) => void): number;
 declare namespace input :: function onGamepadButtonDown(f: (a0: number, a1: string) => void): number;
 declare namespace input :: function onGamepadButtonUp(f: (a0: number, a1: string) => void): number;

@@ -351,7 +351,7 @@ impl Native {
         super::crash::note_jit_functions(game.code_symbols().into_iter().map(|(sym, a)| {
             let name = sym
                 .strip_prefix("ts_")
-                .or_else(|| sym.strip_prefix("platypus_ts_local_"))
+                .or_else(|| sym.strip_prefix("web_ui_ts_local_"))
                 .map_or_else(|| sym.clone(), str::to_string);
             (name, a)
         }));
@@ -598,7 +598,10 @@ impl Native {
         for e in self.rt.flush(ui) {
             tracing::warn!(target: "ui", "{e}");
         }
-        for e in web_ui_bridge::take_errors() {
+        for e in web_ui_bridge::take_errors()
+            .into_iter()
+            .chain(ts_api::callback::take_errors())
+        {
             tracing::error!(target: "script", "{e}");
         }
     }

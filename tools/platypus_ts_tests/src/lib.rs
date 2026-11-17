@@ -280,27 +280,27 @@ pub mod sdf {
 /// Keeps the engine API shims linked into every binary: the `engine2` module's object calls them.
 pub fn engine_api_anchor() -> usize {
     [
-        platypus_engine_api::color::color_api::platypus_Color_white as *const () as usize,
-        platypus_engine_api::time::time_api::platypus_Time_time as *const () as usize,
-        platypus_engine_api::input::input_api::platypus_input_getKey as *const () as usize,
-        platypus_engine_api::gizmos::gizmos_api::platypus_Gizmos_clear as *const () as usize,
-        platypus_engine_api::camera::camera_api::platypus_Camera_attach as *const () as usize,
-        platypus_engine_api::screen::screen_api::platypus_Screen_width as *const () as usize,
-        platypus_engine_api::screen::quality_api::platypus_QualitySettings_vSyncCount as *const ()
+        platypus_engine_api::color::color_api::ts_api_Color_white as *const () as usize,
+        platypus_engine_api::time::time_api::ts_api_Time_time as *const () as usize,
+        platypus_engine_api::input::input_api::ts_api_input_getKey as *const () as usize,
+        platypus_engine_api::gizmos::gizmos_api::ts_api_Gizmos_clear as *const () as usize,
+        platypus_engine_api::camera::camera_api::ts_api_Camera_attach as *const () as usize,
+        platypus_engine_api::screen::screen_api::ts_api_Screen_width as *const () as usize,
+        platypus_engine_api::screen::quality_api::ts_api_QualitySettings_vSyncCount as *const ()
             as usize,
-        platypus_engine_api::color::color_api::platypus_Color_lerp as *const () as usize,
-        platypus_engine_api::audio::audio_api::platypus_audio_load as *const () as usize,
-        platypus_scenes::scene_manager_api::platypus_SceneManager_loadScene as *const () as usize,
-        platypus_physics_api::physics_api::platypus_Physics_step as *const () as usize,
-        platypus_physics_api::components::components_api::platypus_Rigidbody_attach as *const ()
+        platypus_engine_api::color::color_api::ts_api_Color_lerp as *const () as usize,
+        platypus_engine_api::audio::audio_api::ts_api_audio_load as *const () as usize,
+        platypus_scenes::scene_manager_api::ts_api_SceneManager_loadScene as *const () as usize,
+        platypus_physics_api::physics_api::ts_api_Physics_step as *const () as usize,
+        platypus_physics_api::components::components_api::ts_api_Rigidbody_attach as *const ()
             as usize,
-        platypus_physics_api::joints::joints_api::platypus_FixedJoint_attach as *const () as usize,
-        platypus_physics_api::physics2d::physics2d_api::platypus_Rigidbody2D_attach as *const ()
+        platypus_physics_api::joints::joints_api::ts_api_FixedJoint_attach as *const () as usize,
+        platypus_physics_api::physics2d::physics2d_api::ts_api_Rigidbody2D_attach as *const ()
             as usize,
-        platypus_render_api::mesh_api::platypus_Mesh_create as *const () as usize,
-        platypus_render_api::texture_api::platypus_Texture_load as *const () as usize,
-        platypus_render_api::light_api::platypus_Light_attach as *const () as usize,
-        platypus_engine_api::window::window_api::platypus_Window_create as *const () as usize,
+        platypus_render_api::mesh_api::ts_api_Mesh_create as *const () as usize,
+        platypus_render_api::texture_api::ts_api_Texture_load as *const () as usize,
+        platypus_render_api::light_api::ts_api_Light_attach as *const () as usize,
+        platypus_engine_api::window::window_api::ts_api_Window_create as *const () as usize,
     ]
     .iter()
     .fold(0, |a, p| a ^ p)

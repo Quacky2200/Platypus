@@ -45,46 +45,46 @@ fn the_shims_create_move_and_destroy_objects_in_the_current_scene() {
     let mut scene = Scene::new();
     {
         let _scope = enter(&mut scene);
-        let a = api::platypus_Scene_create();
-        let b = api::platypus_Scene_create();
+        let a = api::ts_api_Scene_create();
+        let b = api::ts_api_Scene_create();
         assert_ne!(a, 0);
         assert_ne!(a, b);
-        assert_eq!(api::platypus_Scene_count(), 2);
-        assert!(api::platypus_Scene_exists(a));
+        assert_eq!(api::ts_api_Scene_count(), 2);
+        assert!(api::ts_api_Scene_exists(a));
 
         // A Vector3 argument is three f64s; the result comes back through a pointer.
-        api::platypus_Scene_setLocalPosition(a, 1.0, 2.0, 3.0);
+        api::ts_api_Scene_setLocalPosition(a, 1.0, 2.0, 3.0);
         let mut out = [0.0f64; 3];
-        unsafe { api::platypus_Scene_localPosition(a, out.as_mut_ptr()) };
+        unsafe { api::ts_api_Scene_localPosition(a, out.as_mut_ptr()) };
         assert_eq!(out, [1.0, 2.0, 3.0]);
 
         // Parenting: the world position includes the parent's.
-        api::platypus_Scene_setLocalPosition(b, 10.0, 0.0, 0.0);
-        api::platypus_Scene_setParent(a, b, false);
-        assert_eq!(api::platypus_Scene_parent(a), b);
-        unsafe { api::platypus_Scene_position(a, out.as_mut_ptr()) };
+        api::ts_api_Scene_setLocalPosition(b, 10.0, 0.0, 0.0);
+        api::ts_api_Scene_setParent(a, b, false);
+        assert_eq!(api::ts_api_Scene_parent(a), b);
+        unsafe { api::ts_api_Scene_position(a, out.as_mut_ptr()) };
         assert_eq!(out, [11.0, 2.0, 3.0]);
 
         // Setting the world position works back through the parent.
-        api::platypus_Scene_setPosition(a, 10.0, 5.0, 0.0);
-        unsafe { api::platypus_Scene_localPosition(a, out.as_mut_ptr()) };
+        api::ts_api_Scene_setPosition(a, 10.0, 5.0, 0.0);
+        unsafe { api::ts_api_Scene_localPosition(a, out.as_mut_ptr()) };
         assert_eq!(out, [0.0, 5.0, 0.0]);
 
         // Destroying the parent destroys the child; the ids stop working.
-        api::platypus_Scene_destroy(b);
-        assert!(!api::platypus_Scene_exists(a));
-        assert!(!api::platypus_Scene_exists(b));
-        assert_eq!(api::platypus_Scene_count(), 0);
-        unsafe { api::platypus_Scene_position(a, out.as_mut_ptr()) };
+        api::ts_api_Scene_destroy(b);
+        assert!(!api::ts_api_Scene_exists(a));
+        assert!(!api::ts_api_Scene_exists(b));
+        assert_eq!(api::ts_api_Scene_count(), 0);
+        unsafe { api::ts_api_Scene_position(a, out.as_mut_ptr()) };
         assert_eq!(out, [0.0, 0.0, 0.0]);
         // The slot is reused with a new generation: the old handle still misses.
-        let c = api::platypus_Scene_create();
-        assert!(api::platypus_Scene_exists(c));
-        assert!(!api::platypus_Scene_exists(a));
+        let c = api::ts_api_Scene_create();
+        assert!(api::ts_api_Scene_exists(c));
+        assert!(!api::ts_api_Scene_exists(a));
     }
     // Without a current scene every function answers its default.
-    assert_eq!(api::platypus_Scene_create(), 0);
-    assert_eq!(api::platypus_Scene_count(), 0);
+    assert_eq!(api::ts_api_Scene_create(), 0);
+    assert_eq!(api::ts_api_Scene_count(), 0);
 }
 
 // M9-API-14
@@ -92,21 +92,21 @@ fn the_shims_create_move_and_destroy_objects_in_the_current_scene() {
 fn rotation_is_a_quaternion_value_and_flags_are_booleans() {
     let mut scene = Scene::new();
     let _scope = enter(&mut scene);
-    let a = api::platypus_Scene_create();
+    let a = api::ts_api_Scene_create();
     let q = Quat::from_rotation_y(0.5);
-    api::platypus_Scene_setLocalRotation(a, q.x.into(), q.y.into(), q.z.into(), q.w.into());
+    api::ts_api_Scene_setLocalRotation(a, q.x.into(), q.y.into(), q.z.into(), q.w.into());
     let mut out = [0.0f64; 4];
-    unsafe { api::platypus_Scene_localRotation(a, out.as_mut_ptr()) };
+    unsafe { api::ts_api_Scene_localRotation(a, out.as_mut_ptr()) };
     let back = Quat::from_xyzw(out[0] as f32, out[1] as f32, out[2] as f32, out[3] as f32);
     assert!(back.abs_diff_eq(q, 1e-6), "{back:?} vs {q:?}");
-    assert!(api::platypus_Scene_enabled(a));
-    api::platypus_Scene_setEnabled(a, false);
-    assert!(!api::platypus_Scene_enabled(a));
-    assert!(!api::platypus_Scene_active(a));
-    api::platypus_Scene_setLayer(a, 7);
-    assert_eq!(api::platypus_Scene_layer(a), 7);
-    api::platypus_Scene_setLayer(a, 999);
-    assert_eq!(api::platypus_Scene_layer(a), 31);
+    assert!(api::ts_api_Scene_enabled(a));
+    api::ts_api_Scene_setEnabled(a, false);
+    assert!(!api::ts_api_Scene_enabled(a));
+    assert!(!api::ts_api_Scene_active(a));
+    api::ts_api_Scene_setLayer(a, 7);
+    assert_eq!(api::ts_api_Scene_layer(a), 7);
+    api::ts_api_Scene_setLayer(a, 999);
+    assert_eq!(api::ts_api_Scene_layer(a), 31);
 }
 
 // M9-API-15
@@ -138,21 +138,21 @@ fn the_manifest_declares_the_handle_and_both_value_classes() {
 fn game_object_and_transform_classes_work_through_their_shims() {
     let mut scene = Scene::new();
     let _scope = enter(&mut scene);
-    let go = api::platypus_GameObject_create();
-    assert!(api::platypus_GameObject_exists(go));
-    let t = api::platypus_GameObject_transform(go);
+    let go = api::ts_api_GameObject_create();
+    assert!(api::ts_api_GameObject_exists(go));
+    let t = api::ts_api_GameObject_transform(go);
     assert_eq!(t, go, "a transform is the object's own handle");
-    assert_eq!(api::platypus_Transform_gameObject(t), go);
-    api::platypus_Transform_setLocalScale(t, 2.0, 2.0, 2.0);
-    api::platypus_Transform_setPosition(t, 1.0, 2.0, 3.0);
+    assert_eq!(api::ts_api_Transform_gameObject(t), go);
+    api::ts_api_Transform_setLocalScale(t, 2.0, 2.0, 2.0);
+    api::ts_api_Transform_setPosition(t, 1.0, 2.0, 3.0);
     let mut out = [0.0f64; 3];
-    unsafe { api::platypus_Transform_position(t, out.as_mut_ptr()) };
+    unsafe { api::ts_api_Transform_position(t, out.as_mut_ptr()) };
     assert_eq!(out, [1.0, 2.0, 3.0]);
-    api::platypus_GameObject_setEnabled(go, false);
-    assert!(!api::platypus_GameObject_activeInHierarchy(go));
-    assert_eq!(api::platypus_Transform_parent(t), 0, "a root has no parent");
-    api::platypus_GameObject_destroy(go);
-    assert!(!api::platypus_GameObject_exists(go));
+    api::ts_api_GameObject_setEnabled(go, false);
+    assert!(!api::ts_api_GameObject_activeInHierarchy(go));
+    assert_eq!(api::ts_api_Transform_parent(t), 0, "a root has no parent");
+    api::ts_api_GameObject_destroy(go);
+    assert!(!api::ts_api_GameObject_exists(go));
 
     let d = api::MANIFEST.to_dts();
     assert!(d.contains("declare class GameObject {"), "{d}");
