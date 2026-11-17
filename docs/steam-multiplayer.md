@@ -142,10 +142,14 @@ use Path A.
 
 ## Path C: WebRTC
 
-**Not available to Platypus games today.** `platypus-app` links only `web_api_window` of web-ui's web APIs, nothing in
-Platypus mentions WebRTC, and `Network` has no WebRTC transport. web-ui has an `RTCPeerConnection` / `RTCDataChannel`
-implementation (`web_api_webrtc`, feature `webrtc`, off by default, about 90 more crates) for web-ui's own apps; it
-is a script-facing API, not a `platypus_net` transport.
+**Planned, not built: not available to Platypus games today.** The design lists it: the transport trait is
+"Loopback | QUIC | Steam | WebRTC" and voice chat goes over WebRTC media tracks
+([research/multiplayer.md](research/multiplayer.md)), and the multiplayer plan in `TODO.md` names "Steam / WebRTC
+transports" as left. But no Platypus code uses it yet: `platypus-app` links only `web_api_window` of web-ui's web
+APIs (a game that writes `new RTCPeerConnection()` or `fetch(..)` does not compile), and `Network` has no WebRTC
+transport. web-ui has the `RTCPeerConnection` / `RTCDataChannel` implementation (`web_api_webrtc`, feature `webrtc`,
+off by default, about 90 more crates); it is a script-facing API, not a `platypus_net` transport, and a host links it
+by calling web-ui's `web_api::init` and registering `web_api::plugins()`.
 
 What it would take, as a design sketch and not code that exists: the host links that plugin; a `Transport` over data
 channels (a reliable and an unreliable channel per peer give the four channels, like the Steam and QUIC transports);
