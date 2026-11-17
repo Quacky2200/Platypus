@@ -3729,11 +3729,16 @@ declare namespace Vector4 :: function fromVector3(v: Vector3, w?: number): Vecto
 declare namespace Voice
 declare namespace Voice :: function attach(player: number, emitter: number): void;
 declare namespace Voice :: function detach(player: number): void;
+declare namespace Voice :: function inputDevices(): string[];
+declare namespace Voice :: function inputLevel(): number;
+declare namespace Voice :: function inputName(): string;
 declare namespace Voice :: function isActive(): boolean;
 declare namespace Voice :: function isMuted(): boolean;
 declare namespace Voice :: function isSelfSpeaking(): boolean;
 declare namespace Voice :: function isSpeaking(player: number): boolean;
 declare namespace Voice :: function lastError(): string;
+declare namespace Voice :: function refreshDevices(): void;
+declare namespace Voice :: function setInput(name: string): void;
 declare namespace Voice :: function setInputGain(gain: number): void;
 declare namespace Voice :: function setMuted(muted: boolean): void;
 declare namespace Voice :: function setMuted(options?: { muted?: boolean }): void;
@@ -3742,6 +3747,7 @@ declare namespace Voice :: function setPlayerMuted(player: number, options?: { m
 declare namespace Voice :: function setTransmit(on: boolean): void;
 declare namespace Voice :: function setTransmit(options?: { on?: boolean }): void;
 declare namespace Voice :: function setVolume(player: number, volume: number): void;
+declare namespace Voice :: function speakers(): number[];
 declare namespace Voice :: function start(): boolean;
 declare namespace Voice :: function stop(): void;
 declare namespace VolumeDenoising

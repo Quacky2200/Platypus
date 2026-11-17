@@ -201,12 +201,31 @@ impl Capture {
     /// Opens the default microphone and starts capturing; an error says why not (no device,
     /// permission refused, busy).
     pub fn start() -> Result<Capture, String> {
+        Capture::start_named(None)
+    }
+
+    /// The names of the input devices, as [`Capture::start_named`] takes them.
+    pub fn devices() -> Vec<String> {
+        let host = cpal::default_host();
+        let Ok(devices) = host.input_devices() else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = devices
+            .filter_map(|d| d.description().ok().map(|d| d.name().to_string()))
+            .collect();
+        names.dedup();
+        names
+    }
+
+    /// Opens the input device called `name` (`None`, or one that is gone: the default).
+    pub fn start_named(name: Option<&str>) -> Result<Capture, String> {
         let (tx, rx) = std::sync::mpsc::channel::<Result<LiveFeed, String>>();
         let quit = Arc::new(AtomicBool::new(false));
         let quit_thread = quit.clone();
+        let name = name.filter(|n| !n.is_empty()).map(str::to_string);
         let thread = std::thread::Builder::new()
             .name("platypus-microphone".into())
-            .spawn(move || capture_thread(tx, quit_thread))
+            .spawn(move || capture_thread(tx, quit_thread, name))
             .map_err(|e| e.to_string())?;
         match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(feed)) => Ok(Capture {
@@ -234,10 +253,21 @@ impl Drop for Capture {
     }
 }
 
-fn capture_thread(tx: std::sync::mpsc::Sender<Result<LiveFeed, String>>, quit: Arc<AtomicBool>) {
+fn capture_thread(
+    tx: std::sync::mpsc::Sender<Result<LiveFeed, String>>,
+    quit: Arc<AtomicBool>,
+    name: Option<String>,
+) {
     let setup = || -> Result<(cpal::Stream, LiveFeed), String> {
         let host = cpal::default_host();
-        let device = host.default_input_device().ok_or("no microphone found")?;
+        let wanted = name.as_deref().and_then(|n| {
+            host.input_devices()
+                .ok()?
+                .find(|d| d.description().is_ok_and(|d| d.name() == n))
+        });
+        let device = wanted
+            .or_else(|| host.default_input_device())
+            .ok_or("no microphone found")?;
         let supported = device
             .default_input_config()
             .map_err(|e| format!("microphone: {e}"))?;

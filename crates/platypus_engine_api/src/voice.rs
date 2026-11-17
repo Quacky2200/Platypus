@@ -28,10 +28,17 @@ pub enum Request {
         player: u32,
         emitter: Option<f64>,
     },
+    /// List the input devices again (the app answers with [`set_devices`]).
+    RefreshDevices,
+    /// Use the input device with this name (empty: the default), reopening it if it runs.
+    SetInput(String),
 }
 
 #[derive(Default)]
 struct State {
+    devices: Vec<String>,
+    input: String,
+    level: f64,
     voice: Option<Arc<Voice>>,
     requests: Vec<Request>,
     error: String,
@@ -60,6 +67,21 @@ pub fn install(voice: Option<Arc<Voice>>, error: &str) {
         s.voice = voice;
         s.error = error.to_owned();
     });
+}
+
+/// The input devices the app found.
+pub fn set_devices(devices: Vec<String>) {
+    with(|s| s.devices = devices);
+}
+
+/// The microphone's level (RMS, 0 to 1) while it runs.
+pub fn set_level(level: f64) {
+    with(|s| s.level = level);
+}
+
+/// The device the game chose (empty: the default).
+pub fn input() -> String {
+    with(|s| s.input.clone())
 }
 
 /// The codec while voice is on.
@@ -127,6 +149,36 @@ pub mod voice_api {
         with(|s| s.error.clone())
     }
 
+    /// Asks for the list of input devices (microphones) again; `inputDevices` has it from the next
+    /// frame. Call it when the game opens its settings, and once at start-up.
+    pub fn refresh_devices() {
+        with(|s| s.requests.push(Request::RefreshDevices));
+    }
+
+    /// The names of the input devices found by the last `refreshDevices`.
+    pub fn input_devices() -> Vec<String> {
+        with(|s| s.devices.clone())
+    }
+
+    /// Chooses the microphone by name (one of `inputDevices`; an empty name or one that is gone
+    /// means the default). A running microphone is reopened on it.
+    pub fn set_input(name: &str) {
+        with(|s| {
+            s.input = name.to_owned();
+            s.requests.push(Request::SetInput(name.to_owned()));
+        });
+    }
+
+    /// The chosen microphone's name (empty: the default).
+    pub fn input_name() -> String {
+        with(|s| s.input.clone())
+    }
+
+    /// How loud the microphone is now, 0 to 1 (RMS): for a meter. Zero while voice is off.
+    pub fn input_level() -> f64 {
+        with(|s| if s.voice.is_some() { s.level } else { 0.0 })
+    }
+
     /// Mutes or unmutes this player's microphone.
     pub fn set_muted(muted: bool) {
         if let Some(v) = current() {
@@ -155,6 +207,14 @@ pub mod voice_api {
     /// Whether `player` (0: the server) spoke just now. Use for a talking icon.
     pub fn is_speaking(player: f64) -> bool {
         current().is_some_and(|v| v.speaking(Some(player as u32)))
+    }
+
+    /// The players heard from so far (0 is the server), for a list of who can talk. A client does not
+    /// otherwise know who else is in the game.
+    pub fn speakers() -> Vec<f64> {
+        current().map_or_else(Vec::new, |v| {
+            v.speakers().into_iter().map(f64::from).collect()
+        })
     }
 
     /// Whether this player spoke just now.
@@ -237,6 +297,25 @@ mod tests {
         assert_eq!(route(4), Some(None));
         assert_eq!(route(5), None);
         assert!(take_requests().is_empty());
+    }
+
+    // M8-VOX-12
+    #[test]
+    fn the_microphone_choice_and_device_list_go_through_the_app() {
+        reset();
+        assert!(v::input_devices().is_empty());
+        v::refresh_devices();
+        v::set_input("USB Mic");
+        assert_eq!(v::input_name(), "USB Mic");
+        assert_eq!(
+            take_requests(),
+            vec![Request::RefreshDevices, Request::SetInput("USB Mic".into())]
+        );
+        set_devices(vec!["USB Mic".into(), "Built-in".into()]);
+        assert_eq!(v::input_devices(), vec!["USB Mic", "Built-in"]);
+        // The meter reads zero while voice is off, whatever the app last saw.
+        set_level(0.5);
+        assert_eq!(v::input_level(), 0.0);
     }
 
     // M8-VOX-08

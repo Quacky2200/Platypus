@@ -45,18 +45,37 @@ fn stop_all(s: &mut State) {
     }
 }
 
+/// The chosen microphone (the default if none or gone), feeding `voice`.
+fn open(voice: &std::sync::Arc<platypus_voice::Voice>) -> Result<Capture, String> {
+    let capture = Capture::start_named(Some(&voice::input()))?;
+    let sink = voice.clone();
+    capture
+        .feed()
+        .set_tap(move |rate, block| sink.push_input(rate, 1, block));
+    Ok(capture)
+}
+
+/// Moves a running microphone to the device chosen now; on failure voice stops, saying why.
+fn reopen(s: &mut State) {
+    let Some(old) = s.capture.take() else { return };
+    old.feed().clear_tap();
+    drop(old);
+    let Some(v) = voice::current() else { return };
+    match open(&v) {
+        Ok(c) => s.capture = Some(c),
+        Err(e) => {
+            tracing::warn!("voice: {e}");
+            stop_all(s);
+            voice::install(None, &e);
+        }
+    }
+}
+
 fn start(s: &mut State) {
     if s.capture.is_some() {
         return;
     }
-    let started = platypus_voice::Voice::new().and_then(|v| {
-        let capture = Capture::start()?;
-        let sink = v.clone();
-        capture
-            .feed()
-            .set_tap(move |rate, block| sink.push_input(rate, 1, block));
-        Ok((v, capture))
-    });
+    let started = platypus_voice::Voice::new().and_then(|v| Ok((v.clone(), open(&v)?)));
     match started {
         Ok((v, capture)) => {
             s.capture = Some(capture);
@@ -86,7 +105,12 @@ pub(crate) fn serve() -> bool {
                         sp.feed.stop();
                     }
                 }
+                Request::RefreshDevices => voice::set_devices(Capture::devices()),
+                Request::SetInput(_) => reopen(&mut s),
             }
+        }
+        if let Some(c) = &s.capture {
+            voice::set_level(f64::from(c.feed().level()));
         }
         s.capture.is_some()
     })
