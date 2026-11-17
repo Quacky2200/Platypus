@@ -21,7 +21,7 @@ the plan, is [research/multiplayer.md](research/multiplayer.md); this page says 
  session     handshake, player ids, tokens, heartbeats, timeouts, grace       (session.rs)
    |
  transport   Transport trait, four channels                                   (transport.rs)
-   |         QuicTransport | LoopbackTransport | Conditioned<any of these>
+   |         QuicTransport | SteamTransport | LoopbackTransport | Conditioned<any of these>
 ```
 
 Each layer sees only the one below. The replica halves are plain data structures driven by the caller
@@ -225,8 +225,10 @@ it. The order decides the numbers on the wire, and `Network.className(n)` maps t
 `spawned` event back to a name.
 
 **Starting.** `Network.startServer(port, maxPlayers?, tickRate?)` (defaults 16 and 30),
-`Network.connect(address, name)`, `Network.watch(address, name)` (joins as a spectator),
-`Network.disconnect()`. These queue a request (`Request::Connect { spectator }`); the app serves it on the
+`Network.startSteamServer(virtualPort, maxPlayers?, tickRate?)` (the same server over Steam's networking, no port to
+open: [steam-multiplayer.md](steam-multiplayer.md)),
+`Network.connect(address, name)` (`host:port[#fingerprint]`, or `steam:<Steam id>[:<virtual port>]` for a Steam
+server), `Network.watch(address, name)` (joins as a spectator), `Network.disconnect()`. These queue a request (`Request::Connect { spectator }`); the app serves it on the
 next frame, because the app owns the sockets. `isServer`, `isClient`, `isConnected`, `isSpectator(player)`,
 `role()` (`"server"`, `"client"` or `"none"`), `localPlayer` (-1 before connecting, 0 on a server),
 `rtt(player?)` (ms, -1 unknown), `players()` and `playerName(p)` read the state. `Network.tickRate()`,
@@ -261,7 +263,8 @@ by `\u001f`:
 | `connected` | player, resumed |
 | `rejected` | `protocol`, `schema`, `version <server's>`, `full` or `malformed` |
 | `disconnected` | the reason (`Local`, `Remote`, `TimedOut`, `Error(..)`) |
-| `listening` | port, certificate fingerprint (from the app, once a server is up) |
+| `listening` | port, certificate fingerprint (from the app, once a QUIC server is up) |
+| `listening-steam` | the server's Steam id, the virtual port (once a Steam server is up) |
 | `error` | message (a failed request: port in use, unreachable address) |
 
 `Network.droppedRpcs()` and `Network.badPackets()` count refused RPCs and unparsable packets.
@@ -279,6 +282,11 @@ events into lines.
   `host:port` or `host:port#<64 hex digits>`, the second pinning the server's certificate (the
   fingerprint from its `listening` event). **Loopback addresses (`127.0.0.1`, `localhost`, `::1`) need no
   pin** (`Trust::InsecureDev`); any other address without one is refused.
+- `startSteamServer` and `steam:<id>` addresses ([net_steam.rs](../crates/platypus_app/src/net_steam.rs)): the same
+  `NetHost` over a `SteamTransport` from `platypus_steam` (peer-to-peer to a Steam id, relayed by Steam), made on
+  the Steam connection the host opened at start. The server emits `listening-steam <id> <virtual port>`. Without
+  `steam.appId`, a Steam library or a running Steam, or in a build without the `steam` feature, the request is an
+  `error` event.
 - `disconnect` calls `network::close()` (a server kicks every player, a client leaves) and then drops
   the host, so the other side sees the goodbye at once instead of timing out. `net_host::shutdown`
   does the same when the app exits; a headless server also does it on Ctrl+C, Ctrl+Break or the
@@ -405,7 +413,9 @@ chooses. `--headless` is described in [platform.md](platform.md) ("Headless runs
 - Engine-level predicted spawns of replicated objects.
 - Physics-prop rewind is an engine feature now (`Physics.snapshot` / `restore`, [platypus-api.md](platypus-api.md)), but the
   arena does not rewind props over the network.
-- Steam transport, relays and matchmaking.
+- Steam's own matchmaking is a separate namespace and is done ([steam.md](steam.md)); the Steam transport is done too
+  ([steam-multiplayer.md](steam-multiplayer.md)) but has been run against one Steam account only, and has no
+  per-player check from script.
 
 ## Tests
 

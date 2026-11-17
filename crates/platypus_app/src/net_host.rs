@@ -14,6 +14,7 @@ use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use crate::net_steam;
 use platypus_engine_api::network::{self, Host, Request};
 use platypus_net::Transport;
 use platypus_net::host::{HostConfig, NetHost};
@@ -68,16 +69,47 @@ fn serve(request: Request) -> Result<(), String> {
             spectator,
         } => {
             let schema = network::schema()?;
-            let (addr, trust) = parse_address(&address)?;
-            let mut quic = QuicTransport::client().map_err(|e| e.to_string())?;
-            quic.connect(addr, "localhost", &trust)
-                .map_err(|e| e.to_string())?;
-            let (transport, debug) = wrap(quic);
+            let transport: Box<dyn Transport> = match net_steam::parse_address(&address) {
+                // `steam:<id>`: over Steam's networking, to a server started with startSteamServer.
+                Some(steam) => {
+                    let (id, port) = steam?;
+                    tracing::info!("network: connecting over Steam to {id} (virtual port {port})");
+                    net_steam::connect(id, port)?
+                }
+                None => {
+                    let (addr, trust) = parse_address(&address)?;
+                    let mut quic = QuicTransport::client().map_err(|e| e.to_string())?;
+                    quic.connect(addr, "localhost", &trust)
+                        .map_err(|e| e.to_string())?;
+                    tracing::info!("network: connecting to {addr}");
+                    Box::new(quic)
+                }
+            };
+            let (transport, debug) = wrap(transport);
             let mut config = HostConfig::default();
             config.session.spectator = spectator;
             let host: Host = NetHost::client(transport, schema, config, &name, None);
             network::install(host, debug);
-            tracing::info!("network: connecting to {addr}");
+            Ok(())
+        }
+        Request::StartSteamServer {
+            virtual_port,
+            max_players,
+            tick_rate,
+        } => {
+            let schema = network::schema()?;
+            let transport = net_steam::listen(virtual_port)?;
+            let mut config = HostConfig {
+                tick_rate: tick_rate.clamp(1, 240),
+                ..HostConfig::default()
+            };
+            config.session.max_players = max_players.clamp(1, 256);
+            let (transport, debug) = wrap(transport);
+            let host: Host = NetHost::server(transport, schema, config);
+            network::install(host, debug);
+            let id = platypus_engine_api::steam::steam_api::user_id();
+            tracing::info!("network: serving over Steam as {id}, virtual port {virtual_port}");
+            network::emit(&["listening-steam", &id, &virtual_port.to_string()]);
             Ok(())
         }
         Request::Disconnect => {
@@ -99,13 +131,15 @@ pub(crate) fn set_debug_allowed(on: bool) {
 /// (`net-debug`, on by default) and the run allows it (not a packaged game), so
 /// `Network.debugConditions` has something to drive. With no conditions set the wrapper only passes
 /// messages through; without it `Network.hasDebug()` is false and the debug calls do nothing.
-fn wrap(quic: QuicTransport) -> (Box<dyn Transport>, Option<network::DebugHandle>) {
+fn wrap<T: Transport + 'static>(
+    transport: T,
+) -> (Box<dyn Transport>, Option<network::DebugHandle>) {
     #[cfg(feature = "net-debug")]
     if DEBUG_ALLOWED.load(Ordering::Relaxed) {
-        let (wrapped, handle) = platypus_net::conditioned::Conditioned::new(quic, 0x504c_4159);
+        let (wrapped, handle) = platypus_net::conditioned::Conditioned::new(transport, 0x504c_4159);
         return (Box::new(wrapped), Some(handle));
     }
-    (Box::new(quic), None)
+    (Box::new(transport), None)
 }
 
 /// `host:port` or `host:port#fingerprint`, resolved; loopback needs no fingerprint.

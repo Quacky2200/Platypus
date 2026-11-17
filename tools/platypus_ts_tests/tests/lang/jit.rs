@@ -28,14 +28,16 @@ fn fnv(bytes: &[u8]) -> u64 {
 // the sizes and hashes below were taken from the output before the change (and again after the
 // rename to Platypus, where each `iron_*` symbol became `platypus_*`, 4 bytes longer). The
 // hashes changed again when the compiler became `web_ui_ts` (2026-11-06): the object's module
-// name is the crate's, and the lengths stayed because the sections are padded.
+// name is the crate's, and the lengths stayed because the sections are padded. They changed once
+// more when web-ui's local symbols went from `platypus_ts_local_*` to `web_ui_ts_local_*`
+// (2026-11-17), 2 bytes shorter each.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
-        ("sine.ts", 5887, 0x6f5f_a285_3272_72e0),
+        ("sine.ts", 5885, 0x2413_626c_d3d2_0151),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 30620, 0x7ab3_70c8_254c_fcf0),
-        ("classes.ts", 16581, 0x07ea_7771_a396_8c73),
+        ("strings.ts", 30588, 0x6c25_00eb_c271_4c38),
+        ("classes.ts", 16511, 0xca64_9c01_3fdd_0926),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");

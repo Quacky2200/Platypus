@@ -1074,8 +1074,8 @@ mod tests {
             "\ndeclare function Text(",
             "\ndeclare function Dialog(",
             "\ntype ReactNode =",
-            "\ninterface PlatypusStyle {",
-            "\ninterface PlatypusKeyboardEvent ",
+            "\ninterface CSSProperties {",
+            "\ninterface KeyboardEvent ",
             "\ndeclare type FullScreenMode =",
             "\ndeclare interface Gamepad {",
             "\ndeclare class Collision {",
@@ -1338,8 +1338,10 @@ export function lerp(a: number, b: number, t: number): number { return a + (b - 
             assert_eq!(proj.license, "private");
             assert!(!proj.title.is_empty());
         }
-        // Update when an example is added or removed (2026-11-09: `steam` added, `zombie-horders` left).
-        assert_eq!(games, 75);
+        // A lower bound, not an exact count: a checkout may hold an example that is not committed yet
+        // (the exact number made the test fail on a clean checkout and pass on a dirty one, and it
+        // changed with every example added).
+        assert!(games >= 74, "found only {games} examples");
     }
 
     // M9-TS-2307

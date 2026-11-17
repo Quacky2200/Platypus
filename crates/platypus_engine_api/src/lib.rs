@@ -38,6 +38,8 @@ pub mod random;
 pub mod screen;
 pub mod spline;
 pub mod steam;
+pub mod steam_events;
+pub mod steam_memory;
 pub mod time;
 pub mod ui_inspector;
 pub mod ui_resources;

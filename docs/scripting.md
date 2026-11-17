@@ -3,8 +3,8 @@
 Games are TypeScript compiled to machine code by `web_ui_ts` (oxc, a typed IR, Cranelift) and run in the host's
 process. There is no JavaScript engine: QuickJS (`platypus_script`, `platypus_native`, `@platypus/engine`,
 `@platypus/react`, `__platypus_op` / `__platypus_commit` and the `__platypus_*` calls into JS) was removed on
-2026-10-28. Design background: [DESIGN.md](../DESIGN.md) sections 3 and 4. The compiler: web-ui `docs/platypus-ts.md`
-and web-ui `docs/platypus-ts-native.md`; the script API: [platypus-api.md](platypus-api.md).
+2026-10-28. Design background: [DESIGN.md](../DESIGN.md) sections 3 and 4. The compiler: web-ui `docs/web-ui-ts.md`
+and web-ui `docs/quickjs-to-native.md`; the script API: [platypus-api.md](platypus-api.md).
 
 The rule is unchanged: **Rust owns the world, scripts own behaviour.** Scripts hold numeric ids (or handle numbers),
 never engine references, and the engine calls into the game's components by class and hook, never storing script

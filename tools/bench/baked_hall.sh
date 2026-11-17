@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 The Platypus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
 # Builds examples/baked-hall and runs its benchmark at 720p and 4K with the release host, printing
 # the summary tables (see examples/baked-hall/README.md). Run from the repository root:
 #   bash tools/bench/baked_hall.sh [label]

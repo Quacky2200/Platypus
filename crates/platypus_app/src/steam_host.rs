@@ -17,11 +17,23 @@ use std::path::Path;
 #[cfg(feature = "steam")]
 pub fn start(config: Option<SteamConfig>, game_dir: &Path) {
     let Some(config) = config else { return };
+    read_launch_arguments();
     let search = [game_dir.join("steam"), game_dir.to_path_buf()];
     match platypus_steam::install(config.app_id, &search) {
         Ok(id) => tracing::info!("Steam: connected as app {id}"),
         Err(e) => tracing::warn!("Steam: not connected ({e}); the Steam API stays off"),
     }
+}
+
+/// Steam starts a game from an invite or a friend's "Join Game" with `+connect_lobby <id>` or
+/// `+connect <text>`: scripts read them as `Steam.launchLobby()` / `Steam.launchConnect()`.
+fn read_launch_arguments() {
+    let args: Vec<String> = std::env::args().collect();
+    let (lobby, connect) = platypus_engine_api::steam_events::parse_launch(&args);
+    if lobby.is_some() || connect.is_some() {
+        tracing::info!("Steam: launched to join (lobby {lobby:?}, connect {connect:?})");
+    }
+    platypus_engine_api::steam_events::set_launch(lobby, connect);
 }
 
 #[cfg(not(feature = "steam"))]
@@ -40,5 +52,8 @@ pub fn pump() {
 
 /// Drops the connection (Steam then sees the game close).
 pub fn shutdown() {
+    #[cfg(feature = "steam")]
+    platypus_steam::shutdown();
+    #[cfg(not(feature = "steam"))]
     platypus_engine_api::steam::install(None);
 }

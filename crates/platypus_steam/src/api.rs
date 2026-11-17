@@ -45,7 +45,7 @@ pub fn library_candidates(extra: &[PathBuf]) -> Vec<PathBuf> {
     found
 }
 
-type Ptr = *mut c_void;
+pub(crate) type Ptr = *mut c_void;
 type Id = u64;
 
 /// `CallbackMsg_t` (packed to 4 bytes; the offsets are the same on Windows).
@@ -56,6 +56,20 @@ struct CallbackMsg {
     callback: i32,
     param: *mut u8,
     size: i32,
+}
+
+/// Something [`Api::poll`] collected.
+#[derive(Debug)]
+pub enum Polled {
+    /// An asynchronous call finished: its handle, the callback id of its result and the bytes
+    /// (`None` when the call failed).
+    Call {
+        handle: u64,
+        id: i32,
+        result: Option<Vec<u8>>,
+    },
+    /// A callback Steam sent on its own, with its bytes.
+    Callback { id: i32, data: Vec<u8> },
 }
 
 /// The loaded library and the interfaces taken from it.
@@ -98,6 +112,14 @@ pub struct Api {
     member_by_index: unsafe extern "C" fn(Ptr, Id, c_int) -> Id,
     member_limit: unsafe extern "C" fn(Ptr, Id) -> c_int,
     set_joinable: unsafe extern "C" fn(Ptr, Id, bool) -> bool,
+    send_chat: unsafe extern "C" fn(Ptr, Id, *const c_void, c_int) -> bool,
+    chat_entry:
+        unsafe extern "C" fn(Ptr, Id, c_int, *mut Id, *mut c_void, c_int, *mut c_int) -> c_int,
+    invite_user: unsafe extern "C" fn(Ptr, Id, Id) -> bool,
+    overlay_dialog: unsafe extern "C" fn(Ptr, *const c_char),
+    overlay_invite: unsafe extern "C" fn(Ptr, Id),
+    utils: Ptr,
+    overlay_enabled: unsafe extern "C" fn(Ptr) -> bool,
     // Last, so the library outlives every pointer above while the struct is dropped in order.
     _lib: Library,
 }
@@ -215,9 +237,35 @@ impl Api {
             member_by_index: sym!(lib, "SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex"),
             member_limit: sym!(lib, "SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit"),
             set_joinable: sym!(lib, "SteamAPI_ISteamMatchmaking_SetLobbyJoinable"),
+            send_chat: sym!(lib, "SteamAPI_ISteamMatchmaking_SendLobbyChatMsg"),
+            chat_entry: sym!(lib, "SteamAPI_ISteamMatchmaking_GetLobbyChatEntry"),
+            invite_user: sym!(lib, "SteamAPI_ISteamMatchmaking_InviteUserToLobby"),
+            overlay_dialog: sym!(lib, "SteamAPI_ISteamFriends_ActivateGameOverlay"),
+            overlay_invite: sym!(
+                lib,
+                "SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog"
+            ),
+            utils: interface(
+                &lib,
+                &["SteamAPI_SteamUtils_v010", "SteamAPI_SteamUtils_v009"],
+            )?,
+            overlay_enabled: sym!(lib, "SteamAPI_ISteamUtils_IsOverlayEnabled"),
             _lib: lib,
         };
         Ok(api)
+    }
+
+    /// A function of the loaded library, for the parts of the API that are looked up when first used
+    /// (the networking sockets): a library without them only disables those.
+    pub(crate) fn symbol<T: Copy>(&self, name: &str) -> Result<T, String> {
+        unsafe { self._lib.get::<T>(name.as_bytes()) }
+            .map(|s| *s)
+            .map_err(|e| format!("{name}: {e}"))
+    }
+
+    /// One of several versioned interface accessors of the loaded library (see [`interface`]).
+    pub(crate) fn interface_of(&self, names: &[&str]) -> Result<Ptr, String> {
+        interface(&self._lib, names)
     }
 
     /// Loads the library from the first place [`library_candidates`] finds it.
@@ -237,9 +285,10 @@ impl Api {
         ))
     }
 
-    /// Runs Steam's callbacks and hands every finished asynchronous call to `done` as
-    /// `(call handle, callback id, result bytes)`; the bytes are `None` when the call failed.
-    pub fn poll(&self, mut done: impl FnMut(u64, i32, Option<Vec<u8>>)) {
+    /// Runs Steam's callbacks and returns what came in, in order: every finished asynchronous call
+    /// and every other callback with its bytes.
+    pub fn poll(&self) -> Vec<Polled> {
+        let mut out = Vec::new();
         unsafe { (self.run_frame)(self.pipe) };
         loop {
             let mut msg = CallbackMsg {
@@ -273,10 +322,19 @@ impl Api {
                         &mut failed,
                     )
                 };
-                done(handle, id, (ok && !failed).then_some(buf));
+                out.push(Polled::Call {
+                    handle,
+                    id,
+                    result: (ok && !failed).then_some(buf),
+                });
+            } else if !param.is_null() && msg.size >= 0 {
+                // Any other callback: its bytes, copied before Steam frees them.
+                let data = unsafe { std::slice::from_raw_parts(param, msg.size as usize) }.to_vec();
+                out.push(Polled::Callback { id: callback, data });
             }
             unsafe { (self.free_callback)(self.pipe) };
         }
+        out
     }
 
     pub fn user_id(&self) -> u64 {
@@ -437,6 +495,72 @@ impl Api {
     pub fn set_joinable(&self, id: u64, joinable: bool) -> bool {
         unsafe { (self.set_joinable)(self.matchmaking, id, joinable) }
     }
+
+    /// Sends a chat message to the lobby (Steam caps one at about 4000 bytes).
+    pub fn send_lobby_chat(&self, lobby: u64, text: &str) -> bool {
+        let bytes = text.as_bytes();
+        // Steam wants the text with its terminating zero.
+        let mut body = Vec::with_capacity(bytes.len() + 1);
+        body.extend_from_slice(bytes);
+        body.push(0);
+        unsafe {
+            (self.send_chat)(
+                self.matchmaking,
+                lobby,
+                body.as_ptr().cast(),
+                body.len() as c_int,
+            )
+        }
+    }
+
+    /// The sender and text of a chat message a `LobbyChatMsg` callback announced.
+    pub fn chat_entry(&self, lobby: u64, chat_id: u32) -> Option<(u64, String)> {
+        let mut user: Id = 0;
+        let mut kind: c_int = 0;
+        let mut buf = [0u8; 4096];
+        let n = unsafe {
+            (self.chat_entry)(
+                self.matchmaking,
+                lobby,
+                chat_id as c_int,
+                &mut user,
+                buf.as_mut_ptr().cast(),
+                buf.len() as c_int,
+                &mut kind,
+            )
+        };
+        // k_EChatEntryTypeChatMsg: the others are typing, entering and leaving notes.
+        if n <= 0 || kind != 1 {
+            return None;
+        }
+        let body = &buf[..(n as usize).min(buf.len())];
+        let end = body.iter().position(|b| *b == 0).unwrap_or(body.len());
+        Some((user, String::from_utf8_lossy(&body[..end]).into_owned()))
+    }
+
+    pub fn invite_user(&self, lobby: u64, user: u64) -> bool {
+        unsafe { (self.invite_user)(self.matchmaking, lobby, user) }
+    }
+
+    /// Opens an overlay dialog (`Friends`, `Community`, `Players`, `Settings`, `Achievements`, ...).
+    pub fn open_overlay(&self, dialog: &str) -> bool {
+        let Some(dialog) = c(dialog) else {
+            return false;
+        };
+        unsafe { (self.overlay_dialog)(self.friends, dialog.as_ptr()) };
+        self.overlay_enabled()
+    }
+
+    /// Opens the overlay's dialog to invite friends to `lobby`.
+    pub fn open_invite_dialog(&self, lobby: u64) -> bool {
+        unsafe { (self.overlay_invite)(self.friends, lobby) };
+        self.overlay_enabled()
+    }
+
+    /// Whether the overlay is running in this game.
+    pub fn overlay_enabled(&self) -> bool {
+        unsafe { (self.overlay_enabled)(self.utils) }
+    }
 }
 
 impl Drop for Api {
@@ -450,11 +574,11 @@ fn read<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     bytes.get(at..at + N)?.try_into().ok()
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     read(bytes, at).map(u32::from_le_bytes)
 }
 
-fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
     read(bytes, at).map(u64::from_le_bytes)
 }
 

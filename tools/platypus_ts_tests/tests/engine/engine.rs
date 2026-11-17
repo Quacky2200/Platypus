@@ -3,7 +3,7 @@
 
 //! Compiled scripts calling the engine API directly (`bench/engine.ts`). The API is
 //! `platypus_demo_api`, written with `#[ts_api]`: the compiler reads its JSON manifest, a call
-//! `Demo.scale(3, 4)` becomes a call of the shim `platypus_Demo_scale`, and handles are plain ids.
+//! `Demo.scale(3, 4)` becomes a call of the shim `ts_api_Demo_scale`, and handles are plain ids.
 //! Every test runs normally, with a collection at every allocation, and with collection off.
 //! IDs are in TESTS.md (M9-TS-142..).
 use platypus_ts_tests::eng::*;
@@ -26,7 +26,7 @@ fn in_every_gc_mode(f: impl Fn()) {
 
 // M9-TS-142
 //
-// `Demo.scale(3, 4)` is `platypus_Demo_scale(3.0, 4.0)`; `clampI` takes i32s (the f64 arguments are
+// `Demo.scale(3, 4)` is `ts_api_Demo_scale(3.0, 4.0)`; `clampI` takes i32s (the f64 arguments are
 // converted at the call), `isEven` takes a u32 and returns a bool.
 #[test]
 fn a_script_calls_engine_functions_with_the_engines_number_types() {

@@ -23,7 +23,7 @@ Rust owns the world, scripts own behaviour: scripts hold handles (64-bit ids) an
 `extern "C"` shims the compiled code calls, the compiler's manifest and the `.d.ts`, so the three cannot drift apart. The
 engine's own declarations are catalogued in [platypus-api.md](platypus-api.md).
 
-The language follows TypeScript and ESM semantics; what is supported and what is not is in web-ui `docs/platypus-ts.md`.
+The language follows TypeScript and ESM semantics; what is supported and what is not is in web-ui `docs/web-ui-ts.md`.
 
 ## What Platypus adds to web-ui
 
@@ -65,9 +65,9 @@ Platypus's own UI pieces sit on top:
 
 These pages are in the web-ui repository (`docs/`), not here:
 
-- web-ui `docs/platypus-ts.md`: the compiler: how to run it, the pipeline, source files, the supported language, the
+- web-ui `docs/web-ui-ts.md`: the compiler: how to run it, the pipeline, source files, the supported language, the
   runtime (`web_ui_rt`), tests, adding a test module.
-- web-ui `docs/platypus-ts-native.md`: notes on the move from QuickJS to the native compiler: what changed, benchmarks,
+- web-ui `docs/quickjs-to-native.md`: notes on the move from QuickJS to the native compiler: what changed, benchmarks,
   limits.
 - web-ui `docs/ts-api.md`: how `#[ts_api]` works: handle and value classes, the type table, strings, generated files,
   the engine context, optional parameters.

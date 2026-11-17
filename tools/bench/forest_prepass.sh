@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright 2026 The Platypus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
 # Forest flight with the experimental depth pre-pass off and on, at two sizes, A B B A.
 # Usage: tools/bench/forest_prepass.sh <out dir>
 set -e

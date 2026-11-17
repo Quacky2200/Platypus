@@ -38,7 +38,7 @@ Why TypeScript, and why a compiler
 Platypus started on QuickJS, a small JavaScript interpreter (removed since). It was easy to embed, but without a JIT its
 performance was poor, and shipping a JIT runtime (V8, or Bun's JavaScriptCore) inside every game is heavy. The goal was
 performance in the range of ahead-of-time compiled C#, so instead of embedding a runtime we wrote a compiler:
-`web_ui_ts` turns a typed subset of TypeScript into native code (web-ui `docs/platypus-ts-native.md`).
+`web_ui_ts` turns a typed subset of TypeScript into native code (web-ui `docs/quickjs-to-native.md`).
 Perhaps it is the first game engine to do this: TypeScript compiled natively as its scripting language, an
 alternative to the .NET route taken by Unity, Godot's C# support and Stride.
 
@@ -122,6 +122,15 @@ What exists today; the dated overview with a picture of every example is [docs/P
 - GUID `.meta` files, asset hot reload, cooked textures (BC1/BC3) and models, `.ppk` packs (LZ4 or zstd) under a
   virtual file system.
 
+**Steam**
+- Opt-in per game with `"steam": { "appId": N }` in `project.json`: the game shows as running in Steam, rich presence,
+  achievements and stats, matchmaking lobbies (create, search, join, chat, events for players coming and going),
+  invites and "Join Game", the overlay calls, and a multiplayer server over Steam's networking (no ports to open).
+  Steam's own library is loaded at run time, so a game without it, or without Steam running, plays the same with
+  Steam off. Checked on Windows with one Steam account; Linux, macOS, Proton and a second player on real Steam are not.
+  **How to integrate a game: [docs/steam.md](docs/steam.md); from a lobby to a multiplayer game:
+  [docs/steam-multiplayer.md](docs/steam-multiplayer.md).**
+
 **Build and packaging**
 - `platypus-build`: `build`, `types`, `assets`, `dev` (rebuild on save, the running game reloads), `check`, `package`
   (one `.exe` holding the host and the game, with its icon and version info; the Platypus icon when the game has none),
@@ -171,11 +180,14 @@ tools/build/release/platypus-build package examples/boxes
 A game is a folder with `project.json` (only `name` is required), `tsconfig.json` and `src/main.ts(x)`; start from
 [examples/hello](examples/hello). Engine and UI names are globals declared in the generated `types/platypus.d.ts`
 (`platypus-build types`). Building, the manifest and packaging: [docs/platypus-build.md](docs/platypus-build.md).
+To ship on Steam (app id, achievements, lobbies, the library to bundle): [docs/steam.md](docs/steam.md).
 
 Documentation
 -------------
 
 - [docs/README.md](docs/README.md): how the code works, page by page.
+- [docs/steam.md](docs/steam.md): integrating a game with Steam (app id, achievements, lobbies, shipping).
+  [docs/steam-multiplayer.md](docs/steam-multiplayer.md): from a Steam lobby to a multiplayer game.
 - [docs/PROGRESS.md](docs/PROGRESS.md): where the project stands, with a picture of every example.
 - [DESIGN.md](DESIGN.md): the design and the decisions. [TODO.md](TODO.md): the plan by milestone.
 - [examples/](examples): 45 example games.

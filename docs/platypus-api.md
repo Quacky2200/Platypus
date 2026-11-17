@@ -9,7 +9,7 @@ table, strings, the generated files, the engine context, optional parameters and
 This is the script API of every engine crate (`platypus_scene::api`, `platypus_engine_api`, `platypus_render_api`,
 `platypus_physics_api`, `platypus_scenes`, `platypus_math`); the op channel it once sat next to (`__platypus_op`) is gone. See
 [scene-and-objects.md](scene-and-objects.md#the-typed-script-api-platypus_sceneapi). The `web_ui_ts` compiler reads the JSON manifest and calls the shims directly
-(`--manifest`, see web-ui `docs/platypus-ts.md`; the test namespace is `tools/platypus_demo_api`). Value
+(`--manifest`, see web-ui `docs/web-ui-ts.md`; the test namespace is `tools/platypus_demo_api`). Value
 classes (`Vector3`) with methods and getters (`a.add(b)`), handle classes (`GameObject`, `Transform`)
 and the engine context exist, and so do strings across the boundary (`GameObject.name` and `find`);
 static functions and operators on value classes are not built.

@@ -114,9 +114,9 @@ bun_tests! {
 #[test]
 fn module_markers_exist_only_when_a_module_awaits() {
     let files = files_of("modules_without_an_await_keep_their_order");
-    assert!(!bundle_of(&files).source.contains("__platypus_module"));
+    assert!(!bundle_of(&files).source.contains("__web_ui_module"));
     let files = files_of("importer_waits_for_the_awaiting_module");
-    assert!(bundle_of(&files).source.contains("__platypus_module"));
+    assert!(bundle_of(&files).source.contains("__web_ui_module"));
 }
 
 // M9-TS-3209
