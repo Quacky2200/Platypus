@@ -3184,6 +3184,7 @@ declare namespace Network :: function rtt(options?: { player?: number }): number
 declare namespace Network :: function rtt(player?: number): number;
 declare namespace Network :: function setBool(id: number, field: string, options?: { value?: boolean }): boolean;
 declare namespace Network :: function setBool(id: number, field: string, value: boolean): boolean;
+declare namespace Network :: function setLocalName(name: string): void;
 declare namespace Network :: function setNumber(id: number, field: string, value: number): boolean;
 declare namespace Network :: function setOwner(id: number, owner: number): boolean;
 declare namespace Network :: function setQuat(id: number, field: string, x: number, y: number, z: number, w: number): boolean;
@@ -3737,6 +3738,8 @@ declare namespace Voice :: function isMuted(): boolean;
 declare namespace Voice :: function isSelfSpeaking(): boolean;
 declare namespace Voice :: function isSpeaking(player: number): boolean;
 declare namespace Voice :: function lastError(): string;
+declare namespace Voice :: function playerName(player: number): string;
+declare namespace Voice :: function players(): number[];
 declare namespace Voice :: function refreshDevices(): void;
 declare namespace Voice :: function setInput(name: string): void;
 declare namespace Voice :: function setInputGain(gain: number): void;

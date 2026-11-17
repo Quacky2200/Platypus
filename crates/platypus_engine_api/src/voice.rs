@@ -36,6 +36,8 @@ pub enum Request {
 
 #[derive(Default)]
 struct State {
+    /// Who is in the game, by player id (0 is the server's player), with their names.
+    roster: HashMap<u32, String>,
     devices: Vec<String>,
     input: String,
     level: f64,
@@ -110,7 +112,20 @@ pub fn player_gone(player: u32) {
     if let Some(v) = current() {
         v.remove_peer(player);
     }
-    with(|s| s.routes.remove(&player));
+    with(|s| {
+        s.routes.remove(&player);
+        s.roster.remove(&player);
+    });
+}
+
+/// The session ended: nobody is in the game any more.
+pub fn roster_clear() {
+    with(|s| s.roster.clear());
+}
+
+/// A player is in the game (told by the server, or joined here).
+pub fn roster_add(player: u32, name: &str) {
+    with(|s| s.roster.insert(player, name.to_owned()));
 }
 
 /// Back to a fresh state (tests, a new game).
@@ -207,6 +222,23 @@ pub mod voice_api {
     /// Whether `player` (0: the server) spoke just now. Use for a talking icon.
     pub fn is_speaking(player: f64) -> bool {
         current().is_some_and(|v| v.speaking(Some(player as u32)))
+    }
+
+    /// The other players in the game, in id order, as the server told this player (a client is told
+    /// everyone already there when it joins, and each later joiner; 0 is the server's own player, named
+    /// by `Network.setLocalName`). Not this player: use `Network.localPlayer()`. On the server it is
+    /// everyone who joined. A list of who can be heard, with `playerName`.
+    pub fn players() -> Vec<f64> {
+        with(|s| {
+            let mut v: Vec<u32> = s.roster.keys().copied().collect();
+            v.sort_unstable();
+            v.into_iter().map(f64::from).collect()
+        })
+    }
+
+    /// The name `player` joined with (empty when unknown).
+    pub fn player_name(player: f64) -> String {
+        with(|s| s.roster.get(&(player as u32)).cloned().unwrap_or_default())
     }
 
     /// The players heard from so far (0 is the server), for a list of who can talk. A client does not
@@ -316,6 +348,23 @@ mod tests {
         // The meter reads zero while voice is off, whatever the app last saw.
         set_level(0.5);
         assert_eq!(v::input_level(), 0.0);
+    }
+
+    // M8-VOX-16
+    #[test]
+    fn the_roster_lists_the_other_players_by_name_until_they_leave_or_the_session_ends() {
+        reset();
+        assert!(v::players().is_empty());
+        roster_add(0, "Hosty");
+        roster_add(2, "Zed");
+        roster_add(1, "Amy");
+        assert_eq!(v::players(), vec![0.0, 1.0, 2.0]);
+        assert_eq!(v::player_name(2.0), "Zed");
+        assert_eq!(v::player_name(9.0), "");
+        player_gone(1);
+        assert_eq!(v::players(), vec![0.0, 2.0]);
+        roster_clear();
+        assert!(v::players().is_empty());
     }
 
     // M8-VOX-08

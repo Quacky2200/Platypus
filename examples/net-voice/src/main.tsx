@@ -30,7 +30,6 @@ const app = {
   address: `127.0.0.1:${PORT}`,
   error: "",
   me: -1,
-  names: new Map<number, string>(),
   volume: new Map<number, number>(),
   muted: new Map<number, number>(),
   micMuted: false,
@@ -46,7 +45,7 @@ function notify() {
 function host() {
   app.error = "";
   app.phase = "starting";
-  app.names.set(0, app.name);
+  Network.setLocalName(app.name);
   Network.startServer(PORT, 8, 30);
   notify();
 }
@@ -63,7 +62,6 @@ function leave() {
   Voice.stop();
   app.phase = "menu";
   app.me = -1;
-  app.names.clear();
   notify();
 }
 
@@ -74,6 +72,7 @@ function handleEvents() {
   for (const line of text.split("\n")) {
     const f = line.split(SEP);
     const kind = f[0];
+    console.log(`event ${line.split(SEP).join(" | ")}`);
     if (kind === "listening") {
       app.phase = "hosting";
       app.me = 0;
@@ -81,14 +80,11 @@ function handleEvents() {
     } else if (kind === "connected") {
       app.phase = "connected";
       app.me = parseFloat(f[1] ?? "-1");
-      app.names.set(app.me, app.name);
       Voice.start();
-    } else if (kind === "joined") {
-      app.names.set(parseFloat(f[1] ?? "0"), f[2] ?? "Player");
-    } else if (kind === "left" || kind === "dropped") {
-      app.names.delete(parseFloat(f[1] ?? "-1"));
     } else if (kind === "rejected" || kind === "error" || kind === "disconnected") {
       app.error = `${kind}: ${f.slice(1).join(" ")}`;
+      // Stop trying (a client that never reached the server would otherwise keep going).
+      Network.disconnect();
       Voice.stop();
       app.phase = "menu";
     }
@@ -96,8 +92,14 @@ function handleEvents() {
 }
 
 /** Every 50 ms: the network, then the controls the player set (applied each time: they hold). */
+let lastRoster = "";
 function tick() {
   handleEvents();
+  const roster = Voice.players().map((id) => `${id}=${Voice.playerName(id)}`).join(", ");
+  if (roster !== lastRoster) {
+    lastRoster = roster;
+    console.log(`players: ${roster}`);
+  }
   Voice.setMuted(app.micMuted);
   Voice.setTransmit(!app.pushToTalk || app.talking);
   for (const [id, v] of app.volume) Voice.setVolume(id, v);
@@ -106,6 +108,15 @@ function tick() {
 }
 
 Voice.refreshDevices();
+// `-- --host` / `-- --join <address>` start a session without the menu (scripted runs).
+if (Application.args.includes("--host")) {
+  app.name = "Host";
+  host();
+} else if (Application.args.includes("--join")) {
+  app.name = "Guest";
+  app.address = Application.args[Application.args.indexOf("--join") + 1] ?? app.address;
+  join();
+}
 setInterval(tick, 50);
 
 function Button(props: { label: string; onClick: () => void; primary?: boolean; small?: boolean; active?: boolean }) {
@@ -250,10 +261,9 @@ function Controls() {
   );
 }
 
-/** Who can be heard: the people you know of and everyone heard so far. */
+/** Who can be heard: you, and everyone the server says is in the game. */
 function People() {
-  const ids = new Set<number>(Voice.speakers());
-  for (const id of app.names.keys()) ids.add(id);
+  const ids = new Set<number>(Voice.players());
   if (app.me >= 0) ids.add(app.me);
   const list = [...ids].sort((a, b) => a - b);
   return (
@@ -263,7 +273,7 @@ function People() {
         const speaking = me ? Voice.isSelfSpeaking() : Voice.isSpeaking(id);
         const vol = app.volume.get(id) ?? 1;
         const muted = (app.muted.get(id) ?? 0) === 1;
-        const name = app.names.get(id) ?? (id === 0 ? "Server" : `Player ${id}`);
+        const name = me ? app.name : Voice.playerName(id) || `Player ${id}`;
         return (
           <box key={id} style={{ flexDirection: "row", gap: 10, alignItems: "center", padding: "4px 0" }}>
             <box style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: speaking ? GREEN : "rgba(255,255,255,0.15)" }} />

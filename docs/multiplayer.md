@@ -71,7 +71,10 @@ Script namespace `Voice` ([voice.rs](../crates/platypus_engine_api/src/voice.rs)
   `isActive`, `setMuted` / `isMuted`, `setTransmit(bool)` (push to talk), `setInputGain`, `isSpeaking(player)`,
   `isSelfSpeaking`, `setVolume(player, v)`, `setPlayerMuted(player, bool)`, `attach(player, emitter)` (play that
   player through an audio emitter or bus id, so it is positional) and `detach`. Works before, during and after
-  `Network.connect` / `startServer`.
+  `Network.connect` / `startServer`. The microphone: `refreshDevices()`, `inputDevices()`, `setInput(name)`,
+  `inputName()` and `inputLevel()` for a meter. Who is in the game: `players()` and `playerName(id)` (the server
+  tells a joining client everyone already there, and each later joiner and leaver; 0 is the server's own player,
+  named with `Network.setLocalName(name)`).
 - **How it travels:** speech above a quiet gate becomes 20 ms Opus frames (32 kbit/s, in-band FEC). A client sends
   them to the server on the `UnreliableSequenced` channel; the server relays them to the other players (not back
   to the speaker) and plays them itself; its own voice goes to everyone as player 0. Because they are `NetHost`
@@ -117,7 +120,9 @@ session travels inside `DATA`.
 - **Handshake.** The client's hello carries the protocol version, the schema hash, the game version
   string, its name and an optional reconnect token. A mismatch is refused with a reason
   (`ProtocolMismatch`, `SchemaMismatch`, `VersionMismatch { server }`, `ServerFull`, `Malformed`) and the
-  connection is closed. A connection that never says hello is dropped after `handshake_timeout`;
+  connection is closed. A connection that never says hello is dropped after `handshake_timeout`, and a client
+  whose transport never reaches the server (nobody listening, a wrong address) ends with a `TimedOut`
+  disconnect after `connect_timeout` (10 s; `M8-NET-30`);
   packets that do not parse are counted in `bad_packets` and ignored.
 - **Roles.** `PROTOCOL_VERSION` is 2: the hello carries a role flag. A client with
   `SessionConfig::spectator` joins as a spectator: it gets the world but its RPCs are refused. Spectators

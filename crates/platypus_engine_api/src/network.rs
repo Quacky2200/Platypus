@@ -75,6 +75,8 @@ struct State {
     requests: Vec<Request>,
     lines: Vec<String>,
     last_error: String,
+    /// What the server-side player is called for the clients (`Network.setLocalName`).
+    local_name: String,
     /// The conditions the debug panel set, kept so later changes edit one knob.
     #[cfg(feature = "net-debug")]
     links: platypus_net::conditioned::Links,
@@ -141,6 +143,7 @@ pub fn uninstall() {
         s.host = None;
         s.debug = None;
     });
+    crate::voice::roster_clear();
 }
 
 /// Queues an event line for scripts (the app's own events, such as `listening`).
@@ -164,6 +167,7 @@ pub fn has_host() -> bool {
 pub fn update(now: Duration) {
     with(|s| {
         let Some(host) = s.host.as_mut() else { return };
+        host.set_local_name(&s.local_name);
         for packet in crate::voice::pending_packets() {
             host.send_voice(&packet);
         }
@@ -173,6 +177,18 @@ pub fn update(now: Duration) {
                 // Voice never reaches scripts as an event: the codec plays it.
                 NetEvent::Voice { speaker, bytes } => crate::voice::receive(*speaker, bytes),
                 NetEvent::VoiceGone { speaker } => crate::voice::player_gone(*speaker),
+                NetEvent::RosterAdd { player, name } => crate::voice::roster_add(*player, name),
+                NetEvent::PlayerJoined {
+                    player,
+                    name,
+                    spectator,
+                    ..
+                } => {
+                    if !*spectator {
+                        crate::voice::roster_add(*player, name);
+                    }
+                    s.lines.push(event_line(&e));
+                }
                 NetEvent::PlayerLeft { player } | NetEvent::PlayerDropped { player } => {
                     crate::voice::player_gone(*player);
                     s.lines.push(event_line(&e));
@@ -223,7 +239,9 @@ fn event_line(e: &NetEvent) -> String {
             &n(u64::from(*owner)),
         ]),
         // Taken by `update` before it gets here.
-        NetEvent::Voice { .. } | NetEvent::VoiceGone { .. } => String::new(),
+        NetEvent::Voice { .. } | NetEvent::VoiceGone { .. } | NetEvent::RosterAdd { .. } => {
+            String::new()
+        }
         NetEvent::Despawned { id } => line(&["despawned", &n(*id)]),
         NetEvent::OwnerChanged { id, owner } => line(&["owner", &n(*id), &n(u64::from(*owner))]),
         NetEvent::Rpc {
@@ -546,6 +564,13 @@ pub mod network_api {
             Some(h) if h.is_server() => "server".to_owned(),
             Some(_) => "client".to_owned(),
         })
+    }
+
+    /// What this player is called to the others when this window hosts (a client's name is the one it
+    /// gives `connect`; the server-side player is otherwise "Server"). Call it before or after
+    /// `startServer`.
+    pub fn set_local_name(name: &str) {
+        with(|s| name.clone_into(&mut s.local_name));
     }
 
     /// Leaves the session (a client says goodbye; a server closes).

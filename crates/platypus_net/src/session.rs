@@ -60,6 +60,9 @@ pub struct SessionConfig {
     pub grace: Duration,
     /// How long a new connection may take to say hello.
     pub handshake_timeout: Duration,
+    /// Client side: how long the transport may take to reach the server at all (nobody listening,
+    /// a wrong address) before the session ends with a timeout.
+    pub connect_timeout: Duration,
     /// Network ticks a second, told to clients in the welcome.
     pub tick_rate: u32,
 }
@@ -76,6 +79,7 @@ impl Default for SessionConfig {
             timeout: Duration::from_secs(5),
             grace: Duration::from_secs(30),
             handshake_timeout: Duration::from_secs(5),
+            connect_timeout: Duration::from_secs(10),
             tick_rate: 60,
         }
     }
@@ -233,6 +237,8 @@ struct ClientState {
     me: PlayerId,
     link: Link,
     started: Time,
+    /// The first `update` while still connecting: the connect timeout counts from here.
+    connecting_since: Option<Time>,
 }
 
 pub struct Session<T: Transport> {
@@ -283,6 +289,7 @@ impl<T: Transport> Session<T> {
                 me: SERVER,
                 link: Link::default(),
                 started: Time::ZERO,
+                connecting_since: None,
             }),
             now: Time::ZERO,
             bad_packets: 0,
@@ -748,6 +755,7 @@ impl<T: Transport> Session<T> {
         let mut pings = Vec::new();
         let mut dead = Vec::new();
         let mut expired = Vec::new();
+        let mut gave_up = false;
         match &mut self.role {
             Role::Server(s) => {
                 for (id, p) in &mut s.players {
@@ -785,6 +793,13 @@ impl<T: Transport> Session<T> {
                 }
             }
             Role::Client(c) => {
+                if c.server.is_none() && c.phase == ClientPhase::Connecting {
+                    let since = *c.connecting_since.get_or_insert(now);
+                    if now.saturating_sub(since) > config.connect_timeout {
+                        c.phase = ClientPhase::Closed;
+                        gave_up = true;
+                    }
+                }
                 if let Some(server) = c.server {
                     let waiting = match c.phase {
                         ClientPhase::Handshaking => {
@@ -811,6 +826,13 @@ impl<T: Transport> Session<T> {
             self.transport.disconnect(peer);
             // The transport reports its own end; the session's reason is a timeout.
             self.on_disconnected(peer, DisconnectReason::TimedOut, events);
+        }
+        if gave_up {
+            // Never reached the server: stop trying, and say so once.
+            for peer in self.transport.peers() {
+                self.transport.disconnect(peer);
+            }
+            events.push(SessionEvent::Disconnected(DisconnectReason::TimedOut));
         }
     }
 }
@@ -1020,6 +1042,24 @@ mod tests {
         // 50 ms each way, on a 10 ms step.
         assert!((90..=130).contains(&rtt), "server rtt {rtt}");
         assert!((90..=130).contains(&crtt), "client rtt {crtt}");
+    }
+
+    // M8-NET-30
+    #[test]
+    fn a_client_whose_transport_never_reaches_a_server_gives_up_with_a_timeout() {
+        let hub = LoopbackHub::new();
+        // Never connected: the transport says nothing, as a dead address does.
+        let mut client = Session::client(hub.endpoint(), config(), "a", None);
+        let mut told = Vec::new();
+        for ms in (0..12_000).step_by(100) {
+            told.extend(client.update(Duration::from_millis(ms)));
+        }
+        let ends: Vec<_> = told
+            .iter()
+            .filter(|e| matches!(e, SessionEvent::Disconnected(DisconnectReason::TimedOut)))
+            .collect();
+        assert_eq!(ends.len(), 1, "{told:?}");
+        assert_eq!(client.phase(), Some(ClientPhase::Closed));
     }
 
     // M8-NET-06

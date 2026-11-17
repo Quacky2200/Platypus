@@ -27,6 +27,10 @@ const VOICE: u8 = 0x22;
 /// `[VOICE_GONE, player]`: the server tells the others a player left, so a client's list of who
 /// can be heard does not keep them forever (a client otherwise only hears of a player by their voice).
 const VOICE_GONE: u8 = 0x23;
+/// `[ROSTER_ADD, player, name]`: the server tells a client who is in the game: everyone already there
+/// when it joins (the server itself as player 0), and each later joiner. Without it a client would
+/// only know of a player once they spoke.
+const ROSTER_ADD: u8 = 0x24;
 /// The most a voice packet carries (one 20 ms Opus frame is under 200 bytes).
 pub const MAX_VOICE_PACKET: usize = 400;
 const MAX_RPC_ARGS: u64 = 16;
@@ -101,6 +105,11 @@ pub enum NetEvent {
     VoiceGone {
         speaker: PlayerId,
     },
+    /// A client is told who is in the game (player 0 is the server's own player).
+    RosterAdd {
+        player: PlayerId,
+        name: String,
+    },
     /// An RPC arrived (on the server: from `from`; on a client: from the server, 0).
     Rpc {
         id: NetId,
@@ -130,6 +139,8 @@ pub struct NetHost<T: Transport> {
     seen: Option<(Tick, Time)>,
     now: Time,
     interp_delay: f64,
+    /// The name the server-side player (0) goes by in the roster clients are given.
+    local_name: String,
 }
 
 impl<T: Transport> NetHost<T> {
@@ -148,6 +159,7 @@ impl<T: Transport> NetHost<T> {
             seen: None,
             now: Time::ZERO,
             interp_delay: config.interpolation_delay,
+            local_name: String::new(),
         }
     }
 
@@ -224,6 +236,7 @@ impl<T: Transport> NetHost<T> {
             seen: None,
             now: Time::ZERO,
             interp_delay: config.interpolation_delay,
+            local_name: String::new(),
         }
     }
 
@@ -382,6 +395,7 @@ impl<T: Transport> NetHost<T> {
                     // replicated to like anyone: it sees everything the interest rules allow.)
                     rep.add_player(player);
                 }
+                self.announce_joined(player, &name);
                 out.push(NetEvent::PlayerJoined {
                     player,
                     name,
@@ -450,6 +464,41 @@ impl<T: Transport> NetHost<T> {
         }
     }
 
+    /// What the server-side player (0) is called in the roster clients are given (default "Server").
+    pub fn set_local_name(&mut self, name: &str) {
+        if self.local_name != name {
+            self.local_name = name.chars().take(32).collect();
+        }
+    }
+
+    /// Tells the others who joined, and the joiner who is already there (server only).
+    fn announce_joined(&mut self, player: PlayerId, name: &str) {
+        if !self.is_server() || self.session.is_spectator(player) {
+            return;
+        }
+        let add = |p: PlayerId, n: &str| {
+            let mut w = Writer::new();
+            w.u8(ROSTER_ADD).varint(u64::from(p)).str(n);
+            w.finish()
+        };
+        self.session
+            .broadcast(Channel::Reliable, &add(player, name), Some(player));
+        let server = if self.local_name.is_empty() {
+            "Server".to_owned()
+        } else {
+            self.local_name.clone()
+        };
+        let mut known = vec![(SERVER, server)];
+        for p in self.session.players() {
+            if p != player && !self.session.is_spectator(p) {
+                known.push((p, self.session.player_name(p).unwrap_or("").to_owned()));
+            }
+        }
+        for (p, n) in known {
+            let _ = self.session.send(player, Channel::Reliable, &add(p, &n));
+        }
+    }
+
     /// Tells the remaining players (server only) that `player` is gone.
     fn announce_gone(&mut self, player: PlayerId) {
         if !self.is_server() {
@@ -500,6 +549,14 @@ impl<T: Transport> NetHost<T> {
     fn on_message(&mut self, from: PlayerId, bytes: &[u8], now: Time, out: &mut Vec<NetEvent>) {
         match bytes.first().copied() {
             Some(VOICE) => self.on_voice(from, bytes, out),
+            Some(ROSTER_ADD) if !self.is_server() => {
+                let mut r = Reader::new(&bytes[1..]);
+                if let Some(player) = r.varint().and_then(|s| PlayerId::try_from(s).ok())
+                    && let Some(name) = r.str(64)
+                {
+                    out.push(NetEvent::RosterAdd { player, name });
+                }
+            }
             Some(VOICE_GONE) if !self.is_server() => {
                 if let Some(speaker) = Reader::new(&bytes[1..])
                     .varint()
@@ -841,6 +898,34 @@ mod tests {
         rig.clients[1].send_voice(&vec![1; MAX_VOICE_PACKET + 1]);
         let (se, _) = rig.run(100);
         assert!(voices(&se).is_empty());
+    }
+
+    // M8-VOX-15
+    #[test]
+    fn a_joining_client_is_told_who_is_there_and_the_others_who_joined() {
+        let mut rig = Rig::new(1);
+        rig.server.set_local_name("Hosty");
+        rig.run(300);
+        rig.add_client("late", None);
+        let (_, ce) = rig.run(300);
+        let roster = |e: &[NetEvent]| -> Vec<(PlayerId, String)> {
+            let mut v: Vec<_> = e
+                .iter()
+                .filter_map(|e| match e {
+                    NetEvent::RosterAdd { player, name } => Some((*player, name.clone())),
+                    _ => None,
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        // The late client got the server (with its name) and the first client.
+        assert_eq!(
+            roster(&ce[1]),
+            vec![(SERVER, "Hosty".to_string()), (1, "p0".to_string())]
+        );
+        // The first client, already there, is told of the late one (its earlier roster came before).
+        assert!(roster(&ce[0]).contains(&(2, "late".to_string())));
     }
 
     // M8-VOX-13
