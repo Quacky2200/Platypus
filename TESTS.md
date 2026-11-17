@@ -2921,6 +2921,9 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-STM-41 | Manual | Against the real Steam: a listening transport and a client connecting to the same player's Steam id come up on both sides, every channel carries data, the goodbye arrives before `Disconnected(Remote)` (`PLATYPUS_STEAM_APP_ID=480 cargo test -p platypus_steam on_the_real_steam -- --ignored --nocapture`). Checked 2026-11-13. |
 | M8-STM-42 | Unit | `Network.connect` addresses: `steam:<id>[:<port>]` is told from QUIC ones and read; a Steam server without the feature or without a connection is a plain error. |
 | M8-STM-43 | Manual | Against the real Steam: a full `Session` handshake and a message each way over the Steam transport (17 ms). Checked 2026-11-13. |
+| M8-RTC-01 | Unit | The web APIs linked into `platypus_engine_api` (`web_apis`) are part of `manifests()`, and `linked()` / `webrtc_linked()` say what is there. |
+| M8-RTC-02 | Integration | A game opens an `RTCDataChannel` between two `RTCPeerConnection`s of the same process through the real `platypus-app --headless` and gets "echo hello" back (loopback ICE). |
+| M8-RTC-03 | Integration | A game that only names `Promise.allSettled` compiles and runs with the web APIs linked (web-ui `M9-TS-3772`..`3774`: a module's own `Blob`, `allSettled` and `WeakRef` classes). |
 | M8-STM-08 | Manual | `platypus_steam` against the running Steam client (`PLATYPUS_STEAM_APP_ID=<your id> cargo test -p platypus_steam -- --ignored`): connects as that app and reports the app and user. |
 | M8-STM-09 | Unit | `project.json` `steam` is on only as an object with a non-zero numeric `appId`; `false`, `null`, `true`, `{}` and a text id leave it off. |
 | M8-NET-10 | Unit | A `Session` handshakes and exchanges messages in both directions over real QUIC with a pinned certificate. |

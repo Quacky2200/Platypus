@@ -44,6 +44,7 @@ pub mod time;
 pub mod ui_inspector;
 pub mod ui_resources;
 pub mod ui_scale;
+pub mod web_apis;
 pub mod window;
 
 /// The manifests (JSON) of every namespace this crate declares, for the compiler to check calls
@@ -111,5 +112,7 @@ pub fn manifests() -> Vec<String> {
         ai::flow_field_api::MANIFEST.to_json(),
         ai::crowd_api::MANIFEST.to_json(),
     ]);
+    // web-ui's web APIs the build links (`fetch`, `WebSocket`, `RTCPeerConnection`, ..).
+    all.extend(web_apis::manifests());
     all
 }

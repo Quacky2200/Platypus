@@ -10,10 +10,16 @@ license.workspace = true
 
 # Debug-only network fault injection (`Network.debugConditions`); `platypus-build package` never ships it.
 [features]
-default = ["net-debug"]
+default = ["net-debug", "webrtc"]
 net-debug = ["platypus_net/net-debug"]
+# web-ui's web APIs a game can call (`web_apis.rs`): `fetch`, `WebSocket` and the rest of web-ui's
+# networking; `webrtc` adds `RTCPeerConnection` and `RTCDataChannel` (about 90 more crates). The host
+# and `platypus-build` need the same ones, or a game compiles for calls the host does not have.
+web-net = ["dep:web_api", "web_api/net"]
+webrtc = ["web-net", "web_api/webrtc"]
 
 [dependencies]
+web_api = { workspace = true, optional = true }
 glam = "0.34.1"
 jiff = "0.2"
 serde_json = "1"

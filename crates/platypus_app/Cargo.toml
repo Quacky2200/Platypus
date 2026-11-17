@@ -63,7 +63,11 @@ ufbx = "0.11"
 # ANGLE linked into the program (Windows), not loaded from libEGL.dll: see web_ui_render_gles.
 # On by default (it needs libclang to build: `LIBCLANG_PATH`); `--no-default-features` leaves it
 # out. Off Windows it does nothing.
-default = ["static-angle", "net-debug", "steam"]
+default = ["static-angle", "net-debug", "steam", "webrtc"]
+# web-ui's `fetch` / `WebSocket` and `RTCPeerConnection` / `RTCDataChannel` for games
+# (`web_host.rs`, `platypus_engine_api::web_apis`). About 90 more crates; `platypus-build` must be
+# built with the same feature (it is by default), or a game compiles for calls the host lacks.
+webrtc = ["platypus_engine_api/webrtc"]
 # Steam (`project.json` `steam`, the script `Steam` namespace). Its library is loaded at run time
 # (Windows, Linux, macOS), so a missing one or a game without `steam` leaves Steam off and the game
 # runs; `--no-default-features` leaves Steam out of the exe entirely.

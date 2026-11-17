@@ -9,7 +9,7 @@ what changes under Proton and without Steam networking. The lobby calls themselv
 | What a guest needs | the host's Steam id | the host's `ip:port#fingerprint` | n/a |
 | Ports to open | none: Steam relays or finds a path | a UDP port forwarded on the host | n/a |
 | Needs Steam running | yes | no (a lobby is optional) | n/a |
-| In Platypus today | **works**, checked on real Steam with one account | **works** (the existing transport) | **not available** |
+| In Platypus today | **works**, checked on real Steam with one account | **works** (the existing transport) | **data channels for scripts only**, no `Network` transport yet |
 | Under Proton | expected to work, not tried | expected to work, not tried | n/a |
 
 **Start with A.** It is the only one where the lobby alone is enough: the lobby already says who the host is.
@@ -142,16 +142,17 @@ use Path A.
 
 ## Path C: WebRTC
 
-**Planned, not built: not available to Platypus games today.** The design lists it: the transport trait is
-"Loopback | QUIC | Steam | WebRTC" and voice chat goes over WebRTC media tracks
-([research/multiplayer.md](research/multiplayer.md)), and the multiplayer plan in `TODO.md` names "Steam / WebRTC
-transports" as left. But no Platypus code uses it yet: `platypus-app` links only `web_api_window` of web-ui's web
-APIs (a game that writes `new RTCPeerConnection()` or `fetch(..)` does not compile), and `Network` has no WebRTC
-transport. web-ui has the `RTCPeerConnection` / `RTCDataChannel` implementation (`web_api_webrtc`, feature `webrtc`,
-off by default, about 90 more crates); it is a script-facing API, not a `platypus_net` transport, and a host links it
-by calling web-ui's `web_api::init` and registering `web_api::plugins()`.
+**Half there: a game can open WebRTC data channels itself, but `Network` does not use them.** The design lists it as
+a transport ("Loopback | QUIC | Steam | WebRTC"), with voice chat over WebRTC media tracks
+([research/multiplayer.md](research/multiplayer.md)). What exists: `platypus-app` links web-ui's `web_api` (`net` and
+`webrtc`; the `webrtc` feature of `platypus_app` and `platypus_engine_api`, on by default, about 90 more crates), so a
+game can write `new RTCPeerConnection()`, `createDataChannel(..)`, `fetch(..)` and `WebSocket` as native compiled code
+(`platypus_engine_api::web_apis`, started by `web_host.rs`, which pumps their tasks every frame). Test `M8-RTC-02`
+opens a data channel between two peers of one game through the real host. What does not exist: a `platypus_net`
+`Transport` over those channels, so `Network` still runs on QUIC or Steam only. `PLATYPUS_WEBRTC_LOOPBACK=1` keeps
+WebRTC on the loopback interface (tests: no network, no firewall prompt).
 
-What it would take, as a design sketch and not code that exists: the host links that plugin; a `Transport` over data
+What the transport would take, as a design sketch and not code that exists: a `Transport` over data
 channels (a reliable and an unreliable channel per peer give the four channels, like the Steam and QUIC transports);
 and a **signalling** channel for the offer, the answer and the ICE candidates, which is where a lobby fits: each
 peer sends its signalling as a lobby chat message (a few kilobytes, well inside Steam's limit) addressed to one

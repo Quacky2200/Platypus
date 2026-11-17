@@ -131,6 +131,12 @@ What exists today; the dated overview with a picture of every example is [docs/P
   **How to integrate a game: [docs/steam.md](docs/steam.md); from a lobby to a multiplayer game:
   [docs/steam-multiplayer.md](docs/steam-multiplayer.md).**
 
+**Web APIs**
+- web-ui's `fetch`, `WebSocket`, `URL`, `AbortController` and WebRTC (`RTCPeerConnection`, data channels) are
+  available to games as compiled code, no JavaScript engine. WebRTC is the `webrtc` cargo feature of
+  `platypus_app` (on by default). `Network` does not use WebRTC yet; see
+  [docs/steam-multiplayer.md](docs/steam-multiplayer.md#path-c-webrtc). Checked on Windows over loopback only.
+
 **Build and packaging**
 - `platypus-build`: `build`, `types`, `assets`, `dev` (rebuild on save, the running game reloads), `check`, `package`
   (one `.exe` holding the host and the game, with its icon and version info; the Platypus icon when the game has none),

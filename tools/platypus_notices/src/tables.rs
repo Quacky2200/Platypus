@@ -108,6 +108,16 @@ const ALLOW: &[Allow] = &[
         reason: "rusticata/asn1-rs: MIT/Apache-2.0 in Cargo.toml (a proc macro, reviewed 2026-11-09)",
     },
     Allow {
+        krate: "crc-catalog",
+        rule: NO_FILE,
+        reason: "akhilles/crc-catalog: MIT OR Apache-2.0 in Cargo.toml; its licences are in a LICENSES/ folder, not a top-level file (webrtc's checksum tables, reviewed 2026-11-17)",
+    },
+    Allow {
+        krate: "rtc-*",
+        rule: NO_FILE,
+        reason: "webrtc-rs/rtc (the sans-IO WebRTC crates web-ui's WebRTC runs on): MIT/Apache-2.0 in each Cargo.toml, no licence file published (reviewed 2026-11-17)",
+    },
+    Allow {
         krate: "clipboard-win",
         rule: NO_FILE,
         reason: "BSL-1.0 (Boost) in Cargo.toml; the standard Boost text applies",
@@ -246,6 +256,11 @@ const NESTED: &[Nested] = &[
         krate: "mozangle",
         path: "gfx/angle/checkout/LICENSE",
         what: NestedUse::Skip("ANGLE: the hand-written ANGLE section"),
+    },
+    Nested {
+        krate: "rkyv_derive",
+        path: "src/serde/LICENSE",
+        what: NestedUse::Include("serde's derive helper code (MIT) that rkyv_derive includes"),
     },
     Nested {
         krate: "regex-syntax",

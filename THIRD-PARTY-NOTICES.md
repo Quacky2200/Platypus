@@ -323,16 +323,21 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 # Rust crates
 
-The host is built from 473 third-party Rust crates from crates.io: the normal and build dependencies of `platypus_app` for `x86_64-pc-windows-msvc`, as Cargo.lock pins them. Each is listed under its licence with the copyright lines of its licence file (or, where the published crate has no licence file, the authors in its Cargo.toml), and the licence text follows once. A crate offered under a choice of licences (`MIT OR Apache-2.0`) is listed under the one Platypus uses: the first of MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, 0BSD, Unlicense, CC0-1.0, MPL-2.0 that it ships a licence file for. A crate under several licences at once (`AND`) is listed under each. Crates that word a licence differently from its usual text have their own text after it.
+The host is built from 585 third-party Rust crates from crates.io: the normal and build dependencies of `platypus_app` for `x86_64-pc-windows-msvc`, as Cargo.lock pins them. Each is listed under its licence with the copyright lines of its licence file (or, where the published crate has no licence file, the authors in its Cargo.toml), and the licence text follows once. A crate offered under a choice of licences (`MIT OR Apache-2.0`) is listed under the one Platypus uses: the first of MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, 0BSD, Unlicense, CC0-1.0, MPL-2.0 that it ships a licence file for. A crate under several licences at once (`AND`) is listed under each. Crates that word a licence differently from its usual text have their own text after it.
 
-Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3-Clause (10), BSD-2-Clause (1), ISC (4), Zlib (3), Unicode-3.0 (48), BSL-1.0 (2), CC0-1.0 (1), MPL-2.0 (17).
+Licences: MIT (461), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3-Clause (10), BSD-2-Clause (1), ISC (4), Zlib (3), Unicode-3.0 (48), BSL-1.0 (2), CC0-1.0 (1), MPL-2.0 (17).
 
 ## MIT
 
-350 crates.
+461 crates.
 
 - `adler2` 2.0.1: <https://github.com/oyvindln/adler2>
   - Authors: Jonas Schievink, oyvindln
+- `aead` 0.5.2: <https://github.com/RustCrypto/traits>
+  - Copyright (c) 2019 The RustCrypto Project Developers
+  - Copyright (c) 2019 MobileCoin, LLC
+- `aes` 0.8.4: <https://github.com/RustCrypto/block-ciphers>
+  - Copyright (c) 2018 Artyom Pavlov
 - `aho-corasick` 1.1.5: <https://github.com/BurntSushi/aho-corasick>
   - Copyright (c) 2015 Andrew Gallant
 - `allocator-api2` 0.2.21: <https://github.com/zakarumych/allocator-api2>
@@ -347,16 +352,32 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
 - `ash` 0.38.0+1.3.281: <https://github.com/ash-rs/ash>
   - Copyright (c) 2016 ASH
+- `asn1-rs` 0.6.2: <https://github.com/rusticata/asn1-rs.git>
+  - Copyright (c) 2017 Pierre Chifflier
 - `asn1-rs` 0.7.2: <https://github.com/rusticata/asn1-rs.git>
+  - Copyright (c) 2017 Pierre Chifflier
+- `asn1-rs-derive` 0.5.1: <https://github.com/rusticata/asn1-rs.git>
   - Copyright (c) 2017 Pierre Chifflier
 - `asn1-rs-derive` 0.6.0: <https://github.com/rusticata/asn1-rs.git>
   - Copyright (c) 2017 Pierre Chifflier
 - `asn1-rs-impl` 0.2.0: <https://github.com/rusticata/asn1-rs.git>
   - Published without a licence file; authors: Pierre Chifflier
+- `async-broadcast` 0.7.2: <https://github.com/smol-rs/async-broadcast>
+  - Copyright (c) 2020 Yoshua Wuyts
+- `async-channel` 2.5.0: <https://github.com/smol-rs/async-channel>
+  - Authors: Stjepan Glavina
+- `async-compression` 0.4.52: <https://github.com/Nullus157/async-compression>
+  - Copyright (c) 2018 the rustasync developers
+- `async-trait` 0.1.92: <https://github.com/dtolnay/async-trait>
+  - Authors: David Tolnay
 - `atomic-arena` 0.1.2: <https://github.com/tesselode/atomic-arena>
   - Copyright 2021 Andrew Minnich
+- `atomic-waker` 1.1.2: <https://github.com/smol-rs/atomic-waker>
+  - Authors: Stjepan Glavina, Contributors to futures-rs
 - `autocfg` 1.5.1: <https://github.com/cuviper/autocfg>
   - Copyright (c) 2018 Josh Stone
+- `base64` 0.22.1: <https://github.com/marshallpierce/rust-base64>
+  - Copyright (c) 2015 Alice Maz
 - `base64` 0.23.1: <https://github.com/marshallpierce/rust-base64>
   - Copyright (c) 2025 Alice Maz, Marshall Pierce
 - `bit-set` 0.10.0: <https://github.com/contain-rs/bit-set>
@@ -367,8 +388,16 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2014 The Rust Project Developers
 - `bitflags` 2.13.2: <https://github.com/bitflags/bitflags>
   - Copyright (c) 2014 The Rust Project Developers
+- `block-buffer` 0.10.4: <https://github.com/RustCrypto/utils>
+  - Copyright (c) 2018-2019 The RustCrypto Project Developers
+- `block-buffer` 0.12.1: <https://github.com/RustCrypto/utils>
+  - Copyright (c) 2018-2025 The RustCrypto Project Developers
 - `bumpalo` 3.20.3: <https://github.com/fitzgen/bumpalo>
   - Copyright (c) 2019 Nick Fitzgerald
+- `bytecheck` 0.8.3: <https://github.com/rkyv/bytecheck>
+  - Copyright 2023 David Koloski
+- `bytecheck_derive` 0.8.3: <https://github.com/rkyv/bytecheck>
+  - Copyright 2020 David Koloski
 - `bytecount` 0.6.9: <https://github.com/llogiq/bytecount>
   - Copyright (c) 2017 The bytecount Developers
 - `bytemuck` 1.25.2: <https://github.com/Lokathor/bytemuck>
@@ -385,6 +414,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2021 Stephen M. Coakley
 - `cc` 1.8.0: <https://github.com/rust-lang/cc-rs>
   - Copyright (c) 2014 Alex Crichton
+- `ccm` 0.5.0: <https://github.com/RustCrypto/AEADs/tree/master/ccm>
+  - Copyright (c) 2020 The RustCrypto Project Developers
 - `cexpr` 0.6.0: <https://github.com/jethrogb/rust-cexpr>
   - (C) Copyright 2016 Jethro G. Beekman
 - `cfg-if` 1.0.5: <https://github.com/rust-lang/cfg-if>
@@ -393,19 +424,37 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2020 Katharos Technology
 - `chacha20` 0.10.2: <https://github.com/RustCrypto/stream-ciphers>
   - Copyright (c) 2019-2026 The RustCrypto Project Developers
+- `cipher` 0.4.4: <https://github.com/RustCrypto/traits>
+  - Copyright (c) 2016-2020 RustCrypto Developers
 - `color` 0.3.3: <https://github.com/linebender/color>
 - `color_quant` 1.1.0: <https://github.com/image-rs/color_quant.git>
   - Copyright (c) 2016 PistonDevelopers
 - `compact_str` 0.10.0: <https://github.com/ParkMyCar/compact_str>
   - Copyright (c) 2021 Parker Timmerman
+- `compression-codecs` 0.4.47: <https://github.com/Nullus157/async-compression>
+  - Copyright (c) 2018 the rustasync developers
+- `compression-core` 0.4.34: <https://github.com/Nullus157/async-compression>
+  - Copyright (c) 2018 the rustasync developers
+- `concurrent-queue` 2.5.0: <https://github.com/smol-rs/concurrent-queue>
+  - Authors: Stjepan Glavina, Taiki Endo, John Nunley
+- `const-oid` 0.10.3: <https://github.com/RustCrypto/formats>
+  - Copyright (c) 2020-2026 The RustCrypto Project Developers
 - `core_maths` 0.1.1: <https://github.com/robertbastian/core_maths>
   - Copyright (c) 2024 Robert Bastian
 - `corosensei` 0.2.2: <https://github.com/Amanieu/corosensei>
   - Authors: Amanieu d'Antras
 - `cow-utils` 0.1.3: <https://github.com/RReverser/cow-utils-rs>
   - Copyright (c) 2020 Ingvar Stepanyan
+- `cpufeatures` 0.2.17: <https://github.com/RustCrypto/utils>
+  - Copyright (c) 2020-2025 The RustCrypto Project Developers
 - `cpufeatures` 0.3.1: <https://github.com/RustCrypto/utils>
   - Copyright (c) 2020-2026 The RustCrypto Project Developers
+- `crc` 3.4.0: <https://github.com/mrhooray/crc-rs.git>
+  - Copyright (c) 2017 crc-rs Developers
+- `crc-catalog` 2.5.0: <https://github.com/akhilles/crc-catalog.git>
+  - Published without a licence file; authors: Akhil Velagapudi
+- `crc32c` 0.6.9: <https://github.com/zowens/crc32c>
+  - Copyright (c) 2017-2025 Zack Owens
 - `crc32fast` 1.5.3: <https://github.com/srijs/rust-crc32fast>
   - Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
 - `crossbeam-channel` 0.5.17: <https://github.com/crossbeam-rs/crossbeam>
@@ -416,6 +465,13 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2019 The Crossbeam Project Developers
 - `crossbeam-utils` 0.8.23: <https://github.com/crossbeam-rs/crossbeam>
   - Copyright (c) 2019 The Crossbeam Project Developers
+- `crypto-common` 0.1.7: <https://github.com/RustCrypto/traits>
+  - Copyright (c) 2021 RustCrypto Developers
+- `crypto-common` 0.2.2: <https://github.com/RustCrypto/traits>
+  - Copyright (c) 2021-2026 RustCrypto Developers
+- `ctr` 0.9.2: <https://github.com/RustCrypto/block-modes>
+  - Copyright (c) 2018-2022 RustCrypto Developers
+  - Copyright (c) 2018 Artyom Pavlov
 - `cursor-icon` 1.2.0: <https://github.com/rust-windowing/cursor-icon>
   - Copyright (c) 2023 Kirill Chibisov
 - `dasp_sample` 0.11.0: <https://github.com/rustaudio/sample.git>
@@ -433,12 +489,19 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) Ferrous Systems
 - `der-parser` 10.0.0: <https://github.com/rusticata/der-parser.git>
   - Copyright (c) 2017 Pierre Chifflier
+- `der-parser` 9.0.0: <https://github.com/rusticata/der-parser.git>
+  - Copyright (c) 2017 Pierre Chifflier
 - `deranged` 0.5.9: <https://github.com/jhpratt/deranged>
   - Copyright (c) 2024 Jacob Pratt et al.
 - `derive_more` 2.1.1: <https://github.com/JelteF/derive_more>
   - Copyright (c) 2016 Jelte Fennema
 - `derive_more-impl` 2.1.1: <https://github.com/JelteF/derive_more>
   - Copyright (c) 2016 Jelte Fennema
+- `digest` 0.10.7: <https://github.com/RustCrypto/traits>
+  - Copyright (c) 2017 Artyom Pavlov
+- `digest` 0.11.3: <https://github.com/RustCrypto/traits>
+  - Copyright (c) 2017-2025 RustCrypto Developers
+  - Copyright (c) 2017 Artyom Pavlov
 - `displaydoc` 0.2.7: <https://github.com/yaahc/displaydoc>
   - Authors: Jane Lusby
 - `document-features` 0.2.12: <https://github.com/slint-ui/document-features>
@@ -467,6 +530,10 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2020 Nicolas Silva
 - `euclid` 0.22.14: <https://github.com/servo/euclid>
   - Copyright (c) 2012-2013 Mozilla Foundation
+- `event-listener` 5.4.2: <https://github.com/smol-rs/event-listener>
+  - Authors: Stjepan Glavina, John Nunley
+- `event-listener-strategy` 0.5.4: <https://github.com/smol-rs/event-listener-strategy>
+  - Authors: John Nunley
 - `extended` 0.1.0: <https://github.com/depp/extended-rs>
   - Copyright 2022 Dietrich Epp
 - `fastrand` 2.5.0: <https://github.com/smol-rs/fastrand>
@@ -491,6 +558,37 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2020 Yevhenii Reizner
 - `fontique` 0.12.0: <https://github.com/linebender/parley>
   - Copyright 2024 the Parley Authors
+- `form_urlencoded` 1.2.2: <https://github.com/servo/rust-url>
+  - Copyright (c) 2013-2016 The rust-url developers
+- `futures` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-channel` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-core` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-executor` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-io` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-macro` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-sink` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-task` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `futures-util` 0.3.34: <https://github.com/rust-lang/futures-rs>
+  - Copyright (c) 2016 Alex Crichton
+  - Copyright (c) 2017 The Tokio Authors
+- `generic-array` 0.14.7: <https://github.com/fizyk20/generic-array.git>
+  - Copyright (c) 2015 Bartłomiej Kamiński
 - `getrandom` 0.2.17: <https://github.com/rust-random/getrandom>
   - Copyright (c) 2018-2024 The rust-random Project Developers
   - Copyright (c) 2014 The Rust Project Developers
@@ -533,6 +631,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2021 Traverse Research B.V.
 - `guillotiere` 0.7.0: <https://github.com/nical/guillotiere>
   - Copyright (c) 2019 Nicolas Silva
+- `h2` 0.4.20: <https://github.com/hyperium/h2>
+  - Copyright (c) 2017 h2 authors
 - `half` 2.7.1: <https://github.com/VoidStarKat/half-rs>
   - Authors: Kathryn Long
 - `harfrust` 0.12.0: <https://github.com/harfbuzz/harfrust>
@@ -548,6 +648,31 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2017 Jorge Aparicio
 - `heck` 0.5.0: <https://github.com/withoutboats/heck>
   - Copyright (c) 2015 The Rust Project Developers
+- `hex` 0.4.3: <https://github.com/KokaKiwi/rust-hex>
+  - Copyright (c) 2013-2014 The Rust Project Developers.
+  - Copyright (c) 2015-2020 The rust-hex Developers
+- `hmac` 0.12.1: <https://github.com/RustCrypto/MACs>
+  - Copyright (c) 2017 Artyom Pavlov
+- `http` 1.5.0: <https://github.com/hyperium/http>
+  - Copyright (c) 2017 http-rs authors
+- `http-body` 1.1.0: <https://github.com/hyperium/http-body>
+  - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
+- `http-body-util` 0.1.5: <https://github.com/hyperium/http-body>
+  - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
+- `httparse` 1.10.1: <https://github.com/seanmonstar/httparse>
+  - Copyright (c) 2015-2025 Sean McArthur
+- `hybrid-array` 0.4.15: <https://github.com/RustCrypto/hybrid-array>
+  - Copyright (c) 2022-2026 The RustCrypto Project Developers
+- `hyper` 1.12.0: <https://github.com/hyperium/hyper>
+  - Copyright (c) 2014-2026 Sean McArthur
+- `hyper-rustls` 0.27.10: <https://github.com/rustls/hyper-rustls>
+  - Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
+- `hyper-util` 0.1.21: <https://github.com/hyperium/hyper-util>
+  - Copyright (c) 2023-2025 Sean McArthur
+- `idna` 1.1.0: <https://github.com/servo/rust-url/>
+  - Copyright (c) 2013-2025 The rust-url developers
+- `idna_adapter` 1.2.2: <https://github.com/hsivonen/idna_adapter>
+  - Copyright (c) The rust-url developers
 - `image` 0.25.10: <https://github.com/image-rs/image>
   - Authors: The image-rs Developers
 - `imagesize` 0.15.0: <https://github.com/Roughsketch/imagesize>
@@ -556,6 +681,11 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2016--2017
 - `inflections` 1.1.1: <https://docs.rs/inflections>
   - Copyright (c) 2016 Caleb Meredith
+- `inout` 0.1.4: <https://github.com/RustCrypto/utils>
+  - Copyright (c) 2022 The RustCrypto Project Developers
+  - Copyright (c) 2022 Artyom Pavlov
+- `ipnet` 2.12.2: <https://github.com/krisprice/ipnet>
+  - Copyright 2017 Juniper Networks, Inc.
 - `itertools` 0.13.0: <https://github.com/rust-itertools/itertools>
   - Copyright (c) 2015
 - `itoa` 1.0.18: <https://github.com/dtolnay/itoa>
@@ -615,6 +745,10 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
 - `matrixmultiply` 0.3.11: <https://github.com/bluss/matrixmultiply/>
   - Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
   - Copyright (c) 2021 DutchGhost [constparse.rs]
+- `md-5` 0.10.6: <https://github.com/RustCrypto/hashes>
+  - Copyright (c) 2006-2009 Graydon Hoare
+  - Copyright (c) 2009-2013 Mozilla Foundation
+  - Copyright (c) 2016 Artyom Pavlov
 - `memchr` 2.8.3: <https://github.com/BurntSushi/memchr>
   - Copyright (c) 2015 Andrew Gallant
 - `memmap2` 0.9.11: <https://github.com/RazrFalcon/memmap2-rs>
@@ -636,6 +770,10 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2017 Dzmitry Malyshau
 - `mio` 1.2.4: <https://github.com/tokio-rs/mio>
   - Copyright (c) 2014 Carl Lerche and other MIO contributors
+- `munge` 0.4.7: <https://github.com/djkoloski/munge>
+  - Copyright 2024 David Koloski
+- `munge_macro` 0.4.7: <https://github.com/djkoloski/munge>
+  - Copyright 2024 David Koloski
 - `naga` 30.0.1: <https://github.com/gfx-rs/wgpu>
   - Copyright (c) 2025 The gfx-rs developers
 - `naga-types` 30.0.1: <https://github.com/gfx-rs/wgpu>
@@ -671,6 +809,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2014 The Rust Project Developers
 - `object` 0.40.0: <https://github.com/gimli-rs/object>
   - Copyright (c) 2015 The Gimli Developers
+- `oid-registry` 0.7.1: <https://github.com/rusticata/oid-registry.git>
+  - Copyright (c) 2017 Pierre Chifflier
 - `oid-registry` 0.8.1: <https://github.com/rusticata/oid-registry.git>
   - Copyright (c) 2017 Pierre Chifflier
 - `once_cell` 1.21.4: <https://github.com/matklad/once_cell>
@@ -707,6 +847,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Published without a licence file; authors: Boshen, Oxc contributors
 - `oxc_syntax` 0.154.0: <https://github.com/oxc-project/oxc>
   - Published without a licence file; authors: Boshen, Oxc contributors
+- `parking` 2.2.1: <https://github.com/smol-rs/parking>
+  - Authors: Stjepan Glavina, The Rust Project Developers
 - `parking_lot` 0.12.5: <https://github.com/Amanieu/parking_lot>
   - Copyright (c) 2016 The Rust Project Developers
 - `parking_lot_core` 0.9.12: <https://github.com/Amanieu/parking_lot>
@@ -724,6 +866,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright 2025 the Parley Authors
 - `pastey` 0.2.3: <https://github.com/as1100k/pastey>
   - Authors: Aditya Kumar, David Tolnay
+- `pem` 3.0.6: <https://github.com/jcreekmore/pem-rs.git>
+  - Copyright (c) 2016 Jonathan Creekmore
 - `pem` 4.0.0: <https://github.com/jcreekmore/pem-rs.git>
   - Copyright (c) 2016 Jonathan Creekmore
 - `peniko` 0.6.1: <https://github.com/linebender/peniko>
@@ -761,19 +905,30 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Published without a licence file; authors: Philip Degarmo
 - `profiling-procmacros` 1.0.18: <https://github.com/aclysma/profiling>
   - Published without a licence file; authors: Philip Degarmo
+- `ptr_meta` 0.3.2: <https://github.com/rkyv/ptr_meta>
+  - Copyright 2021 David Koloski
+- `ptr_meta_derive` 0.3.2: <https://github.com/rkyv/ptr_meta>
+  - Copyright 2021 David Koloski
 - `quinn` 0.11.12: <https://github.com/quinn-rs/quinn>
   - Copyright (c) 2018 The quinn Developers
 - `quinn-proto` 0.11.19: <https://github.com/quinn-rs/quinn>
   - Copyright (c) 2018 The quinn Developers
 - `quinn-udp` 0.5.16: <https://github.com/quinn-rs/quinn>
   - Copyright (c) 2018 The quinn Developers
+- `quinn-udp` 0.6.3: <https://github.com/quinn-rs/quinn>
+  - Copyright (c) 2018 The quinn Developers
 - `quote` 1.0.47: <https://github.com/dtolnay/quote>
   - Authors: David Tolnay
+- `rancor` 0.1.3: <https://github.com/rkyv/rancor>
+  - Copyright 2023 David Koloski
 - `rand` 0.10.3: <https://github.com/rust-random/rand>
   - Copyright 2018 Developers of the Rand project
   - Copyright (c) 2014 The Rust Project Developers
 - `rand_core` 0.10.1: <https://github.com/rust-random/rand_core>
   - Copyright (c) 2018-2026 The Rand Project Developers
+- `rand_core` 0.6.4: <https://github.com/rust-random/rand>
+  - Copyright 2018 Developers of the Rand project
+  - Copyright (c) 2014 The Rust Project Developers
 - `rand_pcg` 0.10.2: <https://github.com/rust-random/rngs>
   - Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors
   - Copyright 2018 Developers of the Rand project
@@ -803,12 +958,20 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2016 Elliott Linder
 - `regress` 0.12.0: <https://github.com/ridiculousfish/regress>
   - Copyright (c) 2020 ridiculous_fish
+- `rend` 0.5.4: <https://github.com/djkoloski/rend>
+  - Copyright 2021 David Koloski
 - `renderdoc-sys` 1.1.0: <https://github.com/ebkalderon/renderdoc-rs>
   - Copyright (c) 2022 Eyal Kalderon
+- `reqwest` 0.13.5: <https://github.com/seanmonstar/reqwest>
+  - Copyright (c) 2016-2026 Sean McArthur
 - `resvg` 0.48.1: <https://github.com/linebender/resvg>
   - Copyright 2017 the Resvg Authors
 - `rgb` 0.8.53: <https://github.com/kornelski/rust-rgb>
   - Copyright (c) 2019 Kornel
+- `rkyv` 0.8.18: <https://github.com/rkyv/rkyv>
+  - Copyright 2021 David Koloski
+- `rkyv_derive` 0.8.18: <https://github.com/rkyv/rkyv>
+  - Copyright 2021 David Koloski
 - `robust` 1.2.0: <https://github.com/georust/robust>
   - Copyright (c) 2017 The Spade Developers
   - Copyright (c) 2020 The GeoRust Project Developers
@@ -816,6 +979,38 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2018 Yevhenii Reizner
 - `rstar` 0.13.0: <https://github.com/georust/rstar>
   - Published without a licence file; authors: Stefan Altmayer, The Georust Developers
+- `rtc` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Copyright (c) 2021 WebRTC.rs
+- `rtc-crypto` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-datachannel` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-dtls` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-ice` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-interceptor` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-mdns` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-media` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-rtcp` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-rtp` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-sctp` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-sdp` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-shared` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-srtp` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-stun` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
+- `rtc-turn` 0.21.1: <https://github.com/webrtc-rs/rtc>
+  - Published without a licence file; authors: Rain Liu
 - `rtrb` 0.4.0: <https://github.com/mgeier/rtrb>
   - Authors: Stjepan Glavina, Matthias Geier
 - `rustc-hash` 1.1.0: <https://github.com/rust-lang-nursery/rustc-hash>
@@ -830,12 +1025,16 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
 - `rustls-pki-types` 1.15.1: <https://github.com/rustls/pki-types>
   - Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
+- `rustls-platform-verifier` 0.7.1: <https://github.com/rustls/rustls-platform-verifier>
+  - Copyright (c) 2022 1Password
 - `rustversion` 1.0.23: <https://github.com/dtolnay/rustversion>
   - Authors: David Tolnay
 - `safe_arch` 1.2.0: <https://github.com/Lokathor/safe_arch>
   - Copyright (c) 2023 Daniel "Lokathor" Gee.
 - `same-file` 1.0.6: <https://github.com/BurntSushi/same-file>
   - Copyright (c) 2017 Andrew Gallant
+- `sansio` 1.0.1: <https://github.com/webrtc-rs/sansio>
+  - Copyright (c) 2021 WebRTC.rs
 - `scopeguard` 1.2.0: <https://github.com/bluss/scopeguard>
   - Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
 - `semver` 1.0.28: <https://github.com/dtolnay/semver>
@@ -851,6 +1050,15 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
 - `serde_json` 1.0.154: <https://github.com/serde-rs/json>
 - `servo_arc` 0.5.0: <https://github.com/servo/stylo>
   - Authors: The Servo Project Developers
+- `sha1` 0.10.7: <https://github.com/RustCrypto/hashes>
+  - Copyright (c) 2006-2009 Graydon Hoare
+  - Copyright (c) 2009-2013 Mozilla Foundation
+  - Copyright (c) 2016 Artyom Pavlov
+- `sha1` 0.11.0: <https://github.com/RustCrypto/hashes>
+  - Copyright (c) 2016-2026 The RustCrypto Project Developers
+  - Copyright (c) 2016 Artyom Pavlov
+  - Copyright (c) 2009-2013 Mozilla Foundation
+  - Copyright (c) 2006-2009 Graydon Hoare
 - `sharded-slab` 0.1.7: <https://github.com/hawkw/sharded-slab>
   - Copyright (c) 2019 Eliza Weisman
 - `shlex` 1.3.0: <https://github.com/comex/rust-shlex>
@@ -859,6 +1067,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2015 Nicholas Allegra (comex).
 - `simd-adler32` 0.3.10: <https://github.com/mcountryman/simd-adler32>
   - Copyright (c) [2021] [Marvin Countryman]
+- `simdutf8` 0.1.5: <https://github.com/rusticstuff/simdutf8>
+  - Authors: Hans Kratz
 - `simplecss` 0.2.2: <https://github.com/linebender/simplecss>
   - Copyright (c) 2018 Reizner Evgeniy
 - `siphasher` 1.0.4: <https://github.com/jedisct1/rust-siphash>
@@ -885,6 +1095,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2017 Nikolai Vazquez
 - `strict-num` 0.1.1: <https://github.com/RazrFalcon/strict-num>
   - Copyright (c) 2022 Yevhenii Reizner
+- `substring` 1.4.5: <https://github.com/Anders429/substring>
+  - Copyright (c) 2021 Anders Evensen
 - `svgtypes` 0.16.1: <https://github.com/linebender/svgtypes>
   - Copyright (c) 2018 Yevhenii Reizner
 - `swash` 0.2.10: <https://github.com/dfrg/swash>
@@ -907,7 +1119,11 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2015 Andrew Gallant
 - `textwrap` 0.16.4: <https://github.com/mgeisler/textwrap>
   - Copyright (c) 2016 Martin Geisler
+- `thiserror` 1.0.69: <https://github.com/dtolnay/thiserror>
+  - Authors: David Tolnay
 - `thiserror` 2.0.21: <https://github.com/dtolnay/thiserror>
+  - Authors: David Tolnay
+- `thiserror-impl` 1.0.69: <https://github.com/dtolnay/thiserror>
   - Authors: David Tolnay
 - `thiserror-impl` 2.0.21: <https://github.com/dtolnay/thiserror>
   - Authors: David Tolnay
@@ -926,6 +1142,21 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
 - `tokio-macros` 2.7.2: <https://github.com/tokio-rs/tokio>
   - Copyright (c) 2019 Yoshua Wuyts
   - Copyright (c) Tokio Contributors
+- `tokio-rustls` 0.26.6: <https://github.com/rustls/tokio-rustls>
+  - Copyright (c) 2017 quininer kel
+- `tokio-tungstenite` 0.30.0: <https://github.com/snapview/tokio-tungstenite>
+  - Copyright (c) 2017 Daniel Abramov
+  - Copyright (c) 2017 Alexey Galakhov
+- `tokio-util` 0.7.20: <https://github.com/tokio-rs/tokio>
+  - Copyright (c) Tokio Contributors
+- `tower` 0.5.3: <https://github.com/tower-rs/tower>
+  - Copyright (c) 2019 Tower Contributors
+- `tower-http` 0.6.11: <https://github.com/tower-rs/tower-http>
+  - Copyright (c) 2019-2021 Tower Contributors
+- `tower-layer` 0.3.3: <https://github.com/tower-rs/tower>
+  - Copyright (c) 2019 Tower Contributors
+- `tower-service` 0.3.3: <https://github.com/tower-rs/tower>
+  - Copyright (c) 2019 Tower Contributors
 - `tracing` 0.1.44: <https://github.com/tokio-rs/tracing>
   - Copyright (c) 2019 Tokio Contributors
 - `tracing-attributes` 0.1.31: <https://github.com/tokio-rs/tracing>
@@ -936,10 +1167,18 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2019 Tokio Contributors
 - `tracing-subscriber` 0.3.23: <https://github.com/tokio-rs/tracing>
   - Copyright (c) 2019 Tokio Contributors
+- `try-lock` 0.2.5: <https://github.com/seanmonstar/try-lock>
+  - Copyright (c) 2018-2023 Sean McArthur
+  - Copyright (c) 2016 Alex Crichton
+- `tungstenite` 0.30.0: <https://github.com/snapview/tungstenite-rs>
+  - Copyright (c) 2017 Alexey Galakhov
+  - Copyright (c) 2016 Jason Housley
 - `typenum` 1.20.1: <https://github.com/paholg/typenum>
   - Copyright (c) 2014 Paho Lurie-Gregg
 - `ufbx` 0.11.5: <https://github.com/ufbx/ufbx-rust>
   - Published without a licence file; authors: bqqbarbhg
+- `unicase` 2.10.0: <https://github.com/seanmonstar/unicase>
+  - Copyright (c) 2014-2026 Sean McArthur
 - `unicode-bidi` 0.3.18: <https://github.com/servo/unicode-bidi>
   - Copyright (c) 2015 The Rust Project Developers
 - `unicode-id-start` 1.5.0: <https://github.com/Boshen/unicode-id-start>
@@ -954,6 +1193,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2018 Reizner Evgeniy
 - `unicode-width` 0.2.2: <https://github.com/unicode-rs/unicode-width>
   - Copyright (c) 2015 The Rust Project Developers
+- `url` 2.5.8: <https://github.com/servo/rust-url>
+  - Copyright (c) 2013-2025 The rust-url developers
 - `usvg` 0.48.1: <https://github.com/linebender/resvg>
   - Copyright 2017 the Resvg Authors
 - `utf16_iter` 1.0.5: <https://github.com/hsivonen/utf16_iter>
@@ -975,6 +1216,10 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2017-2018 Sergio Benitez
 - `walkdir` 2.5.0: <https://github.com/BurntSushi/walkdir>
   - Copyright (c) 2015 Andrew Gallant
+- `want` 0.3.2: <https://github.com/seanmonstar/want>
+  - Copyright (c) 2018-2019 Sean McArthur
+- `webrtc` 0.21.1: <https://github.com/webrtc-rs/webrtc>
+  - Copyright (c) 2021 WebRTC.rs
 - `weezl` 0.1.12: <https://github.com/image-rs/weezl>
   - Copyright (c) HeroicKatora 2020
 - `wgpu` 30.0.1: <https://github.com/gfx-rs/wgpu>
@@ -1037,6 +1282,8 @@ Licences: MIT (350), Apache-2.0 (20), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright Mozilla Foundation
 - `wuff` 0.2.9: <https://github.com/nicoburns/wuff>
   - Published without a licence file; authors: Nico Burns
+- `x509-parser` 0.16.0: <https://github.com/rusticata/x509-parser.git>
+  - Copyright (c) 2017 Pierre Chifflier
 - `x509-parser` 0.18.1: <https://github.com/rusticata/x509-parser.git>
   - Copyright (c) 2017 Pierre Chifflier
 - `xml-rs` 0.8.29: <https://github.com/kornelski/xml-rs>
@@ -1731,7 +1978,7 @@ Apache License, version 2.0
 
 ## Apache-2.0
 
-20 crates.
+21 crates.
 
 - `approx` 0.5.1: <https://github.com/brendanzab/approx>
   - Authors: Brendan Zabarauskas
@@ -1770,6 +2017,8 @@ Apache License, version 2.0
   - Copyright 2020 Sébastien Crozet
 - `spirv` 0.4.0+sdk-1.4.341.0: <https://github.com/gfx-rs/rspirv>
   - Published without a licence file; authors: Lei Zhang
+- `sync_wrapper` 1.0.2: <https://github.com/Actyx/sync_wrapper>
+  - Authors: Actyx AG
 - `winit` 0.30.13: <https://github.com/rust-windowing/winit>
   - Authors: The winit contributors, Pierre Krieger
 
@@ -3226,6 +3475,56 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 The notices some crates ship, and the licences of code and data bundled inside crates (their own licences are above).
 
+### Notice of `atomic-waker` 1.1.2 (`LICENSE-THIRD-PARTY`)
+
+```text
+===============================================================================
+
+Copyright (c) 2016 Alex Crichton
+Copyright (c) 2017 The Tokio Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+===============================================================================
+
+Copyright (c) 2016 Alex Crichton
+Copyright (c) 2017 The Tokio Authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
 ### Notice of `cfg_aliases` 0.2.2 (`NOTICES.md`)
 
 ```text
@@ -3877,6 +4176,20 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
+### Notice of `parking` 2.2.1 (`LICENSE-THIRD-PARTY`)
+
+```text
+===============================================================================
+
+Copyright 2014-2020 The Rust Project Developers
+
+Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
+option. All files in the project carrying such notice may not be
+copied, modified, or distributed except according to those terms.
+```
+
 ### The Unicode data tables regex-syntax is generated from (`regex-syntax` 0.8.11, `src/unicode_tables/LICENSE-UNICODE`)
 
 ```text
@@ -3985,6 +4298,34 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+```
+
+### serde's derive helper code (MIT) that rkyv_derive includes (`rkyv_derive` 0.8.18, `src/serde/LICENSE`)
+
+```text
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 ### spin, the lock code tracing-core includes (`tracing-core` 0.1.36, `src/spin/LICENSE`)

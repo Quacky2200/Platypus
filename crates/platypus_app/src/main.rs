@@ -67,6 +67,7 @@ pub(crate) mod sync_profile;
 mod ui_frame;
 mod ui_inspector;
 mod video_prompt;
+mod web_host;
 mod windows;
 pub(crate) mod world_view;
 
@@ -631,6 +632,7 @@ fn run() -> Result<()> {
     native_render::configure_engine(&asset_root);
     native_pump::seed_prefs(&prefs);
     steam_host::start(manifest.steam, &code_root);
+    web_host::start(&manifest.name);
     let (m, i) = (manifest.clone(), info.clone());
     let mut native = native::Native::load_with(
         bundle,
@@ -1230,6 +1232,7 @@ impl App {
         // The network: script requests (`Network.startServer` / `connect`), then packets in and out.
         net_host::pump(now.duration_since(self.started));
         steam_host::pump();
+        web_host::pump();
         let (elapsed, ticks) = self.clock.advance(now, TICK, MAX_TICKS_PER_FRAME);
         for _ in 0..ticks {
             // Script time leaves out applying what scripts asked for (`native_after`): that is

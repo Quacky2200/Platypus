@@ -387,7 +387,7 @@ fetch it. See [platypus-build.md](platypus-build.md).
   the server's Steam id and virtual port can try to connect (the session's player limit still applies); closing the
   lobby with `setLobbyJoinable(false)` does not stop that.
 - **Messages over 512 KiB** are refused over Steam (QUIC allows 16 MiB).
-- **WebRTC** is not available to Platypus games (see [steam-multiplayer.md](steam-multiplayer.md#path-c-webrtc)).
+- **WebRTC** data channels are available to scripts, but `Network` has no WebRTC transport yet (see [steam-multiplayer.md](steam-multiplayer.md#path-c-webrtc)).
 - A **`--headless` dedicated server** over Steam has not been tried.
 
 ## Tests

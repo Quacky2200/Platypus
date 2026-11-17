@@ -12,3 +12,4 @@ mod exe_icon;
 mod fps_smoke;
 mod licenses;
 mod video_prompt_smoke;
+mod webrtc_smoke;
