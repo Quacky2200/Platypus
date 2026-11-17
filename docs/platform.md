@@ -232,8 +232,10 @@ in the background and whether that pauses it.
   platforms that tell, such as macOS and Wayland) or sized to 0 x 0 (how Windows reports a minimised
   window). `App::input` feeds those three into `Lifecycle`.
 - **Pausing** happens in the background unless `runInBackground` is on (`Application.runInBackground`,
-  which sends `app.runInBackground`, or `runInBackground` in `project.json`; default off). Screenshot
-  runs never pause. Switching `runInBackground` off while in the background pauses at once.- `Lifecycle::update` is called from `App::sync_lifecycle` (after each input event and op) and returns a
+  which sends `app.runInBackground`, or `runInBackground` in `project.json`; default off) or a `Network`
+  session is up (hosting or connected: a paused server would serve nobody and a paused client would time
+  out, so the background never pauses it; `Lifecycle::set_networked`, `M8-VOX-14`). A host dialog still
+  pauses. Screenshot runs never pause. Switching `runInBackground` off while in the background pauses at once.- `Lifecycle::update` is called from `App::sync_lifecycle` (after each input event and op) and returns a
   `Change`: `paused`, `resumed` (with how long the pause lasted) and `report`, the new
   `(focused, paused)` for scripts when either changed.
 - **While paused**, `App::tick` returns early after polling the hot reload watchers: no fixed ticks,

@@ -19,6 +19,9 @@ pub struct Lifecycle {
     zero_size: bool,
     /// A dialog of the host's is open over the game (`Application.showVideoSettings`).
     modal: bool,
+    /// A network session is up (hosting or connected): pausing would stall everyone else (a paused
+    /// server serves nobody, a paused client times out), so the background does not pause it.
+    networked: bool,
     /// When the pause began.
     paused_at: Option<Instant>,
     /// The focus and pause state scripts were last told (they start focused, running).
@@ -45,6 +48,7 @@ impl Lifecycle {
             occluded: false,
             zero_size: false,
             modal: false,
+            networked: false,
             paused_at: None,
             reported: (true, false),
         }
@@ -68,6 +72,12 @@ impl Lifecycle {
         self.modal = modal;
     }
 
+    /// A network session started or ended: while one is up the game keeps running in the
+    /// background, whatever `runInBackground` says (a host dialog still pauses it).
+    pub fn set_networked(&mut self, networked: bool) {
+        self.networked = networked;
+    }
+
     /// Whether the window is in the background: unfocused or minimised.
     fn background(&self) -> bool {
         !self.focused || self.occluded || self.zero_size
@@ -75,7 +85,8 @@ impl Lifecycle {
 
     /// Whether the game should be paused now.
     pub fn should_pause(&self) -> bool {
-        !self.always_run && (self.modal || (!self.run_in_background && self.background()))
+        !self.always_run
+            && (self.modal || (!self.run_in_background && !self.networked && self.background()))
     }
 
     pub fn paused(&self) -> bool {
@@ -222,6 +233,27 @@ mod tests {
         let mut shot = Lifecycle::new(false, true);
         shot.set_focused(false);
         assert!(!shot.update(t0).paused);
+    }
+
+    // M8-VOX-14
+    #[test]
+    fn a_network_session_keeps_the_game_running_in_the_background() {
+        let t0 = Instant::now();
+        let mut l = Lifecycle::new(false, false);
+        l.set_focused(false);
+        assert!(l.update(t0).paused);
+        // A session starts while backgrounded (or is already up): the game resumes.
+        l.set_networked(true);
+        assert!(l.update(t0).resumed.is_some() && !l.paused());
+        // Focus is still reported; the session ends, and the background pauses it again.
+        l.set_networked(false);
+        assert!(l.update(t0).paused);
+        // A host dialog still pauses a networked game.
+        l.set_networked(true);
+        l.set_focused(true);
+        l.update(t0);
+        l.set_modal(true);
+        assert!(l.update(t0).paused);
     }
 
     // M9-VSP-14

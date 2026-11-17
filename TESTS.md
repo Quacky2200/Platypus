@@ -2945,7 +2945,10 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-VOX-08 | Unit | With a codec installed, `setMuted` / `isMuted` and `isSpeaking` / `isSelfSpeaking` work. |
 | M8-VOX-09 | Unit | `NetHost`: a client's voice reaches the server and the other client tagged with who spoke (not back to the speaker). |
 | M8-VOX-10 | Unit | The app drains a speaker's decoded voice into a mixer instance (0x7f000000 + player); a leaver's instance stops. |
-| M8-VOX-11 | Manual | Two players with real microphones and speakers (`examples/net-voice` once it exists): each hears the other, push-to-talk and mute work, `attach` makes a voice positional. |
+| M8-VOX-11 | Manual | Two players with real microphones and speakers (`examples/net-voice`): each hears the other, push-to-talk and mute work, the microphone picker switches devices, `attach` makes a voice positional. |
+| M8-VOX-12 | Unit | `Voice.refreshDevices` / `setInput` queue requests for the app; `inputDevices` returns what it found; the meter reads 0 while voice is off. |
+| M8-VOX-13 | Unit | When a player leaves, the other clients get a `VoiceGone` (a client otherwise only learns of players by their voice). |
+| M8-VOX-14 | Unit | A `Network` session keeps the game running in the background whatever `runInBackground` says; a host dialog still pauses it. |
 | M8-STM-08 | Manual | `platypus_steam` against the running Steam client (`PLATYPUS_STEAM_APP_ID=<your id> cargo test -p platypus_steam -- --ignored`): connects as that app and reports the app and user. |
 | M8-STM-09 | Unit | `project.json` `steam` is on only as an object with a non-zero numeric `appId`; `false`, `null`, `true`, `{}` and a text id leave it off. |
 | M8-NET-10 | Unit | A `Session` handshakes and exchanges messages in both directions over real QUIC with a pinned certificate. |

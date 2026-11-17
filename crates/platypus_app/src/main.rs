@@ -1182,6 +1182,8 @@ impl App {
     /// Starts or ends a pause in the background and tells scripts about focus and
     /// pausing (`__platypus_focus(focused, paused)`).
     fn sync_lifecycle(&mut self) {
+        self.lifecycle
+            .set_networked(platypus_engine_api::network::has_host());
         let change = self.lifecycle.update(Instant::now());
         if change.paused
             && let Some(audio) = self.audio.as_mut()
@@ -1228,6 +1230,8 @@ impl App {
             self.reload_assets(&changed);
         }
         // Paused in the background: the game's time stands still.
+        // A session that started or ended since the last event changes whether the background pauses.
+        self.sync_lifecycle();
         if self.lifecycle.paused() {
             return;
         }
