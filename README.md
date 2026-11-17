@@ -38,7 +38,7 @@ Why TypeScript, and why a compiler
 Platypus started on QuickJS, a small JavaScript interpreter (removed since). It was easy to embed, but without a JIT its
 performance was poor, and shipping a JIT runtime (V8, or Bun's JavaScriptCore) inside every game is heavy. The goal was
 performance in the range of ahead-of-time compiled C#, so instead of embedding a runtime we wrote a compiler:
-`web_ui_ts` turns a typed subset of TypeScript into native code (web-ui `docs/platypus-ts-native.md`).
+`web_ui_ts` turns a typed subset of TypeScript into native code (web-ui `docs/quickjs-to-native.md`).
 Perhaps it is the first game engine to do this: TypeScript compiled natively as its scripting language, an
 alternative to the .NET route taken by Unity, Godot's C# support and Stride.
 

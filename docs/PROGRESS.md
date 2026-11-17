@@ -48,7 +48,7 @@ Native (`web_ui_ts`) against the QuickJS original of each example, release host,
   GPU-bound scenes are equal.
 - Start-up, process start to first frame including the JIT compile: 0.42-0.67 s for most examples.
 - A pure script micro-benchmark (the game-rules simulation, 10,000 steps): QuickJS 391 ms, bun (JavaScriptCore JIT) 36.1 ms,
-  `web_ui_ts` 9.1 ms (web-ui `docs/platypus-ts-native.md`).
+  `web_ui_ts` 9.1 ms (web-ui `docs/quickjs-to-native.md`).
 
 ## Examples
 

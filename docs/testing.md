@@ -77,7 +77,7 @@ The experimental TypeScript compiler (`tools/web_ui_ts`, `web_ui_rt`, `platypus_
 cargo workspace, so `cargo test --workspace` at the repo root does not run it. Run
 `cargo test --workspace` from `tools/` instead; `PLATYPUS_TS_GC=stress cargo test -p platypus_ts_tests` repeats
 the tests with a garbage collection at every allocation. Its tests are `M9-TS-*`. See
-web-ui `docs/platypus-ts.md` for how they are organised and how to add one.
+web-ui `docs/web-ui-ts.md` for how they are organised and how to add one.
 
 ## Mapping to TESTS.md
 

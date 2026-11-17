@@ -144,7 +144,7 @@ mod tests {
         ui_scale_api::none();
         assert_eq!(current(), UiScale::None);
         // The shims are what compiled code calls.
-        ui_scale_api::platypus_UiScale_height(720.0);
+        ui_scale_api::ts_api_UiScale_height(720.0);
         assert_eq!(current(), UiScale::Height(720.0));
         reset();
         assert_eq!(current(), UiScale::None);

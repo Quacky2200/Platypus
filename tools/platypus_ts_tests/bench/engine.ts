@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Scripts calling the engine API directly: `Demo.fn(..)` is a call of the Rust shim
-// `platypus_Demo_fn`, with the numbers converted to the engine's own widths and `Entity` handles
+// `ts_api_Demo_fn`, with the numbers converted to the engine's own widths and `Entity` handles
 // passing through as plain 64-bit ids. (The API is `platypus_demo_api`, written with `#[ts_api]`.)
 
 interface Slot {

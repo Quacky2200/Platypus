@@ -62,7 +62,7 @@ fn time_input_and_display_properties_work_in_compiled_code() {
         screen::reset();
         screen::set_size(800, 600);
         assert_eq!(screen::quality().v_sync_count, 1, "on by default");
-        screen::quality_api::platypus_QualitySettings_setVSyncCount(1);
+        screen::quality_api::ts_api_QualitySettings_setVSyncCount(1);
         let before = screen::state().full_screen;
         let v = unsafe { ts_en2_display() };
         assert_eq!(screen::state().full_screen, !before);

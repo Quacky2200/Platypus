@@ -104,7 +104,7 @@ so attached bodies follow objects that scripts moved
 
 [api.rs](../crates/platypus_scene/src/api.rs) declares a `Scene` namespace with `#[ts_api]` (see
 [platypus-api.md](platypus-api.md)), next to the op-based `ScriptScene`, which is untouched. Compiled
-TypeScript (web-ui `docs/platypus-ts.md`) calls its generated shims directly, with no op queue. The
+TypeScript (web-ui `docs/web-ui-ts.md`) calls its generated shims directly, with no op queue. The
 functions: `create`, `destroy`, `exists`, `count`, `parent`, `setParent(object, parent, keepWorld)`,
 `enabled`/`setEnabled`, `active`, `layer`/`setLayer`, and position, rotation and scale in local space
 (`localPosition`, ...) plus `position` and `rotation` in world space, with `Vector3` and `Quaternion`
@@ -120,8 +120,8 @@ same module (see web-ui `docs/ts-api.md`, "Handle classes"):
 | `Transform` | `TransformRef(ObjectId)` | `gameObject` (read-only), `position`, `rotation` (world), `localPosition`, `localRotation`, `localScale`, `parent` (read-only, a `Transform`, 0 for a root), method `setParent(parent, keepWorld)` |
 
 `TransformRef` shares the object's raw handle, so `go.transform` is the same number as `go` seen as
-another class and `t.gameObject` gives the object back. Shims are named `platypus_GameObject_create`,
-`platypus_Transform_setPosition(this, x, y, z)` and so on, with the receiver first. A script writes
+another class and `t.gameObject` gives the object back. Shims are named `ts_api_GameObject_create`,
+`ts_api_Transform_setPosition(this, x, y, z)` and so on, with the receiver first. A script writes
 `child.transform.setParent(parent.transform, false)` and `go.transform.position = new Vector3(1, 2, 3)`;
 the old `Scene.setParent(..)` style functions remain.
 
@@ -133,7 +133,7 @@ The value classes have math methods too, declared as free functions marked `#[me
 | `Vector3` | methods `add`, `sub`, `scale(s)`, `dot`, `cross`, `distance`, `lerp(b, t)`; getters `magnitude`, `normalized` (the zero vector stays zero) |
 | `Quaternion` | methods `mul(b)` (`b` applied first, like Unity's `a * b`), `rotate(v)`; getter `inverse` |
 
-Scripts write `a.add(b).scale(2)`, `v.magnitude` and `q.rotate(v)`. Shims are `platypus_Vector3_add` and so
+Scripts write `a.add(b).scale(2)`, `v.magnitude` and `q.rotate(v)`. Shims are `ts_api_Vector3_add` and so
 on, with the receiver's fields first. They live in the `Scene` namespace module for now (a second
 crate sharing `Vector3` will move them to a math namespace). No operators (`a + b`) and no static
 functions (`Vector3.zero`) yet.
