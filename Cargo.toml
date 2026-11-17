@@ -23,6 +23,8 @@ web_api_window = { path = "../web-ui/crates/web_api_window" }
 # `platypus_engine_api` names are linked (`web_apis.rs`).
 web_api = { path = "../web-ui/crates/web_api", default-features = false }
 desktop_window = { path = "../web-ui/crates/desktop_window" }
+# Firefox's libopus (built from `OPUS_SRC`): the codec of voice chat (`platypus_voice`).
+opus = { path = "../web-ui/crates/opus" }
 web_ui_core = { path = "../web-ui/crates/web_ui_core" }
 web_ui_render = { path = "../web-ui/crates/web_ui_render" }
 web_ui_symbols = { path = "../web-ui/crates/web_ui_symbols" }

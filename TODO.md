@@ -1822,7 +1822,7 @@ Design and API: `docs/spatial-audio.md`. Tests `ACO-*`.
   collisions) instead of the example's script table; voice limiting and priority; ducking and mixer snapshots
 - [ ] A path search instead of placed portals (two-door routes), real HRTF (per-ear delay, spectral notches), early reflections
 - [ ] `SoundEvent.id`, zone gizmos in the editor's Scene view (the radius, inner core and curve drawn), a gradient curve editor
-- [ ] A remote voice through the mixer (needs web-ui `MediaStream` audio tracks), microphone device choice and input gain
+- [x] A remote voice through the mixer and input gain: `Voice` (`platypus_voice`, Opus over `NetHost` messages, `Mixer::play_live`; `M8-VOX-01..10`, `docs/multiplayer.md` "Voice chat"). Left: microphone device choice, a real-device check (`M8-VOX-11`)
 - [ ] A `docs/differences` note: Doppler defaults to 0 here, 1 in Unity
 
 ## Bot AI (branch `bot-ai`, `crates/platypus_ai`)
@@ -1903,7 +1903,7 @@ Design: `docs/research/multiplayer.md` (Fusion / Fish-Net / Lightyear inspired, 
   - [x] A WebRTC `Transport` (`platypus_net_webrtc`, 2026-11-17): four negotiated data channels per peer, signalled through the Steam lobby's chat;
     `Network.startWebRtcServer` / `connect("webrtc:<id>")`; tests `M8-RTC-10..21` (loopback, and two players in a memory lobby). Not checked: two real
     accounts, STUN / NAT traversal across routers (no STUN server is configured by default: `PLATYPUS_STUN`)
-  - [ ] Script access to a Steam server's peer ids (`SteamTransport::steam_id` exists in Rust), voice over media tracks (step 3), a `--headless` server over Steam,
+  - [ ] Script access to a Steam server's peer ids (`SteamTransport::steam_id` exists in Rust), a `--headless` server over Steam,
     messages over 512 KiB over Steam, Valve SDK licence for shipping (see `tables.rs`)
 - [ ] **M8.g** Tools: editor network panel, server metrics
 - [x] `examples/net-arena` first version (2026-11-08): a bounded white town (houses, cars, red lasers, invisible walls inside the
@@ -1912,7 +1912,10 @@ Design: `docs/research/multiplayer.md` (Fusion / Fish-Net / Lightyear inspired, 
   Run by a headless server and two bots over QUIC: kills, deaths and scores agree on all three, also at 300 ms and 8 % loss.
   Left: LAN discovery for the lobby list, a real listen-server host, the arena's physics props and the car checked in play,
   camera framing after a respawn, fault scenarios as automated tests (`--lag` / `--loss` bots are the start)
-- [ ] `examples/net-voice` (after M8.d; needs web-ui's media tracks, `getUserMedia` and audio capture): proximity voice chat and webcam
+- [x] Voice chat (2026-11-17): `crates/platypus_voice` (Opus, gate, push-to-talk), `NetHost::send_voice` / `NetEvent::Voice` (server relay, any transport),
+  script `Voice` namespace, `voice_host.rs` (microphone, mixer); `M8-VOX-01..10`. Left: a real microphone / speakers check, echo cancellation and noise
+  suppression, packet-loss concealment, proximity / team filtering on the server
+- [ ] `examples/net-voice` (uses `Voice`; webcam screens would need web-ui's media tracks and `getUserMedia`): proximity voice chat and webcam
   screens in the net-arena town, WebRTC tracks against our own datagram channel compared, consent and "you are live" indicators,
   synthetic mic / camera for CI (`docs/research/multiplayer.md` §9.3)
 - [x] `Conditioned` transport (debug only, feature `net-debug`): latency, jitter, loss, duplication, reorder, bandwidth cap, disconnect,

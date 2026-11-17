@@ -32,3 +32,4 @@ platypus_scene = { path = "../platypus_scene" }
 platypus_kinds = { path = "../platypus_kinds" }
 platypus_core = { path = "../platypus_core" }
 platypus_net = { path = "../platypus_net", default-features = false }
+platypus_voice = { path = "../platypus_voice" }

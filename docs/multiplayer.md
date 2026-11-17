@@ -60,7 +60,28 @@ connects with a `Trust`: `Fingerprint(sha256)` pins that certificate (a differen
 peer (ids 0..3 for the four channels above). Offer, answer and ICE candidates go through a `Signaller`; the app
 uses `LobbySignaller` (Steam lobby chat `rtc:<to>:<json>`), tests `MemoryHub`. Script calls
 `Network.startWebRtcServer` and `Network.connect("webrtc:<Steam id>")`; see
-[steam-multiplayer.md](steam-multiplayer.md#path-c-webrtc) for the limits (no STUN by default, no voice).
+[steam-multiplayer.md](steam-multiplayer.md#path-c-webrtc) for the limits (no STUN by default; voice chat is separate, see below).
+
+## Voice chat
+
+Script namespace `Voice` ([voice.rs](../crates/platypus_engine_api/src/voice.rs)), codec in
+[platypus_voice](../crates/platypus_voice/src/lib.rs), design in [research/webrtc-voice.md](research/webrtc-voice.md).
+
+- **API:** `Voice.start()` (opens the default microphone on the next frame; `isActive` and `lastError` say how it went) / `stop()`,
+  `isActive`, `setMuted` / `isMuted`, `setTransmit(bool)` (push to talk), `setInputGain`, `isSpeaking(player)`,
+  `isSelfSpeaking`, `setVolume(player, v)`, `setPlayerMuted(player, bool)`, `attach(player, emitter)` (play that
+  player through an audio emitter or bus id, so it is positional) and `detach`. Works before, during and after
+  `Network.connect` / `startServer`.
+- **How it travels:** speech above a quiet gate becomes 20 ms Opus frames (32 kbit/s, in-band FEC). A client sends
+  them to the server on the `UnreliableSequenced` channel; the server relays them to the other players (not back
+  to the speaker) and plays them itself; its own voice goes to everyone as player 0. Because they are `NetHost`
+  messages, voice works over QUIC, Steam networking and WebRTC alike. Packets are at most 400 bytes; a
+  spectator's own voice is dropped.
+- **Build:** needs libopus: set `OPUS_SRC` to Firefox's `media/libopus` folder when building. Without it
+  `Voice.start` reports "no Opus" and the build still succeeds.
+- **Limits:** no echo cancellation or noise suppression (headphones assumed); a lost packet is a gap; the server
+  sends every voice to all other players (no proximity or team filter); not yet checked with a real microphone and
+  speakers (`M8-VOX-11`).
 
 ## Fault injection (`Conditioned`)
 

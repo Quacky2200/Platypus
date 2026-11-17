@@ -4831,6 +4831,7 @@ dependencies = [
  "platypus_scene",
  "platypus_scenes",
  "platypus_steam",
+ "platypus_voice",
  "rustc-hash 2.1.3",
  "serde_json",
  "sys-locale",
@@ -4906,6 +4907,7 @@ dependencies = [
  "platypus_math",
  "platypus_net",
  "platypus_scene",
+ "platypus_voice",
  "serde_json",
  "ts_api",
  "web_api",
@@ -5072,6 +5074,13 @@ dependencies = [
  "libloading",
  "platypus_engine_api",
  "platypus_net",
+]
+
+[[package]]
+name = "platypus_voice"
+version = "0.1.0"
+dependencies = [
+ "opus",
 ]
 
 [[package]]

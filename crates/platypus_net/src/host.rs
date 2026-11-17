@@ -21,6 +21,11 @@ use crate::wire::{Reader, Writer};
 
 const RPC_TO_SERVER: u8 = 0x20;
 const RPC_TO_CLIENT: u8 = 0x21;
+/// A voice packet: from a client `[VOICE, opus..]`, relayed to the others (and given to the
+/// server's game) as `[VOICE, speaker, opus..]`.
+const VOICE: u8 = 0x22;
+/// The most a voice packet carries (one 20 ms Opus frame is under 200 bytes).
+pub const MAX_VOICE_PACKET: usize = 400;
 const MAX_RPC_ARGS: u64 = 16;
 
 pub struct HostConfig {
@@ -83,6 +88,11 @@ pub enum NetEvent {
     OwnerChanged {
         id: NetId,
         owner: PlayerId,
+    },
+    /// A voice packet (Opus) from `speaker` (0: the server's own player).
+    Voice {
+        speaker: PlayerId,
+        bytes: Vec<u8>,
     },
     /// An RPC arrived (on the server: from `from`; on a client: from the server, 0).
     Rpc {
@@ -411,8 +421,65 @@ impl<T: Transport> NetHost<T> {
         }
     }
 
+    /// Sends this player's voice packet: a client to the server, which relays it to the other
+    /// players; the server's own to everyone. Unreliable and in order: a late packet is not worth
+    /// playing. Too big a packet, or none connected, sends nothing.
+    pub fn send_voice(&mut self, packet: &[u8]) {
+        if packet.is_empty() || packet.len() > MAX_VOICE_PACKET {
+            return;
+        }
+        let mut w = Writer::new();
+        if self.is_server() {
+            w.u8(VOICE).varint(u64::from(SERVER)).bytes(packet);
+            self.session
+                .broadcast(Channel::UnreliableSequenced, &w.finish(), None);
+        } else {
+            w.u8(VOICE).bytes(packet);
+            let _ = self
+                .session
+                .send(SERVER, Channel::UnreliableSequenced, &w.finish());
+        }
+    }
+
+    fn on_voice(&mut self, from: PlayerId, bytes: &[u8], out: &mut Vec<NetEvent>) {
+        if bytes.len() > MAX_VOICE_PACKET + 6 {
+            return;
+        }
+        if self.is_server() {
+            // A watcher does not speak. The packet goes on, tagged with who said it.
+            if self.session.is_spectator(from) {
+                return;
+            }
+            let opus = &bytes[1..];
+            if opus.is_empty() {
+                return;
+            }
+            let mut w = Writer::new();
+            w.u8(VOICE).varint(u64::from(from)).bytes(opus);
+            self.session
+                .broadcast(Channel::UnreliableSequenced, &w.finish(), Some(from));
+            out.push(NetEvent::Voice {
+                speaker: from,
+                bytes: opus.to_vec(),
+            });
+        } else {
+            let mut r = Reader::new(&bytes[1..]);
+            let Some(speaker) = r.varint().and_then(|s| PlayerId::try_from(s).ok()) else {
+                return;
+            };
+            let opus = r.rest();
+            if !opus.is_empty() {
+                out.push(NetEvent::Voice {
+                    speaker,
+                    bytes: opus.to_vec(),
+                });
+            }
+        }
+    }
+
     fn on_message(&mut self, from: PlayerId, bytes: &[u8], now: Time, out: &mut Vec<NetEvent>) {
         match bytes.first().copied() {
+            Some(VOICE) => self.on_voice(from, bytes, out),
             Some(RPC_TO_SERVER) if self.is_server() => self.on_server_rpc(from, bytes, now, out),
             Some(RPC_TO_CLIENT) if !self.is_server() => match parse_rpc(&self.schema, bytes) {
                 Some((def, id, args)) if def.target != RpcTarget::Server => {
@@ -711,6 +778,41 @@ mod tests {
             .count();
         assert_eq!(got, 120);
         assert_eq!(rig.server.dropped_rpcs, 180);
+    }
+
+    // M8-VOX-09
+    #[test]
+    fn a_clients_voice_reaches_the_server_and_the_other_client_tagged_with_who_spoke() {
+        let mut rig = Rig::new(2);
+        rig.run(300);
+        rig.clients[0].send_voice(b"hello from one");
+        let (se, ce) = rig.run(100);
+        let voices = |e: &[NetEvent]| -> Vec<(PlayerId, Vec<u8>)> {
+            e.iter()
+                .filter_map(|e| match e {
+                    NetEvent::Voice { speaker, bytes } => Some((*speaker, bytes.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(voices(&se), vec![(1, b"hello from one".to_vec())]);
+        // The speaker does not hear itself; the other client hears player 1.
+        assert!(voices(&ce[0]).is_empty());
+        assert_eq!(voices(&ce[1]), vec![(1, b"hello from one".to_vec())]);
+
+        // The server's own voice goes to everyone, as player 0.
+        rig.server.send_voice(b"hello from the server");
+        let (se, ce) = rig.run(100);
+        assert!(voices(&se).is_empty());
+        for c in &ce {
+            assert_eq!(voices(c), vec![(SERVER, b"hello from the server".to_vec())]);
+        }
+
+        // Empty and oversize packets are not sent.
+        rig.clients[1].send_voice(&[]);
+        rig.clients[1].send_voice(&vec![1; MAX_VOICE_PACKET + 1]);
+        let (se, _) = rig.run(100);
+        assert!(voices(&se).is_empty());
     }
 
     // M8-HOST-04

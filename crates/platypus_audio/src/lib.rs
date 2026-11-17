@@ -763,6 +763,14 @@ pub trait Mixer {
     fn set_muted(&mut self, muted: bool);
     /// The microphone's level, whether it runs, and its last error (see [`Audio::mic_status`]).
     fn mic_status(&self) -> (f32, bool, String);
+    /// Plays a live feed (see [`Audio::play_live`]).
+    fn play_live(
+        &mut self,
+        id: ScriptId,
+        feed: LiveFeed,
+        track: Option<ScriptId>,
+        volume: f32,
+    ) -> Result<(), String>;
 }
 
 impl Mixer for Audio<DefaultBackend> {
@@ -784,6 +792,15 @@ impl Mixer for Audio<DefaultBackend> {
     }
     fn mic_status(&self) -> (f32, bool, String) {
         Audio::mic_status(self)
+    }
+    fn play_live(
+        &mut self,
+        id: ScriptId,
+        feed: LiveFeed,
+        track: Option<ScriptId>,
+        volume: f32,
+    ) -> Result<(), String> {
+        Audio::play_live(self, id, feed, track, volume)
     }
 }
 
@@ -810,6 +827,15 @@ impl Mixer for Audio<OfflineBackend> {
     }
     fn mic_status(&self) -> (f32, bool, String) {
         Audio::mic_status(self)
+    }
+    fn play_live(
+        &mut self,
+        id: ScriptId,
+        feed: LiveFeed,
+        track: Option<ScriptId>,
+        volume: f32,
+    ) -> Result<(), String> {
+        Audio::play_live(self, id, feed, track, volume)
     }
 }
 

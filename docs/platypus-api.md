@@ -313,6 +313,12 @@ The closure returns nothing.
 and scripts poll `Network.takeEvents()` and read or write fields by object id. The layers, text formats, event
 lines and the arena are in [multiplayer.md](multiplayer.md).
 
+## Voice chat (`Voice`)
+
+`platypus_engine_api::voice`: `start` / `stop`, mute, push to talk, input gain, per-player volume, mute and
+`isSpeaking`, and `attach(player, emitter)` to play a player's voice positionally. Opus over `Network`'s messages;
+see [multiplayer.md](multiplayer.md#voice-chat).
+
 ## Handles and the engine namespaces
 
 A handle (an engine id such as a GameObject, a component, a texture) is a `u64` on the compiled side (`Handle::to_raw`); `0` is

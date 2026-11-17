@@ -3046,6 +3046,7 @@ dependencies = [
  "platypus_math",
  "platypus_net",
  "platypus_scene",
+ "platypus_voice",
  "serde_json",
  "ts_api",
  "web_api",
@@ -3188,6 +3189,13 @@ dependencies = [
  "web_ui_react",
  "web_ui_rt",
  "web_ui_ts",
+]
+
+[[package]]
+name = "platypus_voice"
+version = "0.1.0"
+dependencies = [
+ "opus",
 ]
 
 [[package]]

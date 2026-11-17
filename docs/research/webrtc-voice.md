@@ -1,66 +1,59 @@
-# WebRTC voice (step 3)
+# Voice chat (built)
 
-Status: design. Steps 1 and 2 (the data channels, `docs/steam-multiplayer.md` "Path C") are on `main`.
+Status: done (2026-11-17), except the checks listed under "Not covered". The user guide is `docs/multiplayer.md`
+"Voice chat".
 
 ## Goal
 
-Voice chat between the players of a `Network.startWebRtcServer` / `Network.connect("webrtc:<id>")` session:
-each player's microphone goes to the others, and each remote voice plays through Platypus's own mixer, so
-it can be positional (proximity chat), ducked, muted per player and put on a bus.
+Voice chat between the players of a `Network` session: each player's microphone goes to the others, and each
+remote voice plays through Platypus's own mixer, so it can be positional (proximity chat), muted per player and
+put on a bus.
 
-## What exists
+## What was dropped, and why
 
-- web-ui: microphone capture (`web_api_usermedia::microphone::open` gives a `web_api_mediastream::Track`),
-  `Track::audio_reader` (interleaved f32 samples, any rate), `Track::push_audio`, and Opus
-  (`crates/opus`: `Encoder` / `Decoder` over libopus; needs `OPUS_SRC`, see below). Its WebRTC layer
-  (`web_api_webrtc::media`: `Sending`, `receive`, `engine()`) is tied to its own `PeerShared`, task feed and
-  runtime, so Platypus does not reuse it; it reuses the pieces under it (`opus`, `mediastream`, `usermedia`) and
-  follows its numbers (Opus payload type 111, 48 kHz, 20 ms frames, VoIP application, 64 kbit/s, in-band FEC,
-  5 % expected loss).
-- `platypus_net_webrtc`: one `RTCPeerConnection` per peer with four negotiated data channels, its own tokio
-  runtime. The transport already signals through the lobby chat.
-- `platypus_audio`: the kira mixer with spatial emitters. It has no live-stream source yet.
+The first plan was one WebRTC media track (an Opus audio m-line) per peer connection. It does not work for a star
+topology: a client connects only to the server, so a track can carry only the server's view, never another
+client's voice. Relaying would have meant decoding and re-encoding on the server or building an SFU. Voice instead
+rides the host's own messages, which also makes it work over QUIC, Steam networking and WebRTC alike.
 
 ## Design
 
-1. **One connection, an audio m-line from the start.** When voice is on, each `run_peer` adds an Opus
-   audio transceiver (`sendrecv`) before the first offer is made, so no renegotiation is needed. A game that
-   does not ask for voice gets today's data-only SDP (a mic is never opened unasked).
-2. **Send:** a `VoiceSend` thread reads the mic track through an `AudioReader`, resamples to 48 kHz mono,
-   encodes 20 ms frames, and writes them to a `TrackLocalStaticSample` per peer. Voice-activity gating (silence
-   frames are not sent) and push-to-talk (`set_enabled`) sit in front of the encoder. One encoder, its packets
-   cloned to every peer.
-3. **Receive:** `on_track` starts a task per remote track: depacketised Opus is decoded (FEC / PLC on gaps)
-   into a jitter buffer (about 60 ms) and pushed into a per-player `Track` (`push_audio`).
-4. **Playback:** `platypus_audio` gets a live-stream source fed by an `AudioReader`, played on the voice bus
-   or an emitter. The game attaches a player's voice to a `GameObject` for positional sound; unattached it is
-   2D.
-5. **Rust owns it, scripts hold ids:** the script surface is player ids and numbers only.
-
-## Script API (decision needed)
-
-Recommended: a native namespace `Voice`: `Voice.start(options?)` / `stop()`, `setMuted(bool)`, `setPushToTalk(bool)`,
-`speaking(player)` (voice activity), `setVolume(player, v)`, `attach(player, gameObject)`, `inputDevices()` /
-`setInput(id)`, `inputGain`. Events: `speaking` / `silent` per player.
-
-Alternative: expose only the web APIs (`getUserMedia`, `RTCPeerConnection` tracks) and let games wire signalling and
-playback. Least Platypus code, but games would run their own connections beside `Network`'s.
+- **`platypus_voice`** (`Voice`): microphone samples (`push_input(rate, channels, samples)`) become 48 kHz mono,
+  pass a gate (RMS 0.004 with a 12-frame hangover, push-to-talk through `set_transmit`, `set_muted`,
+  `set_input_gain`), and are encoded as 20 ms Opus VoIP frames at 32 kbit/s with in-band FEC. `take_outgoing()`
+  hands the packets to the host. `receive(speaker, packet)` decodes into a per-speaker buffer (at most 0.5 s),
+  `read(speaker, out)` drains it; per-speaker volume and mute apply on read.
+- **Transport** (`platypus_net::NetHost`): `send_voice(packet)` and `NetEvent::Voice { speaker, bytes }`. A client
+  sends `[0x22, opus]` on `Channel::UnreliableSequenced` to the server; the server relays
+  `[0x22, speaker varint, opus]` to the other players (never back to the speaker) and reports it to its own game.
+  The server's own voice goes to everyone as speaker 0. Watchers are not relayed. Packets over `MAX_VOICE_PACKET`
+  (400 bytes) are not sent.
+- **Script API** (`platypus_engine_api::voice`, namespace `Voice`): `start`, `stop`, `isActive`, `lastError`,
+  `setMuted`, `isMuted`, `setTransmit` (push to talk), `setInputGain`, `isSpeaking(player)`, `isSelfSpeaking`,
+  `setVolume(player, v)`, `setPlayerMuted`, `attach(player, emitter)`, `detach`. Scripts hold player ids and
+  numbers only. `network::update` moves packets in and out and drops a leaver's buffer.
+- **Audio**: `LiveFeed::set_tap` / `clear_tap` (blocks pushed to a feed also go to a callback; the microphone feeds
+  voice from there) and `Mixer::play_live`. `platypus_app/src/voice_host.rs` opens the default microphone, plays
+  each speaker as mixer instance `0x7f000000 + player` (opening the mixer if the game plays no sound), and routes it
+  to the emitter or bus given to `attach`.
 
 ## Build requirement
 
-`web-ui`'s `opus` crate builds Firefox's libopus from `OPUS_SRC`. On this machine:
-`OPUS_SRC='C:\Users\quack\Desktop\ffvpx-src\gecko\media\libopus'` (verified: `cargo test -p opus` passes). It must be
-set for every build that includes voice; without it the `voice` feature reports "no Opus" at start-up instead of
-failing the build. The feature is off by default (the extra source and notice, `THIRD-PARTY-NOTICES.md`: BSD-3-Clause).
+web-ui's `opus` crate builds Firefox's libopus from `OPUS_SRC` (the `media/libopus` folder; on this machine
+`C:\Users\quack\Desktop\ffvpx-src\gecko\media\libopus`, set per command, never committed). Without it
+`Voice.start` / `Voice::new` report "no Opus" instead of the build failing. Licence: BSD-3-Clause
+(`THIRD-PARTY-NOTICES.md`).
 
 ## Tests
 
-- Opus round trip through the transport over loopback with a sine: the receiver's samples have the sender's
-  frequency (no microphone needed: a test `Track` fed with `push_audio`).
-- Gating and push-to-talk send nothing while silent; a gap is concealed, not a click.
-- Two threads over the in-memory lobby (as `M8-RTC-21`), voice on both, each hears the other's sine.
+`M8-VOX-01..05` (codec, gate, push-to-talk, buffers, garbage, gain), `07..08` (script namespace), `09` (relay),
+`10` (mixer hand-off), `11` manual (real devices). See `TESTS.md`.
 
 ## Not covered
 
-Echo cancellation and noise suppression (a microphone near speakers will echo; headphones assumed), group
-mixing on the server (each player sends to each other directly: fine to about 8 players), TURN relays.
+- A real microphone and speakers (no automated test can).
+- Echo cancellation and noise suppression (headphones assumed).
+- Packet-loss concealment: a lost packet is a gap.
+- Proximity or team filtering on the server: each voice goes to all other players; positional playback is done by
+  the receiver with `attach`.
+- Microphone device choice, TURN relays, webcam (would need web-ui media tracks).

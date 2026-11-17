@@ -164,9 +164,20 @@ pub fn has_host() -> bool {
 pub fn update(now: Duration) {
     with(|s| {
         let Some(host) = s.host.as_mut() else { return };
+        for packet in crate::voice::pending_packets() {
+            host.send_voice(&packet);
+        }
         let events = host.update(now);
         for e in events {
-            s.lines.push(event_line(&e));
+            match &e {
+                // Voice never reaches scripts as an event: the codec plays it.
+                NetEvent::Voice { speaker, bytes } => crate::voice::receive(*speaker, bytes),
+                NetEvent::PlayerLeft { player } | NetEvent::PlayerDropped { player } => {
+                    crate::voice::player_gone(*player);
+                    s.lines.push(event_line(&e));
+                }
+                _ => s.lines.push(event_line(&e)),
+            }
         }
     });
 }
@@ -210,6 +221,8 @@ fn event_line(e: &NetEvent) -> String {
             prefab,
             &n(u64::from(*owner)),
         ]),
+        // Taken by `update` before it gets here.
+        NetEvent::Voice { .. } => String::new(),
         NetEvent::Despawned { id } => line(&["despawned", &n(*id)]),
         NetEvent::OwnerChanged { id, owner } => line(&["owner", &n(*id), &n(u64::from(*owner))]),
         NetEvent::Rpc {

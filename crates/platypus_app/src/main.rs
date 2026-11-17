@@ -68,6 +68,7 @@ pub(crate) mod sync_profile;
 mod ui_frame;
 mod ui_inspector;
 mod video_prompt;
+mod voice_host;
 mod web_host;
 mod windows;
 pub(crate) mod world_view;
@@ -1380,9 +1381,15 @@ impl App {
     /// Lets audio progress and tells scripts which sounds finished (`__platypus_audio`).
     fn update_audio(&mut self, elapsed: f64) {
         self.native_audio_commands();
+        // Voice chat needs the mixer too, even when the game plays no sound of its own.
+        if voice_host::serve() && self.audio.is_none() {
+            let offline = self.offline;
+            self.audio = Some(platypus_audio::open_mixer(offline));
+        }
         let Some(mixer) = self.audio.as_mut() else {
             return;
         };
+        voice_host::pump(mixer.as_mut());
         mixer.advance(elapsed);
         let (level, running, error) = mixer.mic_status();
         platypus_engine_api::audio::set_mic_status(f64::from(level), running, &error);

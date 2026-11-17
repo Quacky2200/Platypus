@@ -2936,6 +2936,16 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-RTC-19 | Unit | `webrtc:<Steam id>` addresses are told apart from QUIC and `steam:` ones and read; bad ones are errors. |
 | M8-RTC-20 | Unit | Without Steam or a lobby, `Network.startWebRtcServer` is a plain error. |
 | M8-RTC-21 | Integration | Two players in a shared in-memory Steam lobby (a thread each) connect over WebRTC, their offer, answer and candidates travelling as lobby chat, and echo a message. |
+| M8-VOX-01 | Unit | A 44.1 kHz microphone sine goes through the codec (resampled to 48 kHz mono, Opus, decoded) and comes out at the same pitch. |
+| M8-VOX-02 | Unit | Silence is not sent; the gate hangs on for a few frames after speech stops. |
+| M8-VOX-03 | Unit | Push-to-talk off and mute send nothing and resume cleanly. |
+| M8-VOX-04 | Unit | A peer's volume and mute apply when read, and its buffer stays bounded (0.5 s). |
+| M8-VOX-05 | Unit | A garbled packet is ignored; the input gain scales the signal. |
+| M8-VOX-07 | Unit | `Voice` calls queue requests for the app, and with no codec installed do nothing (no panic). |
+| M8-VOX-08 | Unit | With a codec installed, `setMuted` / `isMuted` and `isSpeaking` / `isSelfSpeaking` work. |
+| M8-VOX-09 | Unit | `NetHost`: a client's voice reaches the server and the other client tagged with who spoke (not back to the speaker). |
+| M8-VOX-10 | Unit | The app drains a speaker's decoded voice into a mixer instance (0x7f000000 + player); a leaver's instance stops. |
+| M8-VOX-11 | Manual | Two players with real microphones and speakers (`examples/net-voice` once it exists): each hears the other, push-to-talk and mute work, `attach` makes a voice positional. |
 | M8-STM-08 | Manual | `platypus_steam` against the running Steam client (`PLATYPUS_STEAM_APP_ID=<your id> cargo test -p platypus_steam -- --ignored`): connects as that app and reports the app and user. |
 | M8-STM-09 | Unit | `project.json` `steam` is on only as an object with a non-zero numeric `appId`; `false`, `null`, `true`, `{}` and a text id leave it off. |
 | M8-NET-10 | Unit | A `Session` handshakes and exchanges messages in both directions over real QUIC with a pinned certificate. |

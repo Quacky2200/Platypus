@@ -26,6 +26,8 @@ const LATENCY: f64 = 0.06;
 /// Falling this far behind skips ahead.
 const MAX_LAG: f64 = 0.3;
 
+type Tap = Arc<dyn Fn(u32, &[f32]) + Send + Sync>;
+
 struct Ring {
     samples: VecDeque<f32>,
     /// The absolute index of `samples[0]`.
@@ -36,6 +38,9 @@ struct Ring {
 /// The samples a live sound plays, and its controls.
 pub struct LiveShared {
     ring: Mutex<Ring>,
+    /// Called with every pushed block (the feed's rate, the samples): voice chat sends the
+    /// microphone from here.
+    tap: Mutex<Option<Tap>>,
     stopped: AtomicBool,
     /// Linear gain, as `f32` bits.
     gain: AtomicU32,
@@ -56,6 +61,7 @@ impl LiveFeed {
                 base: 0,
                 rate: f64::from(rate.max(1)),
             }),
+            tap: Mutex::new(None),
             stopped: AtomicBool::new(false),
             gain: AtomicU32::new(1.0f32.to_bits()),
             level: AtomicU32::new(0),
@@ -69,6 +75,11 @@ impl LiveFeed {
         }
         let rms = (block.iter().map(|s| s * s).sum::<f32>() / block.len() as f32).sqrt();
         self.0.level.store(rms.to_bits(), Ordering::Relaxed);
+        let tap = self.0.tap.lock().ok().and_then(|t| t.clone());
+        if let Some(tap) = tap {
+            let rate = self.0.ring.lock().map_or(0, |r| r.rate as u32);
+            tap(rate, block);
+        }
         let Ok(mut ring) = self.0.ring.lock() else {
             return;
         };
@@ -77,6 +88,20 @@ impl LiveFeed {
         while ring.samples.len() > keep {
             ring.samples.pop_front();
             ring.base += 1;
+        }
+    }
+
+    /// Sends every block pushed from now on to `tap` as well, on the pushing thread.
+    pub fn set_tap(&self, tap: impl Fn(u32, &[f32]) + Send + Sync + 'static) {
+        if let Ok(mut t) = self.0.tap.lock() {
+            *t = Some(Arc::new(tap));
+        }
+    }
+
+    /// Stops sending blocks to the tap.
+    pub fn clear_tap(&self) {
+        if let Ok(mut t) = self.0.tap.lock() {
+            *t = None;
         }
     }
 

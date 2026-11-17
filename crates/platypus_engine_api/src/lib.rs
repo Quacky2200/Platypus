@@ -44,6 +44,7 @@ pub mod time;
 pub mod ui_inspector;
 pub mod ui_resources;
 pub mod ui_scale;
+pub mod voice;
 pub mod web_apis;
 pub mod window;
 
@@ -92,6 +93,7 @@ pub fn manifests() -> Vec<String> {
         log::log_api::MANIFEST.to_json(),
         log::console_api::MANIFEST.to_json(),
         network::network_api::MANIFEST.to_json(),
+        voice::voice_api::MANIFEST.to_json(),
         prefs::prefs_api::MANIFEST.to_json(),
         assets::assets_api::MANIFEST.to_json(),
         app::application_api::MANIFEST.to_json(),

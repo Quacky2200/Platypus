@@ -1,0 +1,16 @@
+# Copyright 2026 The Platypus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "platypus_voice"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Voice chat's codec side (docs/research/webrtc-voice.md): microphone samples to gated 20 ms Opus
+# packets, received packets to per-speaker buffers for the mixer. It knows no transport: the host
+# carries the packets as messages (`platypus_net::host`), so it works over QUIC, Steam and WebRTC.
+# libopus is built from `OPUS_SRC`; without it `Voice::new` says so.
+[dependencies]
+opus = { workspace = true }

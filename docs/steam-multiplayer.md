@@ -155,8 +155,8 @@ WebRTC on the loopback interface. Tests `M8-RTC-10..21` (all four channels, a se
 diversion, and two players in a Steam memory lobby connecting end to end).
 
 Limits: no STUN server is used by default, so only the same network or a forwarded UDP port works until
-`PLATYPUS_STUN` is set; it has not been checked across real routers or with two real Steam accounts; there is no
-voice yet (WebRTC media tracks, the next step). Games can also open data channels themselves
+`PLATYPUS_STUN` is set; it has not been checked across real routers or with two real Steam accounts; voice chat
+is a separate layer over the host's messages (`Voice`, [multiplayer.md](multiplayer.md#voice-chat)). Games can also open data channels themselves
 (`new RTCPeerConnection()`, `createDataChannel(..)`, test `M8-RTC-02`) through web-ui's `web_api`. Path A needs none
 of this, because Steam already is the signalling and the relay.
 

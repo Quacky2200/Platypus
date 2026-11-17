@@ -55,6 +55,7 @@ platypus_net = { path = "../platypus_net", default-features = false }
 platypus_net_quic = { path = "../platypus_net_quic" }
 # `Network.startWebRtcServer` / `connect("webrtc:<id>")`: data channels signalled through a Steam lobby.
 platypus_net_webrtc = { path = "../platypus_net_webrtc", optional = true }
+platypus_voice = { path = "../platypus_voice" }
 # The `Steam` namespace's real backend (app id, rich presence, achievements, lobbies).
 platypus_steam = { path = "../platypus_steam", optional = true }
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "KHR_materials_unlit", "KHR_materials_emissive_strength"] }
