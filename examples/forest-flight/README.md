@@ -95,16 +95,19 @@ platypus-app examples/forest-flight --bench --bench-input tools/bench/inputs/for
 
 | State (each also turns off the one before's option) | 1280x720 | 1920x1080 |
 |---|---|---|
-| Default (4x AA, shadows, grass, wind, cross-fade) | 2.68 ms (350 fps) | 2.59 ms (355 fps) |
-| 2x AA | 2.66 ms | 2.89 ms |
-| No AA | 2.77 ms | 2.95 ms |
-| No shadows | 2.40 ms | 2.11 ms |
-| No grass | 2.12 ms | 2.07 ms |
-| No wind | 1.89 ms | 1.91 ms |
-| No geometry levels of detail (all 2,350 trees at full detail) | 5.14 ms | 5.63 ms |
+| Default (4x AA, shadows, grass, wind, cross-fade) | 2.80 ms (357 fps) | 2.59 ms (386 fps) |
+| 2x AA | 2.67 ms | 2.83 ms |
+| No AA | 2.72 ms | 2.80 ms |
+| No shadows | 2.10 ms | 2.06 ms |
+| No grass | 1.95 ms | 1.91 ms |
+| No wind | 1.86 ms | 1.99 ms |
+| No geometry levels of detail (all 2,350 trees at full detail) | 4.19 ms | 4.34 ms |
+
+Means, with the depth pre-pass on (single runs: differences of a few tenths of a millisecond between rows are noise).
 
 - Resolution changes almost nothing: the frame is bound by the CPU (renderers, shadows' second pass over them, the sway).
-- **Geometry LOD with streaming is worth 2.7x** against building every tree at full detail (1.9 ms against 5.1 ms).
+- **Geometry LOD with streaming is worth 2.2x** against building every tree at full detail (1.9 ms against 4.2 ms; 2.7x before
+  the depth pre-pass, which made the full-detail case cheaper).
 - The single biggest costs left are shadows (0.3 to 0.8 ms: a second pass over the casters) and the sway (0.2 ms).
 
 **Popping**, measured: `tools/bench/make_pop_input.py` writes a bench input of one-frame segments, `--bench-shots` saves a
