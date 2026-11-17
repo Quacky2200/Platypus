@@ -1,3 +1,6 @@
+# Copyright 2026 The Platypus Authors
+# SPDX-License-Identifier: Apache-2.0
+
 """Summarise tools/bench/forest_prepass.sh output: mean of each segment's median / p99 / max per mode."""
 import json, sys, glob, os, re
 from collections import defaultdict

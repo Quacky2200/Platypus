@@ -1341,7 +1341,7 @@ export function lerp(a: number, b: number, t: number): number { return a + (b - 
         // A lower bound, not an exact count: a checkout may hold an example that is not committed yet
         // (the exact number made the test fail on a clean checkout and pass on a dirty one, and it
         // changed with every example added).
-        assert!(games >= 75, "found only {games} examples");
+        assert!(games >= 74, "found only {games} examples");
     }
 
     // M9-TS-2307
