@@ -24,6 +24,9 @@ const RPC_TO_CLIENT: u8 = 0x21;
 /// A voice packet: from a client `[VOICE, opus..]`, relayed to the others (and given to the
 /// server's game) as `[VOICE, speaker, opus..]`.
 const VOICE: u8 = 0x22;
+/// `[VOICE_GONE, player]`: the server tells the others a player left, so a client's list of who
+/// can be heard does not keep them forever (a client otherwise only hears of a player by their voice).
+const VOICE_GONE: u8 = 0x23;
 /// The most a voice packet carries (one 20 ms Opus frame is under 200 bytes).
 pub const MAX_VOICE_PACKET: usize = 400;
 const MAX_RPC_ARGS: u64 = 16;
@@ -93,6 +96,10 @@ pub enum NetEvent {
     Voice {
         speaker: PlayerId,
         bytes: Vec<u8>,
+    },
+    /// A client is told another player left (only for voice's list of who can be heard).
+    VoiceGone {
+        speaker: PlayerId,
     },
     /// An RPC arrived (on the server: from `from`; on a client: from the server, 0).
     Rpc {
@@ -386,6 +393,7 @@ impl<T: Transport> NetHost<T> {
                 if let Half::Server(rep) = &mut self.half {
                     rep.remove_player(player);
                 }
+                self.announce_gone(player);
                 out.push(NetEvent::PlayerDropped { player });
             }
             SessionEvent::PlayerLeft { player } => {
@@ -393,6 +401,7 @@ impl<T: Transport> NetHost<T> {
                     rep.remove_player(player);
                 }
                 self.rpc_window.remove(&player);
+                self.announce_gone(player);
                 out.push(NetEvent::PlayerLeft { player });
             }
             SessionEvent::Connected {
@@ -441,6 +450,17 @@ impl<T: Transport> NetHost<T> {
         }
     }
 
+    /// Tells the remaining players (server only) that `player` is gone.
+    fn announce_gone(&mut self, player: PlayerId) {
+        if !self.is_server() {
+            return;
+        }
+        let mut w = Writer::new();
+        w.u8(VOICE_GONE).varint(u64::from(player));
+        self.session
+            .broadcast(Channel::Reliable, &w.finish(), Some(player));
+    }
+
     fn on_voice(&mut self, from: PlayerId, bytes: &[u8], out: &mut Vec<NetEvent>) {
         if bytes.len() > MAX_VOICE_PACKET + 6 {
             return;
@@ -480,6 +500,14 @@ impl<T: Transport> NetHost<T> {
     fn on_message(&mut self, from: PlayerId, bytes: &[u8], now: Time, out: &mut Vec<NetEvent>) {
         match bytes.first().copied() {
             Some(VOICE) => self.on_voice(from, bytes, out),
+            Some(VOICE_GONE) if !self.is_server() => {
+                if let Some(speaker) = Reader::new(&bytes[1..])
+                    .varint()
+                    .and_then(|s| PlayerId::try_from(s).ok())
+                {
+                    out.push(NetEvent::VoiceGone { speaker });
+                }
+            }
             Some(RPC_TO_SERVER) if self.is_server() => self.on_server_rpc(from, bytes, now, out),
             Some(RPC_TO_CLIENT) if !self.is_server() => match parse_rpc(&self.schema, bytes) {
                 Some((def, id, args)) if def.target != RpcTarget::Server => {
@@ -813,6 +841,22 @@ mod tests {
         rig.clients[1].send_voice(&vec![1; MAX_VOICE_PACKET + 1]);
         let (se, _) = rig.run(100);
         assert!(voices(&se).is_empty());
+    }
+
+    // M8-VOX-13
+    #[test]
+    fn the_other_clients_are_told_when_a_player_leaves() {
+        let mut rig = Rig::new(2);
+        rig.run(300);
+        drop(rig.clients.remove(0));
+        let (_, ce) = rig.run(300);
+        assert!(
+            ce[0]
+                .iter()
+                .any(|e| matches!(e, NetEvent::VoiceGone { speaker: 1 })),
+            "{:?}",
+            ce[0]
+        );
     }
 
     // M8-HOST-04

@@ -172,6 +172,7 @@ pub fn update(now: Duration) {
             match &e {
                 // Voice never reaches scripts as an event: the codec plays it.
                 NetEvent::Voice { speaker, bytes } => crate::voice::receive(*speaker, bytes),
+                NetEvent::VoiceGone { speaker } => crate::voice::player_gone(*speaker),
                 NetEvent::PlayerLeft { player } | NetEvent::PlayerDropped { player } => {
                     crate::voice::player_gone(*player);
                     s.lines.push(event_line(&e));
@@ -222,7 +223,7 @@ fn event_line(e: &NetEvent) -> String {
             &n(u64::from(*owner)),
         ]),
         // Taken by `update` before it gets here.
-        NetEvent::Voice { .. } => String::new(),
+        NetEvent::Voice { .. } | NetEvent::VoiceGone { .. } => String::new(),
         NetEvent::Despawned { id } => line(&["despawned", &n(*id)]),
         NetEvent::OwnerChanged { id, owner } => line(&["owner", &n(*id), &n(u64::from(*owner))]),
         NetEvent::Rpc {
