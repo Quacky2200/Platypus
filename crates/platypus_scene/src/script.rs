@@ -9,7 +9,7 @@
 //! [`ScriptScene::take_batch`]. Objects the engine creates for scripts (the starting
 //! components' objects) take ids from 2^30 up, so they never meet script ids.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use glam::{Quat, Vec3};
 use platypus_core::Value;

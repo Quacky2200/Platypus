@@ -1331,20 +1331,29 @@ for GameObjects and scene serialization (M5.a/b), which it reuses — see "Hot r
       (above); per-light range culling done (with frustum culling); per-light
       range culling (skip lights whose range doesn't reach the view); shadow distance per
       light; particle systems and sprites culled by distance too
+      (`Light.shadowDistance` done 2026-11-09, `M5-CUL-03`; sprites and particles already
+      follow `layerCullDistances`)
     - [x] Frustum culling (`world/cull.rs`): meshes by their local bounds (kept per
       uploaded mesh) moved by their model, quads (sprites, particles, panels) by the unit
       quad, point and spot lights by the sphere they reach; every view, mirror and probe
       face. Casters out of view still go into the shadow map. `WorldRenderer::stats()`
       counts drawn and culled meshes, quads and lights (`M5-CUL-01`, `M5-CUL-02`)
-    - [ ] Later: skip casters outside the shadow map's box too; cull whole particle
+    - [x] Shadow casters are culled per cascade and per point-light face (2026-11-14): each layer draws only the
+      casters that reach its own volume (`forest-flight`, near trees)
+    - [ ] Later: cull whole particle
       systems by their bounds before building quads; expose the stats to scripts
     - [x] LOD groups (Unity's `LODGroup`): `setLODs` / `getLODs` / `forceLOD` / `size`;
       each camera shows one level's MeshRenderers by the group's screen-relative height
       (perspective or orthographic), nothing below the last level;
       `QualitySettings.lodBias` per level (Low 0.4, Medium 0.7, High 1, Ultra 2); trees in
       `examples/layers` (`M5-LOD-01`, `M5-LOD-02`)
-    - [ ] LOD cross-fade (dithered) and `QualitySettings.maximumLODLevel`; bounds-based
-      group size and reference point (now the object's origin and a given size)
+    - [x] `QualitySettings.maximumLodLevel` (2026-11-09; named `maximumLodLevel` by the
+      macro's casing, `M5-LOD-03`)
+    - [x] LOD cross-fade (2026-11-09): `LODGroup.fadeTransitionWidth` dithers two levels
+      into each other under a transition height (screen-space noise, complementary, no
+      time state); shadows still cast from both levels (`M5-LOD-04`, `M5-LOD-05`)
+    - [x] Bounds-based group size and reference point (`LODGroup.autoSize`, 2026-11-09, `M5-LOD-06`; was the object's origin and a
+      given size)
     - [ ] Occlusion culling later (GPU depth pyramid / Hi-Z), for big scenes
 - [x] **M5.d** The rest of scene, assets and rendering (done 2026-10-17; the unticked items
   below are follow-ups for later):
@@ -1626,6 +1635,12 @@ Research and design: [docs/research/networking-and-files.md](docs/research/netwo
 ## M7 — Lighting
 
 - [ ] Baked lighting (lightmaps), light and reflection probes
+  - [x] Probe bake (2026-11-09, `docs/baking.md`): `Lightmapping.bake()`, a CPU path tracer
+    (`platypus_bake`) filling a grid of ambient cubes from `contributeGi` meshes and `bakeMode:
+    "baked"` lights with sky and bounced light, sampled in `world.wgsl`; `M7-BAKE-01..10`
+  - [ ] UV lightmaps (a second UV set, an unwrapper, an atlas per mesh), saving a bake with the
+    scene, baked specular (mixed lights), baked reflection probes saved to disk (`refreshMode:
+    "once"` captures at start)
 - [ ] Global illumination: bounced light and colour bleeding computed, not faked with bounce
   lights (`Light.bounceIntensity`, Unity's): baked with the lightmaps first, then a realtime
   approximation (virtual point lights from shadow-map hits, or probe volumes); the Cornell

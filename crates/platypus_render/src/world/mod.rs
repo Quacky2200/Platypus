@@ -12,17 +12,20 @@
 //! they blend over what's behind them. Textures are either the frame's (UI panels,
 //! passed to each render) or kept by the renderer ([`WorldRenderer::set_texture`]).
 
+pub mod baked;
 pub mod bloom;
 mod bone_pack;
 pub mod cull;
 pub mod environment;
 mod fill;
+pub mod frame_times;
 mod fxaa;
 pub mod mesh;
 pub mod pipeline;
 mod post;
 mod shadows;
 pub mod texture;
+mod tiles;
 mod upscale;
 mod volume;
 
@@ -371,6 +374,20 @@ pub struct Shadows {
     pub soft: bool,
     /// 0 (none) to 1 (fully dark where shadowed).
     pub strength: f32,
+    /// How far from the camera this light still casts shadows, in metres (0: as far as
+    /// the quality's shadow distance; a spot or point light counts its range, so one
+    /// whose lit sphere is wholly past it casts none).
+    pub distance: f32,
+}
+
+impl Default for Shadows {
+    fn default() -> Self {
+        Self {
+            soft: false,
+            strength: 1.0,
+            distance: 0.0,
+        }
+    }
 }
 
 /// One mesh drawn in the world.
@@ -411,6 +428,8 @@ pub struct MeshInstance {
     pub alpha_cutoff: f32,
     /// Draws its back faces too (leaves, cloth, open meshes), lit from that side.
     pub double_sided: bool,
+    /// Dithers away inside this many metres of the camera (0: never): leaf cards at the nose.
+    pub near_fade: f32,
     /// A skinned mesh's bones: the first of its matrices in [`WorldView::bones`] and how
     /// many. Its vertices go through them (`model` is then ignored: bones are in world
     /// space).
@@ -418,6 +437,10 @@ pub struct MeshInstance {
     /// Non-zero: report whether it was seen this frame ([`WorldRenderer::seen`]), drawn by a
     /// view or into a shadow map. Animation culling asks.
     pub visibility_key: u32,
+    /// LOD cross-fade: the share of its pixels drawn, dithered (1: all). The level fading
+    /// in sets `lod_fade_in` so the two levels' pixels never overlap or leave gaps.
+    pub lod_fade: f32,
+    pub lod_fade_in: bool,
 }
 
 impl Default for MeshInstance {
@@ -441,13 +464,24 @@ impl Default for MeshInstance {
             mode: RenderMode::Opaque,
             alpha_cutoff: 0.5,
             double_sided: false,
+            near_fade: 0.0,
             bones: None,
             visibility_key: 0,
+            lod_fade: 1.0,
+            lod_fade_in: false,
         }
     }
 }
 
 impl MeshInstance {
+    /// `GpuMesh::layer.w`: the LOD dither share in 0..=255, bit 8 for the level fading in, and in
+    /// bits 9 to 16 the near fade distance in tenths of a metre (to 25.5 m).
+    fn lod_fade_bits(&self) -> u32 {
+        (self.lod_fade.clamp(0.0, 1.0) * 255.0).round() as u32
+            | (u32::from(self.lod_fade_in) << 8)
+            | ((self.near_fade * 10.0).round().clamp(0.0, 255.0) as u32) << 9
+    }
+
     /// Drawn in the see-through pass (blended back to front) rather than the opaque one.
     pub fn blended(&self) -> bool {
         self.glow != MeshGlow::None
@@ -573,6 +607,9 @@ pub struct WorldView {
     pub fog_volumes: Vec<FogVolume>,
     /// Whose exposure the view uses (its camera's id): each camera adapts on its own.
     pub exposure_key: u32,
+    /// Meshes the host left out because they are out of this view (counted as culled in
+    /// [`WorldStats`]).
+    pub precull: u32,
     /// A deck of cloud drawn with the background (HDRP's cloud layer): behind everything, so
     /// distance fog doesn't hide it (`None`: none).
     pub clouds: Option<CloudLayer>,
@@ -883,6 +920,7 @@ impl WorldView {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
         }
     }
@@ -971,6 +1009,9 @@ mod map_flags {
     pub const DETAIL: u32 = 32;
 }
 
+/// Views with at least this many lights use tiled light lists.
+const TILED_LIGHTS_MIN: usize = 8;
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuLight {
@@ -1032,6 +1073,15 @@ struct GpuGlobals {
     cloud_color: [f32; 4],
     /// xy: the wind's offset; z: the fade distance; w: 1 when on.
     cloud_move: [f32; 4],
+    /// Baked lighting: xyz the first probe's position, w 1 when on (all zero: off).
+    bake_min: [f32; 4],
+    /// x: 1 / the probe spacing.
+    bake_scale: [f32; 4],
+    /// xyz: probes along each axis.
+    bake_dims: [f32; 4],
+    /// Clustered lights: x the tile's edge in pixels, y tiles across, z depth slices (0: this
+    /// view loops over every light), w tiles down.
+    tiles: [f32; 4],
     local_fogs: [GpuFogVolume; MAX_FOG_VOLUMES],
 }
 
@@ -1185,6 +1235,10 @@ struct Pipelines {
     /// Double-sided materials: both faces drawn.
     mesh_double: wgpu::RenderPipeline,
     mesh_blend_double: wgpu::RenderPipeline,
+    /// The depth pre-pass (colour masked off), one- and double-sided, and the main pass's opaque
+    /// meshes after it: depth equal or nearer, no writes.
+    mesh_depth: [wgpu::RenderPipeline; 2],
+    mesh_after: [wgpu::RenderPipeline; 2],
     /// Skinned meshes: opaque, see-through, each one- or double-sided.
     skinned: [wgpu::RenderPipeline; 4],
 }
@@ -1267,6 +1321,18 @@ pub struct WorldRenderer {
     /// Mirrors' reflection textures, by mirror, with their sizes.
     reflection_targets: Vec<Option<(wgpu::TextureView, (u32, u32))>>,
     env_sampler: wgpu::Sampler,
+    /// Pixels loop over their screen tile's lights rather than all of a view's (views with
+    /// several lights); off only to compare the two.
+    pub tiled_lights: bool,
+    /// Draw the opaque and cut-out meshes' depth first, so the main pass shades each pixel once
+    /// (overdraw of leaf cards, overlapping lights). On; `PLATYPUS_DEPTH_PREPASS=0` turns it off.
+    pub depth_prepass: bool,
+    /// A one-word buffer bound where a view has no tiled light lists.
+    dummy_storage: wgpu::Buffer,
+    /// The baked light probes in use ([`WorldRenderer::set_baked`]) and the stand-in bound
+    /// when there are none.
+    baked: Option<baked::BakedGpu>,
+    baked_placeholder: wgpu::TextureView,
     /// How bright reflections and sky light are (Unity's `reflectionIntensity`).
     pub environment_intensity: f32,
     /// Ambient light from the sky (Unity's `ambientMode` skybox) rather than each view's
@@ -1431,6 +1497,9 @@ impl WorldRenderer {
                 ),
                 // Skinned meshes' bone matrices.
                 storage_entry(4, wgpu::ShaderStages::VERTEX),
+                // Tiled lights: each tile's range into the list, then the list (the fragment
+                // stage has four storage buffers to spend: meshes, lights, this and the shadows').
+                storage_entry(5, wgpu::ShaderStages::FRAGMENT),
             ],
         });
         // A draw's textures: the main one and its sampler, then the material's maps
@@ -1514,6 +1583,17 @@ impl WorldRenderer {
                     binding: 3,
                     visibility: lit,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                // Baked light probes.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: lit,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
                     count: None,
                 },
             ],
@@ -1730,6 +1810,11 @@ impl WorldRenderer {
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             }),
+            tiled_lights: true,
+            depth_prepass: std::env::var("PLATYPUS_DEPTH_PREPASS").map_or(true, |v| v != "0"),
+            dummy_storage: Self::storage::<u32>(gpu, "world dummy", 1),
+            baked: None,
+            baked_placeholder: baked::placeholder(gpu),
             environment_intensity: 1.0,
             ambient_from_sky: true,
             texture_layout,
@@ -2258,6 +2343,19 @@ impl WorldRenderer {
         }
     }
 
+    /// Lights surfaces with baked light probes in place of the ambient colour or the sky's
+    /// light (`None`: back to those). Returns false, changing nothing, for a grid too wide
+    /// for a texture ([`baked::fits`]). The same `id` is not uploaded twice.
+    pub fn set_baked(&mut self, gpu: &Gpu, baked: Option<&baked::BakedLighting>) -> bool {
+        match baked {
+            None => self.baked = None,
+            Some(b) if !baked::fits(&b.data) => return false,
+            Some(b) if self.baked.as_ref().is_some_and(|g| g.id == b.id) => {}
+            Some(b) => self.baked = Some(baked::upload(gpu, b.id, &b.data, false)),
+        }
+        true
+    }
+
     pub fn sky(&self) -> Option<&Sky> {
         self.sky.as_ref()
     }
@@ -2343,28 +2441,32 @@ impl WorldRenderer {
             skinned: bool,
             range: Range<u32>,
         }
+        frame_times::mark("shadows: before");
         let mut instances: Vec<GpuMesh> = Vec::new();
-        let mut runs_by_mask: Vec<(u32, Vec<ShadowRun>)> = Vec::new();
         // A caster outside every layer of its lights (what lies before a layer's near plane
         // still casts into it) leaves the maps as they are.
         let layers = Self::shadow_layers(&plan);
+        // Skinned cut-outs cast solid shadows.
+        let cutout = |m: &MeshInstance| m.mode == RenderMode::Cutout && m.bones.is_none();
+        // Per culling mask: the casters sorted by mesh (and cut-out material), each with its box.
+        type Caster<'a> = (&'a MeshInstance, Option<(Vec3, Vec3)>);
+        let mut casters_by_mask: Vec<(u32, Vec<Caster>)> = Vec::new();
         for &mask in &masks {
-            let mut casters: Vec<&MeshInstance> = view
+            let mut casters: Vec<Caster> = view
                 .meshes
                 .iter()
                 .filter(|m| self.meshes.contains_key(&m.mesh))
                 .filter(|m| m.cast_shadows && !m.blended() && in_mask(mask, m.layer))
-                .filter(|m| {
-                    self.world_box(view, m).is_none_or(|(lo, hi)| {
+                .map(|m| (m, self.world_box(view, m)))
+                .filter(|(_, b)| {
+                    b.is_none_or(|(lo, hi)| {
                         layers.iter().any(|(f, light)| {
                             light.culling_mask == mask && f.aabb_past_near(lo, hi)
                         })
                     })
                 })
                 .collect();
-            // Skinned cut-outs cast solid shadows.
-            let cutout = |m: &MeshInstance| m.mode == RenderMode::Cutout && m.bones.is_none();
-            casters.sort_by_key(|m| {
+            casters.sort_by_key(|(m, _)| {
                 (
                     m.mesh,
                     m.bones.is_some(),
@@ -2372,55 +2474,80 @@ impl WorldRenderer {
                     cutout(m).then(|| m.material_key()),
                 )
             });
-            let mut runs: Vec<ShadowRun> = Vec::new();
-            for m in casters {
-                let i = instances.len() as u32;
-                instances.push(GpuMesh {
-                    model: m.model.to_cols_array_2d(),
-                    color: m.color,
-                    tiling: m.tiling,
-                    maps: [
-                        0.0,
-                        0.0,
-                        m.alpha_cutoff,
-                        m.bones.map_or(0.0, |run| {
-                            (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
-                        }),
-                    ],
-                    ..Zeroable::zeroed()
-                });
-                let key = if cutout(m) {
-                    m.material_key()
-                } else {
-                    MaterialKey::default()
-                };
-                match runs.last_mut() {
-                    Some(r)
-                        if r.mesh == m.mesh
-                            && r.cutout == cutout(m)
-                            && r.skinned == m.bones.is_some()
-                            && r.material == key
-                            && r.range.end == i =>
-                    {
-                        r.range.end += 1
-                    }
-                    _ => runs.push(ShadowRun {
-                        mesh: m.mesh,
-                        material: key,
-                        cutout: cutout(m),
-                        skinned: m.bones.is_some(),
-                        range: i..i + 1,
-                    }),
-                }
-            }
-            runs_by_mask.push((mask, runs));
+            casters_by_mask.push((mask, casters));
         }
+        // Each layer (a cascade of the sun, a face of a point light) draws only the casters that reach
+        // its own volume: a tree outside a cascade's box is not drawn into that cascade.
+        let mut runs_by_layer: Vec<(u32, Vec<ShadowRun>)> = Vec::new();
+        for slot in &plan.slots {
+            let casters = &casters_by_mask
+                .iter()
+                .find(|(mask, _)| *mask == slot.light.culling_mask)
+                .expect("made above")
+                .1;
+            let count = if slot.first < shadows::MAX_CASCADES {
+                plan.cascades
+            } else if slot.light.kind == LightKind::Point {
+                6
+            } else {
+                1
+            };
+            for matrix in slot.first..slot.first + count {
+                let frustum = cull::Frustum::from_view_proj(plan.matrices[matrix as usize]);
+                let mut runs: Vec<ShadowRun> = Vec::new();
+                for (m, bounds) in casters {
+                    if bounds.is_some_and(|(lo, hi)| !frustum.aabb_past_near(lo, hi)) {
+                        continue;
+                    }
+                    let i = instances.len() as u32;
+                    instances.push(GpuMesh {
+                        model: m.model.to_cols_array_2d(),
+                        color: m.color,
+                        tiling: m.tiling,
+                        maps: [
+                            0.0,
+                            0.0,
+                            m.alpha_cutoff,
+                            m.bones.map_or(0.0, |run| {
+                                (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
+                            }),
+                        ],
+                        ..Zeroable::zeroed()
+                    });
+                    let key = if cutout(m) {
+                        m.material_key()
+                    } else {
+                        MaterialKey::default()
+                    };
+                    match runs.last_mut() {
+                        Some(r)
+                            if r.mesh == m.mesh
+                                && r.cutout == cutout(m)
+                                && r.skinned == m.bones.is_some()
+                                && r.material == key
+                                && r.range.end == i =>
+                        {
+                            r.range.end += 1
+                        }
+                        _ => runs.push(ShadowRun {
+                            mesh: m.mesh,
+                            material: key,
+                            cutout: cutout(m),
+                            skinned: m.bones.is_some(),
+                            range: i..i + 1,
+                        }),
+                    }
+                }
+                runs_by_layer.push((matrix, runs));
+            }
+        }
+        frame_times::mark("shadows: cull");
         self.stats.shadow_casters = instances.len();
         Self::upload(gpu, &mut self.shadow_casters, "shadow casters", &instances);
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         // Cut-out casters need their textures.
         let mut groups: HashMap<MaterialKey, wgpu::BindGroup> = HashMap::new();
-        for key in runs_by_mask
+        for key in runs_by_layer
             .iter()
             .flat_map(|(_, runs)| runs.iter().map(|r| r.material))
             .chain(std::iter::once(MaterialKey::default()))
@@ -2478,15 +2605,14 @@ impl WorldRenderer {
                     binding: 4,
                     resource: self.bones.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.dummy_storage.as_entire_binding(),
+                },
             ],
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         for slot in &plan.slots {
-            let runs = &runs_by_mask
-                .iter()
-                .find(|(mask, _)| *mask == slot.light.culling_mask)
-                .expect("made above")
-                .1;
             let layers: Vec<(u32, &wgpu::TextureView)> = if slot.first < shadows::MAX_CASCADES {
                 (0..plan.cascades)
                     .map(|c| (c, &self.sun_shadows.layers[c as usize]))
@@ -2509,6 +2635,11 @@ impl WorldRenderer {
             };
             for (matrix, target) in layers {
                 self.stats.shadow_maps += 1;
+                let runs = &runs_by_layer
+                    .iter()
+                    .find(|(m, _)| *m == matrix)
+                    .expect("made above")
+                    .1;
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("world shadow map"),
                     color_attachments: &[],
@@ -2543,7 +2674,9 @@ impl WorldRenderer {
                 }
             }
         }
+        frame_times::mark("shadows: encode");
         gpu.queue.submit([encoder.finish()]);
+        frame_times::mark("shadows: submit");
         self.shadow_plan = plan;
     }
 
@@ -2791,6 +2924,56 @@ impl WorldRenderer {
                     (less, false),
                     blend,
                 ),
+                mesh_depth: [Some(wgpu::Face::Back), None].map(|cull| {
+                    gpu.device
+                        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                            label: Some("world depth pre-pass"),
+                            layout: Some(layout),
+                            vertex: wgpu::VertexState {
+                                module,
+                                entry_point: Some("vs_mesh"),
+                                compilation_options: Default::default(),
+                                buffers: &[Some(vertex_layout.clone())],
+                            },
+                            primitive: wgpu::PrimitiveState {
+                                cull_mode: cull,
+                                ..Default::default()
+                            },
+                            depth_stencil: Some(wgpu::DepthStencilState {
+                                format: DEPTH_FORMAT,
+                                depth_write_enabled: Some(true),
+                                depth_compare: Some(less),
+                                stencil: Default::default(),
+                                bias: Default::default(),
+                            }),
+                            multisample: wgpu::MultisampleState {
+                                count: samples,
+                                ..Default::default()
+                            },
+                            fragment: Some(wgpu::FragmentState {
+                                module,
+                                entry_point: Some("fs_mesh_depth"),
+                                compilation_options: Default::default(),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format,
+                                    blend: None,
+                                    write_mask: wgpu::ColorWrites::empty(),
+                                })],
+                            }),
+                            multiview_mask: None,
+                            cache: None,
+                        })
+                }),
+                mesh_after: [Some(wgpu::Face::Back), None].map(|cull| {
+                    make(
+                        "world meshes after the depth pre-pass",
+                        ("vs_mesh", "fs_mesh"),
+                        &[Some(vertex_layout.clone())],
+                        cull,
+                        (less_equal, false),
+                        blend,
+                    )
+                }),
                 skinned: [
                     (Some(wgpu::Face::Back), true),
                     (None, true),
@@ -3321,6 +3504,7 @@ impl WorldRenderer {
         // Mirrors and probes render without MSAA.
         let wanted = if final_pass { self.msaa } else { 1 };
         let samples = Self::supported_samples(gpu, color_format, wanted);
+        frame_times::begin();
         let pipelines = self.pipelines(gpu, color_format, samples);
         let depth = self.depth_view(gpu, size, samples);
         let msaa = (samples > 1).then(|| self.msaa_target(gpu, size, color_format, samples));
@@ -3329,6 +3513,7 @@ impl WorldRenderer {
             self.redraw_sky(gpu);
         }
 
+        frame_times::mark("setup");
         // Everything for every view in shared buffers, with runs per view: opaque meshes
         // (grouped by mesh), then see-through meshes and quads back to front.
         let mut quads: Vec<GpuQuad> = Vec::new();
@@ -3411,7 +3596,7 @@ impl WorldRenderer {
                             RenderMode::Fade => 2,
                             RenderMode::Transparent => 3,
                         },
-                        0,
+                        m.lod_fade_bits(),
                     ],
                     specular: m.specular.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]),
                     maps: [
@@ -3635,7 +3820,7 @@ impl WorldRenderer {
                 .map(|(_, r)| r.range.len())
                 .sum::<usize>();
             self.stats.meshes += drawn;
-            self.stats.culled_meshes += all_meshes - drawn;
+            self.stats.culled_meshes += all_meshes - drawn + view.precull as usize;
             self.stats.quads += drawn_quads;
             self.stats.culled_quads += view.quads.len() - drawn_quads;
             self.stats.fog_culled += fog_hid.get();
@@ -3699,6 +3884,7 @@ impl WorldRenderer {
             }));
             per_view.push((opaque_runs, blended, first_light..lights.len() as u32, kept));
         }
+        frame_times::mark("pack");
         Self::upload(gpu, &mut self.quads, "world quads", &quads);
         // Gizmo lines, every view's after the one before.
         let mut line_ranges = Vec::with_capacity(views.len());
@@ -3765,6 +3951,7 @@ impl WorldRenderer {
                 .write_buffer(&self.strokes, 0, bytemuck::cast_slice(&all_strokes));
         }
         Self::upload(gpu, &mut self.mesh_instances, "world meshes", &meshes);
+        frame_times::mark("upload");
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         self.stats.bones = self.bone_pack.get_mut().len();
         if self.globals.size() < self.stride * views.len().max(1) as u64 {
@@ -3793,6 +3980,38 @@ impl WorldRenderer {
                     .unwrap_or(1.0)
             })
             .collect();
+        // Tiled light lists, for views with several lights (a pixel then loops over its tile's).
+        let tile_data: Vec<Option<tiles::Tiles>> = views
+            .iter()
+            .enumerate()
+            .map(|(i, view)| {
+                let slice = &lights[per_view[i].2.start as usize..per_view[i].2.end as usize];
+                if !self.tiled_lights || slice.len() < TILED_LIGHTS_MIN {
+                    return None;
+                }
+                let px = viewport_px(view.viewport, size)?;
+                let items: Vec<tiles::TileLight> = slice
+                    .iter()
+                    .map(|l| tiles::TileLight {
+                        // Kind 0 is directional; the rest reach as far as their range.
+                        sphere: (l.position[3] > 0.5).then(|| {
+                            (
+                                Vec3::new(l.position[0], l.position[1], l.position[2]),
+                                l.direction[3],
+                            )
+                        }),
+                    })
+                    .collect();
+                Some(tiles::build(
+                    &items,
+                    view.camera.view_proj,
+                    view.camera.position,
+                    view.camera.forward,
+                    [px[0] as f32, px[1] as f32, px[2] as f32, px[3] as f32],
+                ))
+            })
+            .collect();
+        frame_times::mark("tiles");
         for (i, view) in views.iter().enumerate() {
             let c = view.camera.clear;
             let p = view.camera.position;
@@ -3827,7 +4046,20 @@ impl WorldRenderer {
             };
             globals.set_fog(self.pipeline_fog(view.fog).as_ref());
             globals.set_clouds(view.clouds.as_ref());
+            if let Some(b) = &self.baked {
+                globals.bake_min = [b.min.x, b.min.y, b.min.z, 1.0];
+                globals.bake_scale = [1.0 / b.spacing, 0.0, 0.0, 0.0];
+                globals.bake_dims = [b.dims[0] as f32, b.dims[1] as f32, b.dims[2] as f32, 0.0];
+            }
             globals.set_fog_volumes(&view.fog_volumes);
+            if let Some(t) = &tile_data[i] {
+                globals.tiles = [
+                    t.tile_px as f32,
+                    t.tiles_x as f32,
+                    t.slices as f32,
+                    t.tiles_y as f32,
+                ];
+            }
             gpu.queue.write_buffer(
                 &self.globals,
                 self.stride * i as u64,
@@ -3844,9 +4076,24 @@ impl WorldRenderer {
                 buffer
             })
             .collect();
+        // Each view's offsets, then its light indices, in one buffer.
+        let tile_buffers: Vec<wgpu::Buffer> = tile_data
+            .iter()
+            .map(|t| match t {
+                Some(t) => {
+                    let words: Vec<u32> = t.offsets.iter().chain(&t.indices).copied().collect();
+                    let mut buffer = Self::storage::<u32>(gpu, "tile lights", words.len());
+                    Self::upload(gpu, &mut buffer, "tile lights", &words);
+                    buffer
+                }
+                None => self.dummy_storage.clone(),
+            })
+            .collect();
+        frame_times::mark("globals");
         let globals_groups: Vec<wgpu::BindGroup> = light_buffers
             .iter()
-            .map(|lights| {
+            .zip(&tile_buffers)
+            .map(|(lights, tile_buffer)| {
                 gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("world globals"),
                     layout: &self.globals_layout,
@@ -3876,6 +4123,10 @@ impl WorldRenderer {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: self.bones.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: tile_buffer.as_entire_binding(),
                         },
                     ],
                 })
@@ -3945,6 +4196,14 @@ impl WorldRenderer {
                         binding: 3,
                         resource: wgpu::BindingResource::Sampler(&self.env_sampler),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::TextureView(
+                            self.baked
+                                .as_ref()
+                                .map_or(&self.baked_placeholder, |b| &b.view),
+                        ),
+                    },
                 ],
             })
         };
@@ -3954,6 +4213,7 @@ impl WorldRenderer {
             .iter()
             .map(|(id, map)| (*id, lighting_group(&map.cube)))
             .collect();
+        frame_times::mark("bind groups");
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         // Views with light shafts fill their fog volumes first.
         let shafts = self.pipeline.volumetric_fog;
@@ -4058,6 +4318,7 @@ impl WorldRenderer {
                 pass.set_pipeline(&pipelines.fill);
                 pass.draw(0..3, 0..1);
 
+                let prepass = self.depth_prepass;
                 let draw = |pass: &mut wgpu::RenderPass<'_>, run: &Run, blend: bool| {
                     pass.set_bind_group(1, group_for(&run.material), &[]);
                     let lighting = run.probe.and_then(|id| probe_groups.get(&id));
@@ -4065,6 +4326,9 @@ impl WorldRenderer {
                     match run.mesh.and_then(|m| self.meshes.get(&m)) {
                         Some(mesh) => {
                             pass.set_pipeline(match (run.glow, blend, run.double_sided) {
+                                (false, false, d) if prepass && !run.skinned => {
+                                    &pipelines.mesh_after[usize::from(d)]
+                                }
                                 (true, ..) => &pipelines.mesh_glow,
                                 (false, b, d) if run.skinned => {
                                     &pipelines.skinned[usize::from(d) + 2 * usize::from(b)]
@@ -4095,6 +4359,18 @@ impl WorldRenderer {
                         None => {}
                     }
                 };
+                if prepass {
+                    for run in opaque.iter().filter(|r| !r.skinned && !r.glow) {
+                        let Some(mesh) = run.mesh.and_then(|m| self.meshes.get(&m)) else {
+                            continue;
+                        };
+                        pass.set_bind_group(1, group_for(&run.material), &[]);
+                        pass.set_pipeline(&pipelines.mesh_depth[usize::from(run.double_sided)]);
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..mesh.count, 0, run.range.clone());
+                    }
+                }
                 for run in opaque {
                     draw(&mut pass, run, false);
                 }
@@ -4212,10 +4488,13 @@ impl WorldRenderer {
                 );
             }
         }
+        frame_times::mark("encode");
         gpu.queue.submit([encoder.finish()]);
+        frame_times::mark("submit");
         if post && let Some(pass) = self.bloom_pass.as_mut() {
             pass.after_submit(gpu);
         }
+        frame_times::end_frame();
     }
 }
 

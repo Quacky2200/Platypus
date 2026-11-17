@@ -56,6 +56,14 @@ struct Globals {
     cloud: vec4<f32>,
     cloud_color: vec4<f32>,
     cloud_move: vec4<f32>,
+    // Baked lighting: xyz the first probe's position, w 1 when on; x of the next is 1 / the
+    // probe spacing; xyz of the last the probes along each axis.
+    bake_min: vec4<f32>,
+    bake_scale: vec4<f32>,
+    bake_dims: vec4<f32>,
+    // Clustered lights: x the tile's edge in pixels, y tiles across, z depth slices (0: this
+    // view loops over every light), w tiles down.
+    tiles: vec4<f32>,
     local_fogs: array<LocalFog, 8>,
 };
 
@@ -94,7 +102,8 @@ struct MeshInstance {
     // The probe's half extents, and 1 for box projection.
     probe_box: vec4<f32>,
     // x: its layer's bit, for lights' masks; y: its maps (MAP_* bits); z: its render
-    // mode (0 opaque, 1 cutout, 2 fade, 3 transparent).
+    // mode (0 opaque, 1 cutout, 2 fade, 3 transparent); w: LOD cross-fade, the share drawn
+    // in 0..255, bit 8 for the level fading in, bits 9..16 the near fade distance in 0.1 m.
     layer: vec4<u32>,
     // rgb: the specular colour; w: 1 for the specular workflow.
     specular: vec4<f32>,
@@ -137,6 +146,15 @@ struct Light {
 @group(0) @binding(3) var<storage, read> lights: array<Light>;
 // Skinned meshes' bones: world matrix times inverse bind pose.
 @group(0) @binding(4) var<storage, read> bones: array<mat4x4<f32>>;
+// Clustered lights, one buffer: the offsets of every cluster (clusters + 1 words), then the light
+// indices they point into. A cluster is a screen tile and a depth slice; cluster c's lights are
+// tile_data[base + tile_data[c] .. base + tile_data[c + 1]] with base = clusters + 1. The slices
+// are exponential in depth along the camera's forward axis (`tiles.rs` makes the same ones). A view with few lights has none: `g.tiles.z` is 0 and every light is
+// looped over.
+@group(0) @binding(5) var<storage, read> tile_data: array<u32>;
+const CLUSTER_SLICES: u32 = 16u;
+const CLUSTER_Z0: f32 = 0.5;
+const CLUSTER_PER_DOUBLING: f32 = 2.0;
 // The material: its main texture and sampler (shared by the maps), then its maps.
 // Normal, metallic and occlusion maps are bound as data (linear), the rest as colour.
 @group(1) @binding(0) var tex: texture_2d<f32>;
@@ -154,6 +172,9 @@ struct Light {
 @group(2) @binding(2) var env_map: texture_cube<f32>;
 @group(2) @binding(3) var env_samp: sampler;
 @group(2) @binding(4) var local_shadows: texture_depth_2d_array;
+// Baked ambient cubes (`platypus_bake`): six blocks along x, one per cube face, each
+// `bake_dims.x` probes wide.
+@group(2) @binding(6) var baked: texture_3d<f32>;
 // The sun's cascades (4 slots), then spot and point lights' layers.
 @group(2) @binding(5) var<storage, read> shadow_matrices: array<mat4x4<f32>>;
 
@@ -1366,9 +1387,32 @@ fn environment(dir: vec3<f32>, roughness: f32, m: MeshInstance, p: vec3<f32>) ->
     return textureSampleLevel(env_map, env_samp, dir, lod).rgb * g.env.y;
 }
 
-// Light from all around reaching a surface facing `n`: the sky's blurriest mip, or the
-// ambient colour.
-fn ambient_light(n: vec3<f32>) -> vec3<f32> {
+// The baked light at `p` for a surface facing `n`: the eight probes round it blended by the
+// texture's trilinear filter (inside each face's block, which clamps at its ends), each
+// cube read by the normal's squared components.
+fn baked_ambient(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    let dims = g.bake_dims.xyz;
+    let at = clamp((p - g.bake_min.xyz) * g.bake_scale.x, vec3<f32>(0.0), dims - vec3<f32>(1.0));
+    let face = vec3<f32>(
+        select(0.0, 1.0, n.x < 0.0),
+        select(2.0, 3.0, n.y < 0.0),
+        select(4.0, 5.0, n.z < 0.0),
+    );
+    let u = (face * dims.x + at.x + 0.5) / (6.0 * dims.x);
+    let v = (at.y + 0.5) / dims.y;
+    let w = (at.z + 0.5) / dims.z;
+    let weights = n * n;
+    return textureSampleLevel(baked, env_samp, vec3<f32>(u.x, v, w), 0.0).rgb * weights.x
+        + textureSampleLevel(baked, env_samp, vec3<f32>(u.y, v, w), 0.0).rgb * weights.y
+        + textureSampleLevel(baked, env_samp, vec3<f32>(u.z, v, w), 0.0).rgb * weights.z;
+}
+
+// Light from all around reaching a surface facing `n`: baked light, the sky's blurriest
+// mip, or the ambient colour.
+fn ambient_light(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    if (g.bake_min.w > 0.5) {
+        return baked_ambient(n, p);
+    }
     if (g.env.w < 0.5) {
         return g.ambient.rgb;
     }
@@ -1447,6 +1491,38 @@ fn local_shadow(light: Light, world: vec3<f32>, n: vec3<f32>, r: i32) -> f32 {
     return mix(1.0, pcf(local_shadows, index - MAX_CASCADES, s.xy, s.z, r), light.shadow.y);
 }
 
+// The depth pre-pass: only the discards of `fs_mesh` (clip plane, LOD dither, near fade, cut-out
+// holes), so the main pass shades each pixel once. Colour writes are masked off by the pipeline.
+@fragment
+fn fs_mesh_depth(in: MeshOut) -> @location(0) vec4<f32> {
+    let m = meshes[in.instance];
+    let sampled = textureSample(tex, samp, in.uv);
+    if (clipped(in.world)) {
+        discard;
+    }
+    let lod_share = f32(m.layer.w & 255u) / 255.0;
+    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let coming = (m.layer.w & 256u) != 0u;
+        if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
+            discard;
+        }
+    }
+    let near_fade = f32((m.layer.w >> 9u) & 255u) * 0.1;
+    if (near_fade > 0.0 && g.view_dir.w < 0.5) {
+        let d = length(in.world - g.camera.xyz);
+        let keep = smoothstep(near_fade * 0.3, near_fade, d);
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        if (noise >= keep) {
+            discard;
+        }
+    }
+    if (m.layer.z == 1u && sampled.a * m.color.a < m.maps.z) {
+        discard;
+    }
+    return vec4<f32>(0.0);
+}
+
 @fragment
 fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let m = meshes[in.instance];
@@ -1459,6 +1535,27 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let detail_texel = textureSample(detail_map, samp, in.detail_uv);
     if (clipped(in.world)) {
         discard;
+    }
+    // LOD cross-fade: a screen-space dither; the level coming in takes the pixels the
+    // one going out leaves.
+    let lod_share = f32(m.layer.w & 255u) / 255.0;
+    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let coming = (m.layer.w & 256u) != 0u;
+        if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
+            discard;
+        }
+    }
+    // Near fade: leaf cards and grass close to the camera dither away, so one at the nose doesn't
+    // fill the screen again and again.
+    let near_fade = f32((m.layer.w >> 9u) & 255u) * 0.1;
+    if (near_fade > 0.0 && g.view_dir.w < 0.5) {
+        let d = length(in.world - g.camera.xyz);
+        let keep = smoothstep(near_fade * 0.3, near_fade, d);
+        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        if (noise >= keep) {
+            discard;
+        }
     }
     let maps = m.layer.y;
     let mode = m.layer.z;
@@ -1555,8 +1652,30 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let ndv = max(dot(n, v), 1e-4);
     var diffuse = vec3<f32>(0.0);
     var specular = vec3<f32>(0.0);
-    let count = u32(g.ambient.w);
-    for (var i = 0u; i < count; i++) {
+    var first = 0u;
+    var last = u32(g.ambient.w);
+    var tile_base = 0u;
+    let tiled = g.tiles.z > 0.5;
+    if (tiled) {
+        // This pixel's tile, and its slice of the light list.
+        let tp = (in.pos.xy - g.viewport.xy) / g.tiles.x;
+        let tx = min(u32(max(tp.x, 0.0)), u32(g.tiles.y) - 1u);
+        let ty = min(u32(max(tp.y, 0.0)), u32(g.tiles.w) - 1u);
+        let slices = u32(g.tiles.z);
+        let depth = dot(in.world - g.camera.xyz, g.view_dir.xyz);
+        var slice = 0u;
+        if (slices > 1u && depth >= CLUSTER_Z0) {
+            slice = u32(clamp(1.0 + log2(depth / CLUSTER_Z0) * CLUSTER_PER_DOUBLING, 0.0, f32(CLUSTER_SLICES - 1u)));
+        }
+        let tiles_x = u32(g.tiles.y);
+        let tiles_y = u32(g.tiles.w);
+        let cluster = (slice * tiles_y + ty) * tiles_x + tx;
+        tile_base = tiles_x * tiles_y * slices + 1u;
+        first = tile_data[cluster];
+        last = tile_data[cluster + 1u];
+    }
+    for (var k = first; k < last; k++) {
+        let i = select(k, tile_data[tile_base + k], tiled);
         let light = lights[i];
         // Lights skip layers outside their culling mask.
         if ((light.mask.x & m.layer.x) == 0u) {
@@ -1611,7 +1730,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     } else {
         reflected = environment(reflect(-v, n), roughness, m, in.world);
     }
-    diffuse += albedo * ambient_light(n) * occlusion;
+    diffuse += albedo * ambient_light(n, in.world) * occlusion;
     specular += env_brdf * reflected * occlusion;
     if (mode == 3u) {
         // Transparent: the diffuse fades with the alpha, highlights and reflections

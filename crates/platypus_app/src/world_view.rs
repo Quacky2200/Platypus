@@ -19,10 +19,14 @@ use platypus_render::{
     Mirror, PipelineAsset, Projection, ReflectionProbe, RenderMode, ShadowQuality, Shadows,
     ShapeRun, Sky, Stroke, TextureData, TextureFilter, TextureWrap, Tonemapping, VolumetricFog,
     WorldCamera, WorldQuad, WorldTexture, WorldView, primitive_id, viewport_size,
+    world::cull::Frustum,
 };
 use platypus_scene::{ScriptObject, ScriptScene};
 
 use crate::particles::{self, ParticleSystem};
+
+mod bake;
+mod lod_bounds;
 
 #[derive(Clone, Debug)]
 struct Camera {
@@ -111,6 +115,15 @@ impl<T> Tagged<T> {
     }
 }
 
+/// An active renderer in the world this frame: where it is, before its `MeshInstance` exists.
+struct Body<'a> {
+    id: u32,
+    r: &'a Renderer,
+    layer: u8,
+    at: Vec3,
+    model: Mat4,
+}
+
 /// A `LODGroup`: renderers per level of detail, the most detailed first, picked by how
 /// tall the group looks on screen.
 #[derive(Clone, Debug)]
@@ -125,15 +138,56 @@ struct LodGroup {
     renderers: Vec<Vec<u32>>,
     /// A level shown whatever the distance (`ForceLOD`).
     forced: Option<usize>,
+    /// The share of a transition height over which two levels dither into each other
+    /// (`fadeTransitionWidth`; 0: they swap).
+    fade_width: f32,
+    /// Size and reference point come from the renderers' bounds (`autoSize`).
+    auto_size: bool,
 }
 
 impl LodGroup {
-    /// The level to show at a relative screen height (`None`: culled).
-    fn level(&self, height: f32) -> Option<usize> {
-        if let Some(f) = self.forced {
-            return Some(f.min(self.renderers.len().saturating_sub(1)));
+    /// The levels to draw at a relative screen height, each with how much of it shows
+    /// (1 whole) and whether it is the one fading in. Close to a transition the level
+    /// above fades out while the next fades in, over `fade_width` of the height below the
+    /// transition; the last level fades out into nothing.
+    fn shown(&self, height: f32, minimum: usize) -> Vec<(usize, f32, bool)> {
+        let Some(level) = self.level(height, minimum) else {
+            // Below the last height: nothing, but the last level fades out first.
+            let last = self.renderers.len().saturating_sub(1);
+            return self.fade_out_of(last, height).into_iter().collect();
+        };
+        let mut shown = vec![(level, 1.0, false)];
+        // A level above this one still fading out?
+        if self.forced.is_none()
+            && level > minimum
+            && let Some((_, f, _)) = self.fade_out_of(level - 1, height)
+        {
+            shown[0] = (level, 1.0 - f, true);
+            shown.push((level - 1, f, false));
         }
-        self.heights.iter().position(|&h| height >= h)
+        shown
+    }
+
+    /// Level `i` fading out under its transition height: how much of it still shows.
+    fn fade_out_of(&self, i: usize, height: f32) -> Option<(usize, f32, bool)> {
+        let top = *self.heights.get(i)?;
+        let low = top * (1.0 - self.fade_width);
+        (self.fade_width > 0.0 && height < top && height >= low)
+            .then(|| (i, ((height - low) / (top - low)).clamp(0.0, 1.0), false))
+    }
+
+    /// The level to show at a relative screen height (`None`: culled). `minimum` is
+    /// `QualitySettings.maximumLODLevel`: more detailed levels are skipped, down to the
+    /// last one.
+    fn level(&self, height: f32, minimum: usize) -> Option<usize> {
+        let last = self.renderers.len().saturating_sub(1);
+        if let Some(f) = self.forced {
+            return Some(f.max(minimum).min(last));
+        }
+        self.heights
+            .iter()
+            .position(|&h| height >= h)
+            .map(|l| l.max(minimum).min(last))
     }
 }
 
@@ -159,6 +213,8 @@ pub(crate) struct Renderer {
     pub(crate) texture: Option<u32>,
     pub(crate) tiling: [f32; 4],
     pub(crate) cast_shadows: bool,
+    /// Takes part in the lighting bake: blocks and bounces light (`contributeGi`).
+    pub(crate) contribute_gi: bool,
     pub(crate) extras: MaterialExtras,
 }
 
@@ -178,6 +234,8 @@ pub(crate) struct MaterialExtras {
     pub(crate) mode: RenderMode,
     pub(crate) alpha_cutoff: f32,
     pub(crate) double_sided: bool,
+    /// Dithers away inside this many metres of the camera (0: never).
+    pub(crate) near_fade: f32,
 }
 
 /// A table of components (ids are per kind), for [`WorldViews::remove_component`].
@@ -259,6 +317,7 @@ fn material_extras(v: Option<&Value>) -> Result<MaterialExtras, String> {
         mode,
         alpha_cutoff: number(11, 0.5),
         double_sided: matches!(a.get(12), Some(Value::Bool(true))),
+        near_fade: 0.0,
     })
 }
 
@@ -271,6 +330,8 @@ pub struct Quality {
     pub soft_radius: u32,
     /// LOD groups pick levels as if things were this many times taller on screen.
     pub lod_bias: f32,
+    /// LOD groups never show a level before this one (`QualitySettings.maximumLODLevel`).
+    pub maximum_lod_level: usize,
     /// Frames wait for the display's refresh (`QualitySettings.vSyncCount` > 0; on by default).
     pub vsync: bool,
     pub anisotropic: Anisotropic,
@@ -288,6 +349,7 @@ impl Default for Quality {
             shadows: ShadowQuality::All,
             soft_radius: 1,
             lod_bias: 1.0,
+            maximum_lod_level: 0,
             vsync: true,
             anisotropic: Anisotropic::Enable,
             texture_mip_limit: 0,
@@ -373,6 +435,8 @@ struct LightComponent {
     culling_mask: u32,
     /// How strongly it lights the fog (`Light.volumetricIntensity`).
     volumetric: f32,
+    /// Part of the lighting bake: not drawn live once a bake is in use.
+    baked: bool,
 }
 
 /// A `FogVolume`: a box of fog on its object, its size before the object's scale.
@@ -430,6 +494,15 @@ pub struct WorldViews {
     /// `emit` requests waiting for the next particle update (which knows where objects are).
     pending_emits: Vec<(u32, u32)>,
     ambient: [f32; 3],
+    /// The finished lighting bake (`Lightmapping.bake()`), applied by the app before drawing.
+    pub baked: Option<platypus_render::world::baked::BakedLighting>,
+    /// A bake running on its thread, and the id the next result gets.
+    bake_job: Option<bake::BakeJob>,
+    bake_serial: u64,
+    /// Meshes' local boxes for `autoSize` LOD groups.
+    mesh_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::MeshBox>>,
+    /// `autoSize` LOD groups' last measurements, by group.
+    group_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::GroupBox>>,
     /// Script meshes to upload (`None`: remove), applied by the app before drawing.
     pub mesh_uploads: Vec<(u32, Option<MeshData>)>,
     /// Every script and model mesh's data, for mesh colliders (`MeshCollider.sharedMesh`).
@@ -504,6 +577,11 @@ impl Default for WorldViews {
             clouds: None,
             pending_emits: Vec::new(),
             ambient: [0.2, 0.2, 0.22],
+            baked: None,
+            bake_job: None,
+            bake_serial: 0,
+            mesh_boxes: Default::default(),
+            group_boxes: Default::default(),
             mesh_uploads: Vec::new(),
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
@@ -1044,6 +1122,43 @@ impl WorldViews {
         self.lod_groups.clear();
     }
 
+    /// The renderer's instance for a camera that keeps it.
+    fn instance(
+        &self,
+        b: &Body,
+        mirrors: &HashMap<ScriptObject, Mirror>,
+        skinned: &crate::bone_cache::Ranges,
+        lod_fade: f32,
+        lod_fade_in: bool,
+    ) -> MeshInstance {
+        let r = b.r;
+        MeshInstance {
+            mesh: r.mesh,
+            model: b.model,
+            color: r.color,
+            emission: r.emission,
+            smoothness: r.smoothness,
+            metallic: r.metallic,
+            unlit: r.unlit,
+            texture: r.texture.map(WorldTexture::Asset),
+            tiling: r.tiling,
+            glow: MeshGlow::None,
+            cast_shadows: r.cast_shadows,
+            mirror: mirrors.get(&r.object).copied(),
+            layer: b.layer,
+            maps: r.extras.maps,
+            specular: r.extras.specular,
+            mode: r.extras.mode,
+            alpha_cutoff: r.extras.alpha_cutoff,
+            double_sided: r.extras.double_sided,
+            near_fade: r.extras.near_fade,
+            bones: skinned.get(&b.id).copied(),
+            visibility_key: self.culling.key(b.id),
+            lod_fade,
+            lod_fade_in,
+        }
+    }
+
     /// A mesh renderer (`meshRenderer`), with its bones if it is skinned.
     pub(crate) fn set_renderer(&mut self, id: u32, renderer: Renderer, skin: Option<Skin>) {
         match skin {
@@ -1313,6 +1428,8 @@ impl WorldViews {
                     },
                     tiling: nums::<4>(args.get(8)).unwrap_or([1.0, 1.0, 0.0, 0.0]),
                     cast_shadows: !matches!(args.get(9), Some(Value::Bool(false))),
+                    // Only the compiled games' sync sets it.
+                    contribute_gi: false,
                     extras,
                 };
                 self.set_renderer(id, renderer, skin);
@@ -1363,7 +1480,7 @@ impl WorldViews {
             }
             // `light component object type [r g b] intensity range spotAngle innerSpotAngle
             // haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask
-            // volumetricIntensity spotShape(cone|pyramid) aspectRatio`
+            // volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance`
             "light" => {
                 let kind = match args.get(2).and_then(Value::as_str) {
                     Some("directional") => LightKind::Directional,
@@ -1405,11 +1522,13 @@ impl WorldViews {
                         Some(mode @ ("hard" | "soft")) => Some(Shadows {
                             soft: mode == "soft",
                             strength: num(11).unwrap_or(1.0).clamp(0.0, 1.0),
+                            distance: num(16).unwrap_or(0.0).max(0.0),
                         }),
                         _ => None,
                     },
                     culling_mask: mask(args.get(12)),
                     volumetric: num(13).unwrap_or(1.0).max(0.0),
+                    baked: matches!(args.get(17), Some(Value::Bool(true))),
                 };
                 self.lights.insert(id, light);
             }
@@ -1528,6 +1647,8 @@ impl WorldViews {
                         heights,
                         renderers,
                         forced,
+                        fade_width: num(6).unwrap_or(0.0).clamp(0.0, 1.0),
+                        auto_size: matches!(args.get(7), Some(Value::Bool(true))),
                     },
                 );
             }
@@ -1544,6 +1665,7 @@ impl WorldViews {
                     },
                     soft_radius: num(4).unwrap_or(1.0).clamp(1.0, 3.0) as u32,
                     lod_bias: num(5).unwrap_or(1.0).max(0.01),
+                    maximum_lod_level: num(13).unwrap_or(0.0).max(0.0) as usize,
                     // Left out: the default (on).
                     vsync: num(6).ok().is_none_or(|v| v >= 1.0),
                     anisotropic: match args.get(7).and_then(Value::as_str) {
@@ -1818,6 +1940,18 @@ impl WorldViews {
         size: (u32, u32),
         extra: &[(ScriptObject, WorldQuad)],
     ) -> Vec<WorldView> {
+        platypus_render::world::frame_times::begin();
+        let views = self.views_inner(scene, size, extra);
+        platypus_render::world::frame_times::mark("views()");
+        views
+    }
+
+    fn views_inner(
+        &self,
+        scene: &ScriptScene,
+        size: (u32, u32),
+        extra: &[(ScriptObject, WorldQuad)],
+    ) -> Vec<WorldView> {
         let world = |o: ScriptObject| scene.object(o).map(|id| scene.scene.world_matrix(id));
         // Each `LineRenderer2D`'s points through its object, as world segments, and its
         // fill's triangles.
@@ -1940,90 +2074,82 @@ impl WorldViews {
         // Skinned renderers' bone matrices, one list for every view (`bone_cache.rs`).
         let mut cache = self.bone_cache.borrow_mut();
         let (bones, skinned) = cache.update(&self.skins, scene);
-        let meshes: Vec<Tagged<MeshInstance>> = self
+        // Where each active renderer is: one object lookup gives its active state, world matrix and
+        // layer. A camera builds the full `MeshInstance` only for the ones it keeps.
+        let bodies: Vec<Body> = self
             .renderers
             .iter()
-            .filter(|(_, r)| scene.active(r.object))
             .filter_map(|(&id, r)| {
-                let mesh = MeshInstance {
-                    mesh: r.mesh,
-                    model: Mat4::from(world(r.object)?),
-                    color: r.color,
-                    emission: r.emission,
-                    smoothness: r.smoothness,
-                    metallic: r.metallic,
-                    unlit: r.unlit,
-                    texture: r.texture.map(WorldTexture::Asset),
-                    tiling: r.tiling,
-                    glow: MeshGlow::None,
-                    cast_shadows: r.cast_shadows,
-                    mirror: mirror_planes.get(&r.object).copied(),
-                    layer: 0,
-                    maps: r.extras.maps,
-                    specular: r.extras.specular,
-                    mode: r.extras.mode,
-                    alpha_cutoff: r.extras.alpha_cutoff,
-                    double_sided: r.extras.double_sided,
-                    bones: skinned.get(&id).copied(),
-                    visibility_key: self.culling.key(id),
-                };
-                Some(Tagged {
-                    renderer: Some(id),
-                    ..Tagged::new(scene, r.object, mesh)?
+                let object = scene.object(r.object)?;
+                if !scene.scene.active(object) {
+                    return None;
+                }
+                let model = scene.scene.world_matrix(object);
+                Some(Body {
+                    id,
+                    r,
+                    layer: scene.scene.layer(object),
+                    at: model.translation.into(),
+                    model: Mat4::from(model),
                 })
             })
             .collect();
+        // Spot beams and the like, ready-made.
+        let mut meshes: Vec<Tagged<MeshInstance>> = Vec::new();
+        platypus_render::world::frame_times::mark("v: meshes");
         // LOD groups on active objects: where they are, how big, and every renderer of
         // theirs (each camera shows one level's).
         let lods: Vec<(Vec3, f32, &LodGroup)> = self
             .lod_groups
-            .values()
-            .filter(|g| scene.active(g.object))
-            .filter_map(|g| {
+            .iter()
+            .filter(|(_, g)| scene.active(g.object))
+            .filter_map(|(&id, g)| {
+                if g.auto_size
+                    && let Some((centre, size)) = self.group_box(scene, id, g)
+                {
+                    return Some((centre, size, g));
+                }
                 let (scale, _, at) = world(g.object)?.to_scale_rotation_translation();
                 Some((at, g.size * scale.abs().max_element(), g))
             })
             .collect();
+        platypus_render::world::frame_times::mark("v: lods");
         // Visible spot light beams: cones as long as the light's range.
-        let meshes: Vec<Tagged<MeshInstance>> = meshes
-            .into_iter()
-            .chain(
-                self.lights
-                    .values()
-                    .filter(|l| l.beam > 0.0 && scene.active(l.object))
-                    .filter_map(|l| {
-                        let LightKind::Spot { outer_degrees, .. } = l.kind else {
-                            return None;
-                        };
-                        let (_, rotation, position) =
-                            world(l.object)?.to_scale_rotation_translation();
-                        let radius = l.range * (outer_degrees.min(170.0).to_radians() / 2.0).tan();
-                        let [r, g, b] = l.color;
-                        let peak = r.max(g).max(b).max(1e-6) / l.beam;
-                        let beam = MeshInstance {
-                            mesh: BEAM_MESH,
-                            model: Mat4::from_scale_rotation_translation(
-                                Vec3::new(radius, radius, l.range),
-                                rotation,
-                                position,
-                            ),
-                            color: [r / peak, g / peak, b / peak, 1.0],
-                            emission: [0.0; 3],
-                            smoothness: 0.0,
-                            metallic: 0.0,
-                            unlit: true,
-                            texture: None,
-                            tiling: [1.0, 1.0, 0.0, 0.0],
-                            glow: MeshGlow::Beam,
-                            cast_shadows: false,
-                            mirror: None,
-                            layer: 0,
-                            ..Default::default()
-                        };
-                        Tagged::new(scene, l.object, beam)
-                    }),
-            )
-            .collect();
+        meshes.extend(
+            self.lights
+                .values()
+                .filter(|l| l.beam > 0.0 && scene.active(l.object))
+                .filter_map(|l| {
+                    let LightKind::Spot { outer_degrees, .. } = l.kind else {
+                        return None;
+                    };
+                    let (_, rotation, position) = world(l.object)?.to_scale_rotation_translation();
+                    let radius = l.range * (outer_degrees.min(170.0).to_radians() / 2.0).tan();
+                    let [r, g, b] = l.color;
+                    let peak = r.max(g).max(b).max(1e-6) / l.beam;
+                    let beam = MeshInstance {
+                        mesh: BEAM_MESH,
+                        model: Mat4::from_scale_rotation_translation(
+                            Vec3::new(radius, radius, l.range),
+                            rotation,
+                            position,
+                        ),
+                        color: [r / peak, g / peak, b / peak, 1.0],
+                        emission: [0.0; 3],
+                        smoothness: 0.0,
+                        metallic: 0.0,
+                        unlit: true,
+                        texture: None,
+                        tiling: [1.0, 1.0, 0.0, 0.0],
+                        glow: MeshGlow::Beam,
+                        cast_shadows: false,
+                        mirror: None,
+                        layer: 0,
+                        ..Default::default()
+                    };
+                    Tagged::new(scene, l.object, beam)
+                }),
+        );
         // Light halos: a glow at each light, facing each camera.
         let halos: Vec<Tagged<(f32, [f32; 4])>> = self
             .lights
@@ -2044,6 +2170,8 @@ impl WorldViews {
             .lights
             .values()
             .filter(|l| scene.active(l.object))
+            // A baked light is in the bake once there is one.
+            .filter(|l| !(l.baked && self.baked.is_some()))
             .filter_map(|l| {
                 let (_, rotation, position) = world(l.object)?.to_scale_rotation_translation();
                 Some(Light {
@@ -2073,6 +2201,11 @@ impl WorldViews {
                 })
             })
             .collect();
+        let precull = mirror_planes.is_empty()
+            && probes.is_empty()
+            && !lights
+                .iter()
+                .any(|l| l.shadows.is_some_and(|s| s.strength > 0.0));
         // Fog volumes in the world: centred on their objects, stretched by their scale.
         let fog_volumes: Vec<Tagged<FogVolume>> = self
             .fog_volumes
@@ -2108,24 +2241,32 @@ impl WorldViews {
                 let (_, rotation, position) = world(camera.object)?.to_scale_rotation_translation();
                 let forward = rotation * Vec3::NEG_Z;
                 let shows = |layer: u8, at: Vec3| camera.shows(layer, at, position, forward);
+                platypus_render::world::frame_times::mark("v: lights, fog");
                 // Renderers in a LOD group's other levels (or all of them when it's culled).
-                let mut lod_hidden = std::collections::HashSet::new();
+                let mut lod_hidden = rustc_hash::FxHashSet::default();
+                // Renderers dithering in or out between two levels: how much shows, and
+                // whether it's the one coming in.
+                let mut lod_fades: rustc_hash::FxHashMap<u32, (f32, bool)> = Default::default();
                 for &(at, size, group) in &lods {
                     let height =
                         camera.screen_height(size, at.distance(position)) * self.quality.lod_bias;
-                    let level = group.level(height);
+                    let shown = group.shown(height, self.quality.maximum_lod_level);
                     for (i, level_renderers) in group.renderers.iter().enumerate() {
-                        if Some(i) != level {
+                        if !shown.iter().any(|s| s.0 == i) {
                             lod_hidden.extend(level_renderers.iter().copied());
                         }
                     }
-                    // Ones also in the shown level stay.
-                    if let Some(l) = level {
+                    // Ones also in a shown level stay.
+                    for &(l, fade, coming) in &shown {
                         for r in &group.renderers[l] {
                             lod_hidden.remove(r);
+                            if fade < 1.0 || coming {
+                                lod_fades.insert(*r, (fade, coming));
+                            }
                         }
                     }
                 }
+                platypus_render::world::frame_times::mark("v: lod select");
                 let mut quads: Vec<WorldQuad> = quads
                     .iter()
                     .filter(|q| shows(q.layer, q.at))
@@ -2193,16 +2334,52 @@ impl WorldViews {
                         strokes: s..shown_strokes.len() as u32,
                     });
                 }
+                platypus_render::world::frame_times::mark("v: quads etc");
+                let view_camera = WorldCamera::new(
+                    Mat4::from_rotation_translation(rotation, position),
+                    camera.projection,
+                    camera.near,
+                    camera.far,
+                    viewport_size(camera.rect, target_size),
+                    clear,
+                );
+                // Meshes outside the view are dropped here, before they are copied, when nothing
+                // else needs them: shadows, mirrors and probe views use the whole list.
+                let frustum = precull.then(|| Frustum::from_view_proj(view_camera.view_proj));
+                let mut dropped = 0u32;
+                let fade_of = |id: Option<u32>| {
+                    id.and_then(|r| lod_fades.get(&r).copied())
+                        .unwrap_or((1.0, false))
+                };
+                let mut kept: Vec<MeshInstance> = Vec::with_capacity(128);
+                for b in &bodies {
+                    if !shows(b.layer, b.at) || lod_hidden.contains(&b.id) {
+                        continue;
+                    }
+                    if let Some(f) = &frustum
+                        && !skinned.contains_key(&b.id)
+                        && self
+                            .mesh_box(b.r.mesh)
+                            .is_some_and(|bx| !f.transformed(bx, b.model))
+                    {
+                        dropped += 1;
+                        continue;
+                    }
+                    let (lod_fade, lod_fade_in) = fade_of(Some(b.id));
+                    kept.push(self.instance(b, &mirror_planes, skinned, lod_fade, lod_fade_in));
+                }
+                kept.extend(meshes.iter().filter(|m| shows(m.layer, m.at)).map(|m| {
+                    let (lod_fade, lod_fade_in) = fade_of(m.renderer);
+                    MeshInstance {
+                        layer: m.layer,
+                        lod_fade,
+                        lod_fade_in,
+                        ..m.item
+                    }
+                }));
                 Some(WorldView {
-                    meshes: meshes
-                        .iter()
-                        .filter(|m| shows(m.layer, m.at))
-                        .filter(|m| m.renderer.is_none_or(|r| !lod_hidden.contains(&r)))
-                        .map(|m| MeshInstance {
-                            layer: m.layer,
-                            ..m.item
-                        })
-                        .collect(),
+                    meshes: kept,
+                    precull: dropped,
                     lights: lights.clone(),
                     ambient: self.ambient,
                     skybox: camera.skybox,
@@ -2237,14 +2414,7 @@ impl WorldViews {
                     } else {
                         Vec::new()
                     },
-                    camera: WorldCamera::new(
-                        Mat4::from_rotation_translation(rotation, position),
-                        camera.projection,
-                        camera.near,
-                        camera.far,
-                        viewport_size(camera.rect, target_size),
-                        clear,
-                    ),
+                    camera: view_camera,
                     viewport: camera.rect,
                     quads,
                 })
@@ -2536,6 +2706,7 @@ mod tests {
             texture: None,
             tiling: [1.0, 1.0, 0.0, 0.0],
             cast_shadows: true,
+            contribute_gi: false,
             extras: MaterialExtras::default(),
         };
         let skin = |bones: Vec<ScriptObject>| Skin {
@@ -2602,7 +2773,9 @@ mod tests {
             vec![
                 n(100.0),
                 n(1.0),
-                n(60.0),
+                // Wide enough that the cube 8 m to the side stays in view (meshes outside it are
+                // dropped before they reach the renderer).
+                n(130.0),
                 n(0.1),
                 n(1000.0),
                 Value::Null,
@@ -2955,6 +3128,309 @@ mod tests {
         group(&mut views, 1.0);
         assert_eq!(level(&mut scene, &views, -1.5), ["simple"]);
         assert_eq!(level(&mut scene, &views, -300.0), ["simple"]);
+        // `maximumLODLevel` 1 skips the detailed level for good; a culled group stays culled.
+        group(&mut views, -1.0);
+        let mut quality = vec![n(0.0), n(1.0), n(1.0), "all".into(), n(1.0), n(1.0)];
+        quality.resize(13, Value::Null);
+        quality.push(n(1.0));
+        views.apply("quality", &quality).unwrap();
+        assert_eq!(level(&mut scene, &views, -1.5), ["simple"]); // M5-LOD-03
+        assert!(level(&mut scene, &views, -30.0).is_empty());
+    }
+
+    // M5-LOD-04
+    #[test]
+    fn lod_levels_dither_into_each_other_in_the_fade_zone() {
+        let n = Value::from;
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        scene
+            .apply("create", &[n(1.0), "camera".into(), Value::Null])
+            .unwrap();
+        scene
+            .apply("create", &[n(2.0), "tree".into(), Value::Null])
+            .unwrap();
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        // Heights 0.5 and 0.1, each transition dithering over half its height.
+        let levels = Value::Array(vec![
+            Value::Array(vec![n(20.0)]),
+            Value::Array(vec![n(21.0)]),
+        ]);
+        views
+            .apply(
+                "lodGroup",
+                &[
+                    n(30.0),
+                    n(2.0),
+                    n(2.0),
+                    Value::Array(vec![n(0.5), n(0.1)]),
+                    levels,
+                    n(-1.0),
+                    n(0.5),
+                ],
+            )
+            .unwrap();
+        for (id, red) in [(20.0, 1.0), (21.0, 0.0)] {
+            views
+                .apply(
+                    "meshRenderer",
+                    &[
+                        n(id),
+                        n(2.0),
+                        "cube".into(),
+                        Value::Array(vec![n(red), n(0.0), n(1.0 - red), n(1.0)]),
+                    ],
+                )
+                .unwrap();
+        }
+        let seen =
+            |scene: &mut ScriptScene, views: &WorldViews, z: f64| -> Vec<(bool, f32, bool)> {
+                let at = Value::Array(vec![n(0.0), n(0.0), n(z)]);
+                scene.apply("local", &[n(2.0), at]).unwrap();
+                scene.scene.update_world();
+                views
+                    .views(scene, (100, 100), &[])
+                    .remove(0)
+                    .meshes
+                    .iter()
+                    .map(|m| (m.color[0] > 0.5, m.lod_fade, m.lod_fade_in))
+                    .collect()
+            };
+        // Well inside the first level: whole, no dither.
+        assert_eq!(seen(&mut scene, &views, -1.5), [(true, 1.0, false)]);
+        // 0.35 of the view: the detailed level is 40% there, the simple one 60%.
+        let mut both = seen(&mut scene, &views, -5.0);
+        both.sort_by_key(|b| std::cmp::Reverse(b.0));
+        assert_eq!(both.len(), 2);
+        assert!(both[0].0 && (both[0].1 - 0.4).abs() < 0.02 && !both[0].2);
+        assert!(!both[1].0 && (both[1].1 - 0.6).abs() < 0.02 && both[1].2);
+    }
+
+    // M5-CUL-04
+    #[test]
+    fn meshes_outside_the_view_are_dropped_unless_shadows_may_need_them() {
+        let n = Value::from;
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        for (id, name) in [
+            (1.0, "camera"),
+            (2.0, "near"),
+            (3.0, "far side"),
+            (4.0, "sun"),
+        ] {
+            scene
+                .apply("create", &[n(id), name.into(), Value::Null])
+                .unwrap();
+        }
+        let at = |x: f64, z: f64| Value::Array(vec![n(x), n(0.0), n(z)]);
+        scene.apply("local", &[n(2.0), at(0.0, -5.0)]).unwrap();
+        scene.apply("local", &[n(3.0), at(50.0, -5.0)]).unwrap();
+        scene.scene.update_world();
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        for (renderer, object) in [(20.0, 2.0), (21.0, 3.0)] {
+            views
+                .apply("meshRenderer", &[n(renderer), n(object), "cube".into()])
+                .unwrap();
+        }
+        let first = |views: &WorldViews| views.views(&scene, (64, 64), &[]).remove(0);
+        let v = first(&views);
+        assert_eq!(
+            (v.meshes.len(), v.precull),
+            (1, 1),
+            "the one to the side is dropped"
+        );
+        // A shadow-casting light: casters out of view still shade what is in it.
+        let light = |shadows: &str| {
+            let mut a = vec![
+                n(40.0),
+                n(4.0),
+                "point".into(),
+                Value::Array(vec![n(1.0); 3]),
+                n(1.0),
+                n(10.0),
+            ];
+            a.resize(10, n(0.0));
+            a.push(shadows.into());
+            a
+        };
+        views.apply("light", &light("hard")).unwrap();
+        let v = first(&views);
+        assert_eq!(
+            (v.meshes.len(), v.precull),
+            (2, 0),
+            "kept for the shadow maps"
+        );
+        views.apply("light", &light("none")).unwrap();
+        let v = first(&views);
+        assert_eq!((v.meshes.len(), v.precull), (1, 1), "unshadowed again");
+    }
+
+    // M5-LOD-06
+    #[test]
+    fn an_auto_size_lod_group_measures_its_renderers() {
+        let n = Value::from;
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        scene
+            .apply("create", &[n(1.0), "camera".into(), Value::Null])
+            .unwrap();
+        scene
+            .apply("create", &[n(2.0), "tree".into(), Value::Null])
+            .unwrap();
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        let levels = Value::Array(vec![
+            Value::Array(vec![n(20.0)]),
+            Value::Array(vec![n(21.0)]),
+        ]);
+        // A declared size of nothing, but `autoSize` on: the 1 m cubes set it.
+        views
+            .apply(
+                "lodGroup",
+                &[
+                    n(30.0),
+                    n(2.0),
+                    n(0.0001),
+                    Value::Array(vec![n(0.5), n(0.1)]),
+                    levels,
+                    n(-1.0),
+                    n(0.0),
+                    Value::Bool(true),
+                ],
+            )
+            .unwrap();
+        for (id, red) in [(20.0, 1.0), (21.0, 0.0)] {
+            views
+                .apply(
+                    "meshRenderer",
+                    &[
+                        n(id),
+                        n(2.0),
+                        "cube".into(),
+                        Value::Array(vec![n(red), n(0.0), n(1.0 - red), n(1.0)]),
+                    ],
+                )
+                .unwrap();
+        }
+        let shown = |scene: &mut ScriptScene, views: &WorldViews, z: f64| -> Vec<bool> {
+            scene
+                .apply("local", &[n(2.0), Value::Array(vec![n(0.0), n(0.0), n(z)])])
+                .unwrap();
+            scene.scene.update_world();
+            views
+                .views(scene, (100, 100), &[])
+                .remove(0)
+                .meshes
+                .iter()
+                .map(|m| m.color[0] > 0.5)
+                .collect()
+        };
+        // A 1 m cube is 0.58 of the view at 1.5 m (detailed), 0.29 at 3 m (simple).
+        assert_eq!(shown(&mut scene, &views, -1.5), [true]);
+        assert_eq!(shown(&mut scene, &views, -3.0), [false]);
+        assert!(shown(&mut scene, &views, -30.0).is_empty());
+        // Standing still keeps the measurement (one cached entry, same answer).
+        assert_eq!(shown(&mut scene, &views, -1.5), [true]);
+        assert_eq!(shown(&mut scene, &views, -1.5), [true]);
+        assert_eq!(views.group_boxes.borrow().len(), 1);
+    }
+
+    // M7-BAKE-10
+    #[test]
+    fn a_bake_lights_the_grid_and_takes_baked_lights_off_the_live_list() {
+        use platypus_engine_api::lightmapping::{self, Status, lightmapping_api};
+        use platypus_math::V3;
+        let n = Value::from;
+        lightmapping::reset();
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        for (id, name) in [(1.0, "camera"), (2.0, "lamp"), (3.0, "floor")] {
+            scene
+                .apply("create", &[n(id), name.into(), Value::Null])
+                .unwrap();
+        }
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        // A lamp 3 m above a 10 m floor that takes part in the bake.
+        scene
+            .apply(
+                "local",
+                &[n(2.0), Value::Array(vec![n(0.0), n(3.0), n(0.0)])],
+            )
+            .unwrap();
+        scene.scene.update_world();
+        views
+            .apply(
+                "light",
+                &[
+                    n(40.0),
+                    n(2.0),
+                    "point".into(),
+                    Value::Array(vec![n(1.0), n(1.0), n(1.0)]),
+                    n(50.0),
+                    n(20.0),
+                    Value::Null,
+                    Value::Null,
+                    n(0.0),
+                    n(0.0),
+                    "none".into(),
+                    n(1.0),
+                    Value::Null,
+                    n(1.0),
+                    Value::Null,
+                    Value::Null,
+                    n(0.0),
+                    Value::Bool(true),
+                ],
+            )
+            .unwrap();
+        views
+            .apply(
+                "meshRenderer",
+                &[
+                    n(30.0),
+                    n(3.0),
+                    "plane".into(),
+                    Value::Array(vec![n(1.0), n(1.0), n(1.0), n(1.0)]),
+                ],
+            )
+            .unwrap();
+        views.renderers.get_mut(&30).unwrap().contribute_gi = true;
+        let live = |views: &WorldViews, scene: &ScriptScene| {
+            views.views(scene, (100, 100), &[]).remove(0).lights.len()
+        };
+        assert_eq!(live(&views, &scene), 1, "a baked light is live until baked");
+        let v = |x, y, z| V3 { x, y, z };
+        lightmapping_api::set_bounds(v(-4.0, 0.5, -4.0), v(4.0, 2.5, 4.0));
+        lightmapping_api::set_spacing(2.0);
+        lightmapping_api::set_samples(16);
+        lightmapping_api::bake();
+        views.pump_bake(&scene);
+        for _ in 0..500 {
+            if lightmapping::status() == Status::Baked {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            views.pump_bake(&scene);
+        }
+        assert_eq!(lightmapping::status(), Status::Baked);
+        let grid = &views.baked.as_ref().expect("a grid").data;
+        assert_eq!(grid.dims, [5, 2, 5]);
+        // Under the lamp the floor-facing... the +y face sees its light: 50 / (1 + 2.5^2).
+        let lit = grid.sample(Vec3::new(0.0, 0.5, 0.0), Vec3::Y);
+        assert!(lit.x > 3.0, "lit from above: {lit}");
+        assert_eq!(live(&views, &scene), 0, "baked, so no longer drawn live");
+        lightmapping_api::clear();
+        views.pump_bake(&scene);
+        assert!(views.baked.is_none());
+        assert_eq!(live(&views, &scene), 1, "back to live without the bake");
+        lightmapping::reset();
     }
 
     // M7-CLOUD-02

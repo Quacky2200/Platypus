@@ -184,6 +184,7 @@ fn renderer(
     mesh: u32,
     m: &platypus_render_api::MaterialData,
     shadow_casting_mode: &str,
+    contribute_gi: bool,
 ) -> Result<Renderer, String> {
     let mode = match m.rendering_mode.as_str() {
         "opaque" => RenderMode::Opaque,
@@ -217,6 +218,7 @@ fn renderer(
             c(m.main_texture_offset.y),
         ],
         cast_shadows: shadow_casting_mode != "off",
+        contribute_gi,
         extras: MaterialExtras {
             maps: MaterialMaps {
                 normal: map(m.normal_map),
@@ -242,6 +244,7 @@ fn renderer(
             mode,
             alpha_cutoff: fin(m.alpha_cutoff, 0.5),
             double_sided: m.double_sided,
+            near_fade: fin(m.near_fade_distance, 0.0).max(0.0),
         },
     })
 }
@@ -415,6 +418,8 @@ pub fn sync(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) -> Ext
     }
     let uploads = cache(|c| c.uploads);
     let cameras_changed = components(views, scene, &mut sent, uploads, &mut extras, &mut lap);
+    // `Lightmapping.bake()` after the renderers and lights it gathers are up to date.
+    views.pump_bake(scene);
     // Gizmo lines belong to the camera they were presented for, until the next frame of them.
     let frame = platypus_engine_api::gizmos::take_frame();
     if frame.is_some() || cameras_changed {
@@ -569,6 +574,8 @@ fn components(
                             n(d.volumetric_intensity.max(0.0)),
                             Value::String(d.spot_shape.clone()),
                             n(d.aspect_ratio.max(1e-3)),
+                            n(d.shadow_distance.max(0.0)),
+                            Value::Bool(d.bake_mode == "baked"),
                         ],
                     )
                 },
@@ -618,7 +625,8 @@ fn components(
                     |k| k.0 == *d && k.1 == *m,
                     || (d.clone(), m.clone()),
                     |views| {
-                        let renderer = renderer(object, d.mesh, m, &d.shadow_casting_mode)?;
+                        let renderer =
+                            renderer(object, d.mesh, m, &d.shadow_casting_mode, d.contribute_gi)?;
                         views.set_renderer(r.0, renderer, None);
                         Ok(())
                     },
@@ -669,7 +677,7 @@ fn components(
                             .iter()
                             .map(|p| Mat4::from_cols_array(&p.map(|v| v as f32)))
                             .collect();
-                        let renderer = renderer(object, d.mesh, m, &d.shadow_casting_mode)?;
+                        let renderer = renderer(object, d.mesh, m, &d.shadow_casting_mode, false)?;
                         views.set_renderer(id, renderer, Some(Skin { bones, bindposes }));
                         Ok(())
                     },
@@ -904,6 +912,8 @@ fn components(
                             arr(&heights),
                             levels,
                             n(f64::from(d.forced)),
+                            n(d.fade_transition_width),
+                            Value::Bool(d.auto_size),
                         ],
                     )
                 },
@@ -1076,6 +1086,7 @@ fn settings(views: &mut WorldViews) {
                     Value::Bool(q.hdr),
                     n(f64::from(q.additional_lights)),
                     Value::Bool(q.additional_light_shadows),
+                    n(f64::from(q.maximum_lod_level)),
                 ],
             ),
             "quality",

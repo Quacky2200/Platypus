@@ -10,6 +10,7 @@ license.workspace = true
 
 [dependencies]
 glam = "0.34.1"
+rustc-hash = "2.1.3"
 ts_api = { workspace = true, features = ["glam"] }
 platypus_core = { path = "../platypus_core" }
 platypus_math = { path = "../platypus_math" }

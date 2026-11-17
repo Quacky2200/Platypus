@@ -82,7 +82,13 @@ pub(crate) fn plan(camera: &WorldCamera, lights: &[Light], s: PlanSettings) -> S
         .find(|l| l.kind == LightKind::Directional)
     {
         let count = s.cascades.clamp(1, MAX_CASCADES);
-        let fitted = cascades(camera, sun.direction, s.distance, count, s.resolution);
+        // The light's own shadow distance can only shorten the quality's.
+        let reach = sun
+            .shadows
+            .map(|sh| sh.distance)
+            .filter(|d| *d > 0.0)
+            .map_or(s.distance, |d| d.min(s.distance));
+        let fitted = cascades(camera, sun.direction, reach, count, s.resolution);
         for (i, (m, texel)) in fitted.iter().enumerate() {
             plan.matrices[i] = *m;
             plan.cascade_texels[i] = *texel;
@@ -103,6 +109,11 @@ pub(crate) fn plan(camera: &WorldCamera, lights: &[Light], s: PlanSettings) -> S
         .filter(|l| l.kind != LightKind::Directional)
         .filter(|_| s.local_lights)
         .filter(|l| frustum.sphere(l.position, l.range))
+        // Past its shadow distance (its lit sphere too) it casts none.
+        .filter(|l| {
+            let d = l.shadows.map_or(0.0, |sh| sh.distance);
+            d <= 0.0 || l.position.distance(camera.position) - l.range <= d
+        })
         .collect();
     locals.sort_by(|a, b| {
         a.position
@@ -267,6 +278,7 @@ mod tests {
             shadows: Some(Shadows {
                 soft: true,
                 strength: 1.0,
+                ..Default::default()
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
@@ -329,5 +341,60 @@ mod tests {
         let p = point.light.position + Vec3::X * 2.0;
         let ndc = plan.matrices[point.first as usize].project_point3(p);
         assert!(ndc.x.abs() < 1e-3 && ndc.y.abs() < 1e-3 && ndc.z > 0.0 && ndc.z < 1.0);
+    }
+
+    // M5-CUL-03
+    #[test]
+    fn a_light_s_shadow_distance_drops_far_lights_and_shortens_the_sun() {
+        let camera = WorldCamera::perspective(
+            platypus_core::glam::camera::rh::view::look_at_mat4(
+                Vec3::new(0.0, 2.0, 10.0),
+                Vec3::ZERO,
+                Vec3::Y,
+            )
+            .inverse(),
+            60.0,
+            0.1,
+            500.0,
+            (1600, 900),
+            Color::rgb(0.0, 0.0, 0.0),
+        );
+        let settings = PlanSettings {
+            distance: 60.0,
+            resolution: 2048,
+            local_resolution: 1024,
+            cascades: 2,
+            local_lights: true,
+        };
+        let with_distance = |mut l: Light, distance: f32| {
+            l.shadows = l.shadows.map(|s| Shadows { distance, ..s });
+            l
+        };
+        // A point light 20 m ahead with range 10 is 10 m from the eye at its nearest point:
+        // a shadow distance of 5 m drops it, 15 m keeps it.
+        let at = Vec3::new(0.0, 2.0, -10.0);
+        let near = |d| {
+            plan(
+                &camera,
+                &[with_distance(light(LightKind::Point, at), d)],
+                settings,
+            )
+            .slots
+            .len()
+        };
+        assert_eq!(near(0.0), 1, "no limit of its own");
+        assert_eq!(near(15.0), 1);
+        assert_eq!(near(5.0), 0);
+        // The sun's own distance shortens its cascades, never lengthens them.
+        let texel = |d| {
+            plan(
+                &camera,
+                &[with_distance(light(LightKind::Directional, Vec3::ZERO), d)],
+                settings,
+            )
+            .cascade_texels[1]
+        };
+        assert!(texel(20.0) < texel(0.0));
+        assert_eq!(texel(500.0), texel(0.0));
     }
 }

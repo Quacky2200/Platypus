@@ -95,6 +95,8 @@ pub struct QualityState {
     pub shadow_distance: f64,
     pub shadow_cascades: u32,
     pub lod_bias: f64,
+    /// The most detailed LOD level groups may show (0: all of them).
+    pub maximum_lod_level: u32,
     /// 1: frames wait for the display's refresh; 0: they do not.
     pub v_sync_count: i32,
     /// `disable`, `enable` or `forceEnable`.
@@ -137,6 +139,7 @@ fn level(
         shadow_distance: dist,
         shadow_cascades: cascades,
         lod_bias: lod,
+        maximum_lod_level: 0,
         // On: players usually want it (`Application.targetFrameRate` caps frames when it is off).
         v_sync_count: 1,
         anisotropic_filtering: aniso.into(),
@@ -212,6 +215,9 @@ fn apply_fields(q: &mut QualityState, o: &Value) {
     if let Some(x) = n("lodBias") {
         q.lod_bias = x;
     }
+    if let Some(x) = n("maximumLODLevel") {
+        q.maximum_lod_level = x.max(0.0) as u32;
+    }
     if let Some(x) = n("vSyncCount") {
         q.v_sync_count = x as i32;
     }
@@ -250,6 +256,7 @@ fn level_json(q: &QualityState) -> Value {
         "shadowDistance": q.shadow_distance,
         "shadowCascades": q.shadow_cascades,
         "lodBias": q.lod_bias,
+        "maximumLODLevel": q.maximum_lod_level,
         "vSyncCount": q.v_sync_count,
         "anisotropicFiltering": q.anisotropic_filtering,
         "globalTextureMipmapLimit": q.global_texture_mipmap_limit,
@@ -814,6 +821,16 @@ pub mod quality_api {
 
     pub fn set_lod_bias(b: f64) {
         change(|q| q.lod_bias = b.max(0.01));
+    }
+
+    /// The most detailed LOD level groups may show: 0 allows all, 1 skips the first.
+    #[property]
+    pub fn maximum_lod_level() -> i32 {
+        st(|s| s.quality.current.maximum_lod_level as i32)
+    }
+
+    pub fn set_maximum_lod_level(level: i32) {
+        change(|q| q.maximum_lod_level = level.max(0) as u32);
     }
 
     /// Sharper textures at grazing angles: `disable`, `enable` or `forceEnable`.

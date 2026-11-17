@@ -1,0 +1,18 @@
+{
+  "warmup": 120,
+  "segments": [
+    { "name": "over the crowns (33 m)", "warmup": 300, "frames": 600 },
+    {
+      "name": "through the crowns (14 m)",
+      "warmup": 120,
+      "frames": 600,
+      "input": [{ "frame": 0, "kind": "key", "code": "KeyV", "hold": 2 }]
+    },
+    {
+      "name": "among the trunks (5 m)",
+      "warmup": 120,
+      "frames": 600,
+      "input": [{ "frame": 0, "kind": "key", "code": "KeyV", "hold": 2 }]
+    }
+  ]
+}

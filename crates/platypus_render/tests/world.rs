@@ -222,6 +222,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
             camera: WorldCamera::new(
                 look(Vec3::new(0.0, 2.0, 4.0)),
@@ -255,6 +256,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
             camera: WorldCamera::new(
                 Mat4::from_rotation_translation(flat, Vec3::new(0.0, 5.0, 0.0)),
@@ -295,6 +297,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             fog: None,
             fog_volumes: Vec::new(),
             exposure_key: 0,
+            precull: 0,
             clouds: None,
             camera: WorldCamera::new(
                 look(Vec3::new(3.0, 1.0, 0.0)),
@@ -820,6 +823,7 @@ fn directional_shadows() {
         shadows: Some(Shadows {
             soft: true,
             strength: 0.9,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -1216,6 +1220,7 @@ fn quality_low_and_high() {
             shadows: Some(Shadows {
                 soft: true,
                 strength: 0.85,
+                ..Default::default()
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
@@ -1370,6 +1375,7 @@ fn light_and_mirror_culling_masks() {
             shadows: Some(Shadows {
                 soft: true,
                 strength: 0.9,
+                ..Default::default()
             }),
             culling_mask: 0b011,
             volumetric: 1.0,
@@ -1470,6 +1476,7 @@ fn frustum_culling_skips_what_cameras_cant_see_but_keeps_its_shadows() {
             shadows: Some(Shadows {
                 soft: false,
                 strength: 1.0,
+                ..Default::default()
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
@@ -1691,6 +1698,7 @@ fn skinned_meshes_are_culled_by_their_bones_and_leave_shadow_maps_they_miss() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -2048,6 +2056,7 @@ fn material_maps_and_rendering_modes() {
         shadows: Some(Shadows {
             soft: true,
             strength: 0.9,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -2316,6 +2325,7 @@ fn cascaded_sun_spot_and_point_light_shadows() {
     let shadows = Some(Shadows {
         soft: true,
         strength: 1.0,
+        ..Default::default()
     });
     let eye = Vec3::new(0.0, 3.0, 9.0);
     let camera = WorldCamera::perspective(
@@ -2516,6 +2526,7 @@ fn skinned_tube_bends_with_its_bones_and_casts_a_bent_shadow() {
         shadows: Some(Shadows {
             soft: true,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3214,6 +3225,7 @@ fn sunlight_through_a_slatted_roof_makes_shafts_in_volumetric_fog() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3349,6 +3361,7 @@ fn god_rays_keep_a_grates_thin_shadows_sharp() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3470,6 +3483,7 @@ fn grate_view(size: (u32, u32), tilt: f32) -> platypus_render::WorldView {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -3997,6 +4011,7 @@ fn a_pipeline_assets_hdr_and_additional_light_shadows_settings_apply() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -4108,6 +4123,7 @@ fn a_spot_light_behind_a_wall_puts_no_haze_in_front_of_it() {
         shadows: Some(Shadows {
             soft: false,
             strength: 1.0,
+            ..Default::default()
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
@@ -4962,4 +4978,493 @@ fn flat_sprites_at_one_depth_are_not_cut_by_a_tilt() {
     assert_eq!(flat, red_pixels(true, 0.6, 0.0));
     // ...where a quad that writes depth loses a good part of it to the other's depth.
     assert!(depth_written < flat - 100, "{depth_written} vs {flat}");
+}
+
+// M5-LOD-05
+#[test]
+fn lod_cross_fade_levels_share_the_pixels_without_gaps() {
+    use platypus_render::{MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (64, 64);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        Mat4::from_translation(Vec3::new(0.0, 0.0, 3.0)),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let cube = |color: [f32; 4], lod_fade: f32, lod_fade_in: bool| MeshInstance {
+        mesh: primitive_id("cube").unwrap(),
+        color,
+        unlit: true,
+        lod_fade,
+        lod_fade_in,
+        ..Default::default()
+    };
+    let count = |meshes: Vec<MeshInstance>| {
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.meshes = meshes;
+        WorldRenderer::new(&gpu).render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        let (mut red, mut blue, mut empty) = (0, 0, 0);
+        for p in pixels.as_chunks::<4>().0 {
+            if p[0] > 100 && p[2] < 60 {
+                red += 1;
+            } else if p[2] > 100 && p[0] < 60 {
+                blue += 1;
+            } else if p[0] < 8 && p[1] < 8 && p[2] < 8 {
+                empty += 1;
+            }
+        }
+        (red, blue, empty)
+    };
+    let (red_only, _, empty_whole) = count(vec![cube([1.0, 0.0, 0.0, 1.0], 1.0, false)]);
+    assert!(red_only > 400, "the cube shows: {red_only}");
+    // Half dithered out: roughly half the cube's pixels.
+    let (half, _, _) = count(vec![cube([1.0, 0.0, 0.0, 1.0], 0.5, false)]);
+    assert!(
+        half > red_only * 35 / 100 && half < red_only * 65 / 100,
+        "{half} of {red_only}"
+    );
+    // The level fading in takes the rest: the cube is whole again, in two colours.
+    let (red, blue, empty) = count(vec![
+        cube([1.0, 0.0, 0.0, 1.0], 0.5, false),
+        cube([0.0, 0.0, 1.0, 1.0], 0.5, true),
+    ]);
+    assert_eq!(empty, empty_whole, "gaps in the cross-fade");
+    assert!(red > 100 && blue > 100 && red + blue >= red_only - 4);
+}
+
+// M7-BAKE-08
+#[test]
+fn baked_probes_light_surfaces_in_place_of_the_ambient_colour() {
+    use platypus_render::world::baked::{Baked, BakedLighting};
+    use platypus_render::{MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (64, 64);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        Mat4::from_translation(Vec3::new(0.0, 0.0, 3.0)),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    let mut red_pixels = |baked: Option<&BakedLighting>| {
+        assert!(world.set_baked(&gpu, baked));
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.0; 3];
+        v.meshes = vec![MeshInstance {
+            mesh: primitive_id("cube").unwrap(),
+            color: [1.0, 1.0, 1.0, 1.0],
+            smoothness: 0.0,
+            ..Default::default()
+        }];
+        world.render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 60 && p[1] < 20 && p[2] < 20)
+            .count()
+    };
+    // A 2 x 2 x 2 grid round the cube: red light in every face of every cube, except the
+    // +z faces (towards the camera), which are blue.
+    let faces = (0..8)
+        .flat_map(|_| {
+            (0..6).map(|k| {
+                if k == 4 {
+                    [0.0, 0.0, 1.0]
+                } else {
+                    [1.0, 0.0, 0.0]
+                }
+            })
+        })
+        .collect();
+    let baked = BakedLighting {
+        id: 1,
+        data: std::sync::Arc::new(Baked {
+            min: Vec3::splat(-2.0),
+            spacing: 4.0,
+            dims: [2, 2, 2],
+            faces,
+        }),
+    };
+    assert_eq!(red_pixels(None), 0, "no light at all without a bake");
+    // The cube's front face is blue (+z) and its sides barely show: not red, but lit.
+    let blue_front = {
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.0; 3];
+        v.meshes = vec![MeshInstance {
+            mesh: primitive_id("cube").unwrap(),
+            smoothness: 0.0,
+            ..Default::default()
+        }];
+        assert!(world.set_baked(&gpu, Some(&baked)));
+        world.render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[2] > 60 && p[0] < 20 && p[1] < 20)
+            .count()
+    };
+    assert!(
+        blue_front > 400,
+        "the front face takes the +z cube face: {blue_front}"
+    );
+    assert!(world.set_baked(&gpu, None));
+}
+
+// M7-TILE-03
+#[test]
+fn tiled_light_lists_draw_the_same_picture_as_looping_over_every_light() {
+    use platypus_render::{Light, LightKind, MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (192, 128);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 3.0, 9.0),
+            Vec3::new(0.0, 0.5, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        60.0,
+        0.1,
+        60.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    let mut render = |tiled: bool| {
+        world.tiled_lights = tiled;
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.02; 3];
+        v.meshes = vec![
+            MeshInstance {
+                mesh: primitive_id("plane").unwrap(),
+                model: Mat4::from_scale(Vec3::splat(1.5)),
+                smoothness: 0.2,
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("cube").unwrap(),
+                model: Mat4::from_translation(Vec3::new(-2.0, 0.5, 0.0)),
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("sphere").unwrap(),
+                model: Mat4::from_translation(Vec3::new(2.0, 0.5, 1.0)),
+                smoothness: 0.8,
+                ..Default::default()
+            },
+        ];
+        // Sixteen coloured lamps over the floor, a sun, and one round the camera.
+        let lamp = |position: Vec3, color: [f32; 3], range: f32| Light {
+            kind: LightKind::Point,
+            color,
+            position,
+            direction: Vec3::ZERO,
+            range,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        };
+        let mut lights = vec![Light {
+            kind: LightKind::Directional,
+            color: [0.1, 0.1, 0.12],
+            position: Vec3::ZERO,
+            direction: Vec3::new(-0.3, -1.0, -0.2).normalize(),
+            range: 0.0,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        }];
+        for i in 0..16 {
+            let (x, z) = ((i % 4) as f32 * 3.0 - 4.5, (i / 4) as f32 * 3.0 - 4.5);
+            let hue = i as f32 / 16.0;
+            lights.push(lamp(
+                Vec3::new(x, 1.5, z),
+                [3.0 * hue + 0.3, 3.0 * (1.0 - hue) + 0.3, 1.5],
+                3.5,
+            ));
+        }
+        lights.push(lamp(Vec3::new(0.0, 3.0, 9.0), [1.0, 1.0, 1.0], 2.0));
+        v.lights = lights;
+        world.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let all = render(false);
+    let tiled = render(true);
+    // The lamps do light the picture (not an all-dark pass), and tiling changes nothing.
+    assert!(all.as_chunks::<4>().0.iter().filter(|p| p[0] > 80).count() > 500);
+    assert_eq!(all, tiled, "tiled and untiled pictures differ");
+}
+
+// M7-TILE-06
+#[test]
+fn clustered_light_lists_of_a_large_view_draw_the_same_picture_too() {
+    use platypus_render::{Light, LightKind, MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (1600, 1000); // past 1.5 megapixels: sliced in depth
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 3.0, 9.0),
+            Vec3::new(0.0, 0.5, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        60.0,
+        0.1,
+        60.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    let mut render = |tiled: bool| {
+        world.tiled_lights = tiled;
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.02; 3];
+        v.meshes = vec![
+            MeshInstance {
+                mesh: primitive_id("plane").unwrap(),
+                model: Mat4::from_scale(Vec3::splat(1.5)),
+                smoothness: 0.2,
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("cube").unwrap(),
+                model: Mat4::from_translation(Vec3::new(-2.0, 0.5, 0.0)),
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("sphere").unwrap(),
+                model: Mat4::from_translation(Vec3::new(2.0, 0.5, 1.0)),
+                smoothness: 0.8,
+                ..Default::default()
+            },
+        ];
+        // Sixteen coloured lamps over the floor, a sun, and one round the camera.
+        let lamp = |position: Vec3, color: [f32; 3], range: f32| Light {
+            kind: LightKind::Point,
+            color,
+            position,
+            direction: Vec3::ZERO,
+            range,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        };
+        let mut lights = vec![Light {
+            kind: LightKind::Directional,
+            color: [0.1, 0.1, 0.12],
+            position: Vec3::ZERO,
+            direction: Vec3::new(-0.3, -1.0, -0.2).normalize(),
+            range: 0.0,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        }];
+        for i in 0..16 {
+            let (x, z) = ((i % 4) as f32 * 3.0 - 4.5, (i / 4) as f32 * 3.0 - 4.5);
+            let hue = i as f32 / 16.0;
+            lights.push(lamp(
+                Vec3::new(x, 1.5, z),
+                [3.0 * hue + 0.3, 3.0 * (1.0 - hue) + 0.3, 1.5],
+                3.5,
+            ));
+        }
+        lights.push(lamp(Vec3::new(0.0, 3.0, 9.0), [1.0, 1.0, 1.0], 2.0));
+        v.lights = lights;
+        world.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let all = render(false);
+    let tiled = render(true);
+    // The lamps do light the picture (not an all-dark pass), and tiling changes nothing.
+    assert!(all.as_chunks::<4>().0.iter().filter(|p| p[0] > 80).count() > 20_000);
+    assert_eq!(all, tiled, "tiled and untiled pictures differ");
+}
+
+// M5-RND-29
+#[test]
+fn a_depth_pre_pass_draws_the_same_picture_as_none() {
+    use platypus_render::{Light, LightKind, MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (128, 96);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 3.0, 7.0),
+            Vec3::new(0.0, 0.5, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        60.0,
+        0.1,
+        60.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    let mut render = |prepass: bool| {
+        world.depth_prepass = prepass;
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.ambient = [0.1; 3];
+        // Overlapping cubes and spheres: the pre-pass must keep the nearest of each pixel.
+        v.meshes = vec![
+            MeshInstance {
+                mesh: primitive_id("plane").unwrap(),
+                model: Mat4::from_scale(Vec3::splat(1.5)),
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("cube").unwrap(),
+                model: Mat4::from_translation(Vec3::new(-0.6, 0.5, 0.0)),
+                ..Default::default()
+            },
+            MeshInstance {
+                mesh: primitive_id("sphere").unwrap(),
+                model: Mat4::from_translation(Vec3::new(0.4, 0.6, 0.5)),
+                smoothness: 0.8,
+                ..Default::default()
+            },
+        ];
+        v.lights = vec![Light {
+            kind: LightKind::Directional,
+            color: [1.0, 1.0, 1.0],
+            position: Vec3::ZERO,
+            direction: Vec3::new(-0.3, -1.0, -0.2).normalize(),
+            range: 0.0,
+            shadows: None,
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+        }];
+        world.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let plain = render(false);
+    let pre = render(true);
+    assert!(
+        plain
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 40)
+            .count()
+            > 1000
+    );
+    assert_eq!(plain, pre, "pictures with and without the pre-pass differ");
+}
+
+// M5-RND-28
+#[test]
+fn a_material_with_a_near_fade_dithers_away_close_to_the_camera() {
+    use platypus_render::{MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (64, 64);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        Mat4::IDENTITY,
+        60.0,
+        0.05,
+        50.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut world = WorldRenderer::new(&gpu);
+    // How many pixels a big unlit card `distance` metres ahead covers, with a near fade of 4 m or none.
+    let mut covered = |distance: f32, near_fade: f32| {
+        let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+        v.meshes = vec![MeshInstance {
+            mesh: primitive_id("quad").unwrap(),
+            model: Mat4::from_scale_rotation_translation(
+                Vec3::splat(40.0),
+                Quat::IDENTITY,
+                Vec3::new(0.0, 0.0, -distance),
+            ),
+            color: [1.0, 1.0, 1.0, 1.0],
+            unlit: true,
+            double_sided: true,
+            near_fade,
+            ..Default::default()
+        }];
+        world.render_views(&gpu, &rt, &[v], &[]);
+        let pixels = target.read_pixels(&gpu).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 60)
+            .count()
+    };
+    let all = (size.0 * size.1) as usize;
+    assert!(
+        covered(1.0, 0.0) > all * 95 / 100,
+        "no fade: it fills the view"
+    );
+    // Close (within the fade): mostly dithered away. Beyond it: whole.
+    assert!(covered(0.4, 4.0) < all * 25 / 100, "faded at the nose");
+    let mid = covered(2.0, 4.0);
+    assert!(
+        mid > all * 25 / 100 && mid < all * 90 / 100,
+        "partly: {mid}"
+    );
+    assert!(covered(6.0, 4.0) > all * 95 / 100, "whole past the fade");
 }

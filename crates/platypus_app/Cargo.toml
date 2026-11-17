@@ -20,6 +20,9 @@ platypus_audio = { path = "../platypus_audio" }
 platypus_core = { path = "../platypus_core" }
 platypus_physics = { path = "../platypus_physics" }
 platypus_scene = { path = "../platypus_scene" }
+platypus_bake = { path = "../platypus_bake" }
+rustc-hash = "2.1.3"
+platypus_math = { path = "../platypus_math" }
 platypus_platform = { path = "../platypus_platform" }
 platypus_render = { path = "../platypus_render" }
 web_ui_render_gles = { workspace = true }
