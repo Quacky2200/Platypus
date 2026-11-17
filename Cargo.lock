@@ -4821,6 +4821,7 @@ dependencies = [
  "platypus_math",
  "platypus_net",
  "platypus_net_quic",
+ "platypus_net_webrtc",
  "platypus_pack",
  "platypus_physics",
  "platypus_physics_api",
@@ -4944,6 +4945,20 @@ dependencies = [
  "rustls",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "platypus_net_webrtc"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "platypus_net",
+ "rtc",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "webrtc",
 ]
 
 [[package]]

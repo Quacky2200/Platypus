@@ -53,6 +53,8 @@ serde_json = "1.0.154"
 platypus_pack = { path = "../platypus_pack" }
 platypus_net = { path = "../platypus_net", default-features = false }
 platypus_net_quic = { path = "../platypus_net_quic" }
+# `Network.startWebRtcServer` / `connect("webrtc:<id>")`: data channels signalled through a Steam lobby.
+platypus_net_webrtc = { path = "../platypus_net_webrtc", optional = true }
 # The `Steam` namespace's real backend (app id, rich presence, achievements, lobbies).
 platypus_steam = { path = "../platypus_steam", optional = true }
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "KHR_materials_unlit", "KHR_materials_emissive_strength"] }
@@ -67,7 +69,7 @@ default = ["static-angle", "net-debug", "steam", "webrtc"]
 # web-ui's `fetch` / `WebSocket` and `RTCPeerConnection` / `RTCDataChannel` for games
 # (`web_host.rs`, `platypus_engine_api::web_apis`). About 90 more crates; `platypus-build` must be
 # built with the same feature (it is by default), or a game compiles for calls the host lacks.
-webrtc = ["platypus_engine_api/webrtc"]
+webrtc = ["platypus_engine_api/webrtc", "dep:platypus_net_webrtc"]
 # Steam (`project.json` `steam`, the script `Steam` namespace). Its library is loaded at run time
 # (Windows, Linux, macOS), so a missing one or a game without `steam` leaves Steam off and the game
 # runs; `--no-default-features` leaves Steam out of the exe entirely.

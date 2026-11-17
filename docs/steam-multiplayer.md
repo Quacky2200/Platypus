@@ -142,22 +142,23 @@ use Path A.
 
 ## Path C: WebRTC
 
-**Half there: a game can open WebRTC data channels itself, but `Network` does not use them.** The design lists it as
-a transport ("Loopback | QUIC | Steam | WebRTC"), with voice chat over WebRTC media tracks
-([research/multiplayer.md](research/multiplayer.md)). What exists: `platypus-app` links web-ui's `web_api` (`net` and
-`webrtc`; the `webrtc` feature of `platypus_app` and `platypus_engine_api`, on by default, about 90 more crates), so a
-game can write `new RTCPeerConnection()`, `createDataChannel(..)`, `fetch(..)` and `WebSocket` as native compiled code
-(`platypus_engine_api::web_apis`, started by `web_host.rs`, which pumps their tasks every frame). Test `M8-RTC-02`
-opens a data channel between two peers of one game through the real host. What does not exist: a `platypus_net`
-`Transport` over those channels, so `Network` still runs on QUIC or Steam only. `PLATYPUS_WEBRTC_LOOPBACK=1` keeps
-WebRTC on the loopback interface (tests: no network, no firewall prompt).
+**A `Network` transport over WebRTC data channels exists, signalled through the Steam lobby.** `platypus_net_webrtc`
+is a `platypus_net::Transport` with four negotiated data channels per peer (ids 0..3: `Unreliable`,
+`UnreliableSequenced`, `Reliable`, `ReliableUnordered`). The offer, answer and ICE candidates go through a
+`Signaller`; `LobbySignaller` carries them as lobby chat `rtc:<to>:<json>`, addressed to one player by Steam id
+(`MemoryHub` does it in tests). `platypus_app`'s `net_webrtc.rs` wires it in: `Network.startWebRtcServer(maxPlayers?,
+tickRate?)` (event `listening-webrtc` with the host's Steam id) and `Network.connect("webrtc:<Steam id>")`. Both
+players must be in one Steam lobby. Chat starting with `rtc:` is taken by `platypus_engine_api::steam_events`
+(`take_signals`, `SIGNAL_PREFIX`) before scripts see lobby messages. The `webrtc` feature of `platypus_app`
+(on by default) gates it; `PLATYPUS_STUN` takes comma-separated STUN URLs and `PLATYPUS_WEBRTC_LOOPBACK=1` keeps
+WebRTC on the loopback interface. Tests `M8-RTC-10..21` (all four channels, a session handshake, the chat
+diversion, and two players in a Steam memory lobby connecting end to end).
 
-What the transport would take, as a design sketch and not code that exists: a `Transport` over data
-channels (a reliable and an unreliable channel per peer give the four channels, like the Steam and QUIC transports);
-and a **signalling** channel for the offer, the answer and the ICE candidates, which is where a lobby fits: each
-peer sends its signalling as a lobby chat message (a few kilobytes, well inside Steam's limit) addressed to one
-player by Steam id, and the others ignore messages not for them. Path A needs none of that, because Steam already is
-the signalling and the relay.
+Limits: no STUN server is used by default, so only the same network or a forwarded UDP port works until
+`PLATYPUS_STUN` is set; it has not been checked across real routers or with two real Steam accounts; there is no
+voice yet (WebRTC media tracks, the next step). Games can also open data channels themselves
+(`new RTCPeerConnection()`, `createDataChannel(..)`, test `M8-RTC-02`) through web-ui's `web_api`. Path A needs none
+of this, because Steam already is the signalling and the relay.
 
 ## Without any `Network` at all: the lobby as the channel
 

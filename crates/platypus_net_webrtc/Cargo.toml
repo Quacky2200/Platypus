@@ -1,0 +1,27 @@
+# Copyright 2026 The Platypus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "platypus_net_webrtc"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The WebRTC transport of `platypus_net` (Path C of docs/steam-multiplayer.md): four negotiated
+# data channels per peer over webrtc-rs (the version web-ui's `web_api_webrtc` uses), on its own
+# small tokio runtime. The offer, answer and ICE candidates travel through a `Signaller` (a lobby's
+# chat, in memory for tests); nothing here opens a socket for signalling.
+[dependencies]
+platypus_net = { path = "../platypus_net", default-features = false }
+webrtc = "0.21.1"
+# webrtc-rs's core (locked under webrtc): `MulticastDnsMode` isn't re-exported.
+rtc = "0.21.1"
+tokio = { version = "1.53", features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
+async-trait = "0.1"
+bytes = "1"
+serde_json = "1"
+tracing = "0.1.44"
+
+[dev-dependencies]
+platypus_net = { path = "../platypus_net" }

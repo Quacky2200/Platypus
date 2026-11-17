@@ -45,6 +45,12 @@ pub enum Request {
         max_players: u32,
         tick_rate: u32,
     },
+    /// A server over WebRTC data channels, signalled through the Steam lobby's chat: clients
+    /// connect to `webrtc:<this player's Steam id>`.
+    StartWebRtcServer {
+        max_players: u32,
+        tick_rate: u32,
+    },
     Connect {
         address: String,
         name: String,
@@ -457,10 +463,36 @@ pub mod network_api {
         });
     }
 
+    /// Starts a server over WebRTC data channels: players connect with
+    /// `Network.connect("webrtc:<your Steam id>")` from the same Steam lobby, whose chat carries the
+    /// offers, answers and ICE candidates (so you must be in a lobby, `Steam.createLobby` or
+    /// `joinLobby`, before players connect). Traffic goes peer to peer; with no STUN server
+    /// configured that works on one network or through a forwarded UDP port, not through every home
+    /// router: use `startSteamServer` where Steam's relay is wanted. Needs `steam.appId` and a
+    /// running Steam. The server's events start with `listening-webrtc` (your Steam id), or `error`.
+    #[optional(max_players, tick_rate)]
+    pub fn start_webrtc_server(max_players: f64, tick_rate: f64) {
+        with(|s| {
+            s.requests.push(Request::StartWebRtcServer {
+                max_players: if max_players.is_nan() {
+                    16
+                } else {
+                    max_players as u32
+                },
+                tick_rate: if tick_rate.is_nan() {
+                    30
+                } else {
+                    tick_rate as u32
+                },
+            })
+        });
+    }
+
     /// Connects to a server: `host:port` (QUIC; add `#<fingerprint>` for a remote one), or
     /// `steam:<Steam id>` / `steam:<Steam id>:<virtual port>` to a server started with
-    /// `startSteamServer`, for example a lobby's `owner`. Events `connected`, `rejected` or `error`
-    /// follow.
+    /// `startSteamServer`, for example a lobby's `owner`, or `webrtc:<Steam id>` to one started
+    /// with `startWebRtcServer` (both of you in one lobby). Events `connected`, `rejected` or
+    /// `error` follow.
     pub fn connect(address: &str, name: &str) {
         with(|s| {
             s.requests.push(Request::Connect {

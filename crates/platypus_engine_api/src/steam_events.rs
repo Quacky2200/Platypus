@@ -116,9 +116,16 @@ impl Event {
 /// queue without bound.
 const LIMIT: usize = 512;
 
+/// Lobby chat that starts with this is WebRTC signalling (`platypus_net_webrtc`'s `LobbySignaller`
+/// writes it), not talk: scripts never see it, the host's signaller reads it with
+/// [`take_signals`].
+pub const SIGNAL_PREFIX: &str = "rtc:";
+
 #[derive(Default)]
 struct State {
     queue: VecDeque<Event>,
+    /// (sender, text) of the signalling chat, oldest first.
+    signals: VecDeque<(u64, String)>,
     launch_lobby: u64,
     launch_connect: String,
 }
@@ -131,6 +138,15 @@ thread_local! {
 pub fn emit(event: Event) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
+        if let Event::Chat { user, text, .. } = &event
+            && text.starts_with(SIGNAL_PREFIX)
+        {
+            if s.signals.len() >= LIMIT {
+                s.signals.pop_front();
+            }
+            s.signals.push_back((*user, text.clone()));
+            return;
+        }
         if s.queue.len() >= LIMIT {
             s.queue.pop_front();
         }
@@ -141,6 +157,11 @@ pub fn emit(event: Event) {
 /// Takes every queued event, oldest first.
 pub fn take() -> Vec<Event> {
     STATE.with(|s| s.borrow_mut().queue.drain(..).collect())
+}
+
+/// Takes the signalling chat that arrived (sender, text), oldest first.
+pub fn take_signals() -> Vec<(u64, String)> {
+    STATE.with(|s| s.borrow_mut().signals.drain(..).collect())
 }
 
 /// The events as the JSON text a script reads: an array of objects with a `type`.
@@ -189,6 +210,30 @@ pub fn reset() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // M8-RTC-18
+    #[test]
+    fn signalling_chat_goes_to_the_host_and_never_to_scripts() {
+        reset();
+        let chat = |user, text: &str| Event::Chat {
+            lobby: 7,
+            user,
+            name: String::new(),
+            text: text.into(),
+        };
+        emit(chat(9, "gg"));
+        emit(chat(9, "rtc:5:{\"k\":\"offer\"}"));
+        emit(chat(8, "rtc:6:x"));
+        assert_eq!(take().len(), 1, "only the talk reaches scripts");
+        assert_eq!(
+            take_signals(),
+            vec![
+                (9, "rtc:5:{\"k\":\"offer\"}".to_string()),
+                (8, "rtc:6:x".to_string())
+            ]
+        );
+        assert!(take_signals().is_empty());
+    }
 
     // M8-STM-15
     #[test]

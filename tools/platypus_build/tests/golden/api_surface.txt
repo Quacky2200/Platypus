@@ -3194,6 +3194,8 @@ declare namespace Network :: function startServer(port: number, maxPlayers?: num
 declare namespace Network :: function startServer(port: number, options?: { maxPlayers?: number; tickRate?: number }): void;
 declare namespace Network :: function startSteamServer(virtualPort: number, maxPlayers?: number, tickRate?: number): void;
 declare namespace Network :: function startSteamServer(virtualPort: number, options?: { maxPlayers?: number; tickRate?: number }): void;
+declare namespace Network :: function startWebrtcServer(maxPlayers?: number, tickRate?: number): void;
+declare namespace Network :: function startWebrtcServer(options?: { maxPlayers?: number; tickRate?: number }): void;
 declare namespace Network :: function takeEvents(): string;
 declare namespace Network :: function tick(): number;
 declare namespace Network :: function tickRate(): number;

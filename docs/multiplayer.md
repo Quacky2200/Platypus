@@ -1,11 +1,12 @@
-# Multiplayer (`platypus_net`, `platypus_net_quic`, `Network`)
+# Multiplayer (`platypus_net`, `platypus_net_quic`, `platypus_net_webrtc`, `Network`)
 
 How a game's objects reach other machines. Code: `platypus_net`
 ([transport.rs](../crates/platypus_net/src/transport.rs), [loopback.rs](../crates/platypus_net/src/loopback.rs),
 [conditioned.rs](../crates/platypus_net/src/conditioned.rs), [session.rs](../crates/platypus_net/src/session.rs),
 [wire.rs](../crates/platypus_net/src/wire.rs), [schema.rs](../crates/platypus_net/src/schema.rs),
 [replica.rs](../crates/platypus_net/src/replica.rs), [host.rs](../crates/platypus_net/src/host.rs)),
-`platypus_net_quic` ([lib.rs](../crates/platypus_net_quic/src/lib.rs)), the script namespace
+`platypus_net_quic` ([lib.rs](../crates/platypus_net_quic/src/lib.rs)), `platypus_net_webrtc`
+([lib.rs](../crates/platypus_net_webrtc/src/lib.rs)), the script namespace
 ([network.rs](../crates/platypus_engine_api/src/network.rs)) and the app glue
 ([net_host.rs](../crates/platypus_app/src/net_host.rs)). The design, with the reasons for each choice and
 the plan, is [research/multiplayer.md](research/multiplayer.md); this page says what the code does today.
@@ -21,7 +22,7 @@ the plan, is [research/multiplayer.md](research/multiplayer.md); this page says 
  session     handshake, player ids, tokens, heartbeats, timeouts, grace       (session.rs)
    |
  transport   Transport trait, four channels                                   (transport.rs)
-   |         QuicTransport | SteamTransport | LoopbackTransport | Conditioned<any of these>
+   |         QuicTransport | WebRtcTransport | SteamTransport | LoopbackTransport | Conditioned<any of these>
 ```
 
 Each layer sees only the one below. The replica halves are plain data structures driven by the caller
@@ -54,6 +55,12 @@ length-prefixed messages (so order is the stream's), `ReliableUnordered` a strea
 `platypus-net/1`; keep-alive 2 s, idle timeout 15 s. A server has a self-signed `Identity`; a client
 connects with a `Trust`: `Fingerprint(sha256)` pins that certificate (a different one never connects),
 `InsecureDev` accepts any (local development only).
+
+**WebRTC** ([platypus_net_webrtc](../crates/platypus_net_webrtc/src/lib.rs)): four negotiated data channels per
+peer (ids 0..3 for the four channels above). Offer, answer and ICE candidates go through a `Signaller`; the app
+uses `LobbySignaller` (Steam lobby chat `rtc:<to>:<json>`), tests `MemoryHub`. Script calls
+`Network.startWebRtcServer` and `Network.connect("webrtc:<Steam id>")`; see
+[steam-multiplayer.md](steam-multiplayer.md#path-c-webrtc) for the limits (no STUN by default, no voice).
 
 ## Fault injection (`Conditioned`)
 
@@ -343,7 +350,7 @@ build can. Without `net-debug` they return false.
 Tests do the same in Rust: replication tests run two clients through seeded loss
 ([replica.rs](../crates/platypus_net/src/replica.rs) tests), `NetHost` tests run over loopback wrapped
 in `Conditioned` (80 ms, jitter, 15 % burst loss, duplication, reordering), and the QUIC tests use real
-localhost sockets. Run them with `cargo test -j 4 -p platypus_net` (and `-p platypus_net_quic`,
+localhost sockets. Run them with `cargo test -j 4 -p platypus_net` (and `-p platypus_net_quic`, `-p platypus_net_webrtc`,
 `-p platypus_engine_api network`, `-p platypus_app net_host`).
 
 ## Running the arena
@@ -425,6 +432,7 @@ chooses. `--headless` is described in [platform.md](platform.md) ("Headless runs
 | `M8-NET-04` | Wire reader and writer on hostile input | `wire.rs` |
 | `M8-NET-05..07` | Session handshake, liveness, tokens and grace, robustness | `session.rs` |
 | `M8-NET-08..10` | QUIC channels, pinning and close, a session over QUIC | `platypus_net_quic` |
+| `M8-RTC-10..21` | WebRTC channels, order, goodbye, session, listen limit, drop, chat diversion, address parsing, two players in a Steam memory lobby | `platypus_net_webrtc`, `platypus_app` |
 | `M8-REP-01..03` | Values, schema hash and checks, `lerp` | `schema.rs` |
 | `M8-REP-13` | Smallest-three quaternions (4 bytes, within 0.2 degrees) | `schema.rs` |
 | `M8-REP-04..12` | Deltas, loss convergence, unknown-object states, interest, owner fields, ownership, chunking, interpolation, garbage input | `replica.rs` |

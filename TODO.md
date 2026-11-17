@@ -1900,8 +1900,10 @@ Design: `docs/research/multiplayer.md` (Fusion / Fish-Net / Lightyear inspired, 
   - [ ] Needs two Steam accounts: a second member, chat between two, an invite or "Join Game" arriving, Steam's relays carrying
     traffic between machines; the overlay (only exists when Steam starts the game)
   - [ ] Linux and macOS, and a Windows build under Proton, run for real
-  - [ ] Script access to a Steam server's peer ids (`SteamTransport::steam_id` exists in Rust), a WebRTC `Transport` (the host links web-ui's
-    WebRTC for scripts since M8-RTC-02; `docs/steam-multiplayer.md` sketches the lobby as its signalling), voice over media tracks, a `--headless` server over Steam,
+  - [x] A WebRTC `Transport` (`platypus_net_webrtc`, 2026-11-17): four negotiated data channels per peer, signalled through the Steam lobby's chat;
+    `Network.startWebRtcServer` / `connect("webrtc:<id>")`; tests `M8-RTC-10..21` (loopback, and two players in a memory lobby). Not checked: two real
+    accounts, STUN / NAT traversal across routers (no STUN server is configured by default: `PLATYPUS_STUN`)
+  - [ ] Script access to a Steam server's peer ids (`SteamTransport::steam_id` exists in Rust), voice over media tracks (step 3), a `--headless` server over Steam,
     messages over 512 KiB over Steam, Valve SDK licence for shipping (see `tables.rs`)
 - [ ] **M8.g** Tools: editor network panel, server metrics
 - [x] `examples/net-arena` first version (2026-11-08): a bounded white town (houses, cars, red lasers, invisible walls inside the

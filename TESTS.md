@@ -2924,6 +2924,18 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-RTC-01 | Unit | The web APIs linked into `platypus_engine_api` (`web_apis`) are part of `manifests()`, and `linked()` / `webrtc_linked()` say what is there. |
 | M8-RTC-02 | Integration | A game opens an `RTCDataChannel` between two `RTCPeerConnection`s of the same process through the real `platypus-app --headless` and gets "echo hello" back (loopback ICE). |
 | M8-RTC-03 | Integration | A game that only names `Promise.allSettled` compiles and runs with the web APIs linked (web-ui `M9-TS-3772`..`3774`: a module's own `Blob`, `allSettled` and `WeakRef` classes). |
+| M8-RTC-10 | Unit | `LobbySignaller` over a lobby chat: a message reaches only its addressee (`rtc:<to>:<text>`), never echoes to the sender, and chat that is not signalling is ignored. |
+| M8-RTC-11 | Unit | `MemoryHub` routes signalling by address and drops what is sent to nobody. |
+| M8-RTC-12 | Integration | Two `WebRtcTransport`s over loopback WebRTC: every `Channel` carries data both ways. |
+| M8-RTC-13 | Integration | Reliable messages keep their order (200 in a row, then a 12 KB one); a message over the limit is `TooLarge`, an unknown peer `UnknownPeer`. |
+| M8-RTC-14 | Integration | A disconnect reaches the other side as `Disconnected(Remote)` after the reliable goodbye; the closing side sees `Local`; neither lists the peer afterwards. |
+| M8-RTC-15 | Integration | Offers to a transport that is not listening, or whose `listen` limit is reached, are ignored. |
+| M8-RTC-16 | Integration | A `Session` handshake and messages both ways over WebRTC. |
+| M8-RTC-17 | Integration | Dropping a transport with a peer connected is prompt, and the other side sees `Disconnected(Remote)`. |
+| M8-RTC-18 | Unit | Lobby chat starting with `rtc:` goes to the host's signalling queue (`take_signals`) and never to scripts. |
+| M8-RTC-19 | Unit | `webrtc:<Steam id>` addresses are told apart from QUIC and `steam:` ones and read; bad ones are errors. |
+| M8-RTC-20 | Unit | Without Steam or a lobby, `Network.startWebRtcServer` is a plain error. |
+| M8-RTC-21 | Integration | Two players in a shared in-memory Steam lobby (a thread each) connect over WebRTC, their offer, answer and candidates travelling as lobby chat, and echo a message. |
 | M8-STM-08 | Manual | `platypus_steam` against the running Steam client (`PLATYPUS_STEAM_APP_ID=<your id> cargo test -p platypus_steam -- --ignored`): connects as that app and reports the app and user. |
 | M8-STM-09 | Unit | `project.json` `steam` is on only as an object with a non-zero numeric `appId`; `false`, `null`, `true`, `{}` and a text id leave it off. |
 | M8-NET-10 | Unit | A `Session` handshakes and exchanges messages in both directions over real QUIC with a pinned certificate. |
