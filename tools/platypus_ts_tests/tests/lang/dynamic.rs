@@ -50,6 +50,7 @@ fn guard_hashes(name: &str, source: &str, manifests: &[String]) -> Vec<(String, 
     let target = web_ui_ts::codegen::ObjectTarget {
         triple: Some("x86_64-unknown-linux-gnu".into()),
         pic: true,
+        ..Default::default()
     };
     let out = web_ui_ts::compile_for_target(source, "speed", "guard_", 0, manifests, &target)
         .unwrap_or_else(|e| panic!("{name}: {e}"));

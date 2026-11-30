@@ -639,6 +639,7 @@ pub fn build(root: &Path, opts: &Options) -> Result<Report, String> {
         let target = web_ui_ts::codegen::ObjectTarget {
             triple: opts.target.clone(),
             pic: opts.pic,
+            ..Default::default()
         };
         let out = web_ui_ts::compile_for_target(
             &bundle.source,
