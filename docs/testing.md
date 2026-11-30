@@ -73,11 +73,11 @@ is always explicit; review the PNG by eye before committing.
 
 ## The `tools/` workspace
 
-The experimental TypeScript compiler (`tools/web_ui_ts`, `web_ui_rt`, `platypus_ts_tests`) is a separate
+The experimental TypeScript compiler (ts-lang's `ts_lang` and `ts_rt`, Platypus's `platypus_ts_tests`) is a separate
 cargo workspace, so `cargo test --workspace` at the repo root does not run it. Run
 `cargo test --workspace` from `tools/` instead; `PLATYPUS_TS_GC=stress cargo test -p platypus_ts_tests` repeats
 the tests with a garbage collection at every allocation. Its tests are `M9-TS-*`. See
-web-ui `docs/web-ui-ts.md` for how they are organised and how to add one.
+ts-lang `docs/ts-lang.md` for how they are organised and how to add one.
 
 ## Mapping to TESTS.md
 

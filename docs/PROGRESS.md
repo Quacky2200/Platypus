@@ -105,7 +105,7 @@ own README says how it works.
 
 ## What is next
 
-From [TODO.md](../TODO.md) and web-ui's `crates/web_ui_ts/TODO.md`:
+From [TODO.md](../TODO.md) and ts-lang's `crates/ts_lang/TODO.md`:
 
 - **A dynamic `any` / `unknown`** in the compiler, as close to TypeScript as possible, with statically typed code keeping
   its fast path (design: [research/platypus-dynamic-values.md](research/platypus-dynamic-values.md)).

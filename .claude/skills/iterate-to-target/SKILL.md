@@ -111,10 +111,11 @@ Not mid-task, and not inside a related group (a shared spec several tasks follow
 into steps that rely on earlier decisions, a half-finished migration): write it once the group is
 done.
 
-**The handoff** goes in `TODO.md` "Resume point" (about 30 lines, replaced, not appended) and holds
-only the target, what is done and committed, what is next, decisions that aren't in the code, and
-the files or commands the next task needs. History stays in git. Then start the next task at once;
-before an unrelated one, read only what it needs rather than leaning on earlier context.
+**The handoff** goes in `TODO.md` "Resume point" (about 30 lines, replaced, not appended; for the
+compiler, `../ts-lang/crates/ts_lang/TODO.md`'s state section) and holds only the target, what is done and
+committed, what is next, decisions that aren't in the code, and the files or commands the next task
+needs. History stays in git. Then start the next task at once; before an unrelated one, read only
+what it needs rather than leaning on earlier context.
 
 ## 4. Keep it cheap
 

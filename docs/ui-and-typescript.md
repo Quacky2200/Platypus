@@ -13,7 +13,7 @@ no `node_modules`:
    compiler (`web_ui_ts`: oxc parses, a typed Platypus IR, Cranelift generates code). The result is
    `build/game.pbundle` plus `build/game.css` and the assets.
 2. `platypus-app` (the host) loads the bundle and JIT-links it in process (`crates/platypus_app/src/native.rs`, `Native`).
-   Compiled code runs with a precise garbage collector from `web_ui_rt`.
+   Compiled code runs with a precise garbage collector from `ts_rt`.
 3. The engine's names (`Vector3`, `GameObject`, `Component`, `useState`, `createRoot`, ...) are TypeScript **globals**
    declared in the generated, git-ignored `types/platypus.d.ts` (`platypus-build types`). Games import only their own
    relative files and `.css`.
@@ -23,7 +23,7 @@ Rust owns the world, scripts own behaviour: scripts hold handles (64-bit ids) an
 `extern "C"` shims the compiled code calls, the compiler's manifest and the `.d.ts`, so the three cannot drift apart. The
 engine's own declarations are catalogued in [platypus-api.md](platypus-api.md).
 
-The language follows TypeScript and ESM semantics; what is supported and what is not is in web-ui `docs/web-ui-ts.md`.
+The language follows TypeScript and ESM semantics; what is supported and what is not is in ts-lang `docs/ts-lang.md`.
 
 ## What Platypus adds to web-ui
 
@@ -65,8 +65,8 @@ Platypus's own UI pieces sit on top:
 
 These pages are in the web-ui repository (`docs/`), not here:
 
-- web-ui `docs/web-ui-ts.md`: the compiler: how to run it, the pipeline, source files, the supported language, the
-  runtime (`web_ui_rt`), tests, adding a test module.
+- ts-lang `docs/ts-lang.md`: the compiler: how to run it, the pipeline, source files, the supported language, the
+  runtime (`ts_rt`), tests, adding a test module.
 - web-ui `docs/quickjs-to-native.md`: notes on the move from QuickJS to the native compiler: what changed, benchmarks,
   limits.
 - web-ui `docs/ts-api.md`: how `#[ts_api]` works: handle and value classes, the type table, strings, generated files,

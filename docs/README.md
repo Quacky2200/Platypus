@@ -51,7 +51,8 @@ Where the code differs from DESIGN.md the pages say so ("Difference from DESIGN.
 ## Crate map
 
 ```
-web-ui crates (the web-ui repository; its docs: web-ui `docs/README.md`): web_ui_core, web_ui_render, web_ui_dom, web_ui_react, web_ui_render_gles, web_ui_render_cpu, ts_api, ts_api_macros, web_ui_ts, web_ui_rt, web_ui_bridge
+web-ui crates (the web-ui repository; its docs: web-ui `docs/README.md`): web_ui_core, web_ui_render, web_ui_dom, web_ui_react, web_ui_render_gles, web_ui_render_cpu, web_ui_ts (web-ui's frontend for the compiler), web_ui_bridge
+ts-lang crates (the ts-lang repository; its docs: ts-lang `docs/README.md`): ts_lang (the compiler), ts_rt (the runtime), ts_api, ts_api_macros, ts_symbols
 platypus_core      project.json, the renderer tier table (renderer.rs), meta, icon, payload; re-exports web_ui_core (Value, ids, Commit/Op, assets, Blending)
 platypus_platform  winit window + event loop, InputEvent (keys, pointer, IME, gamepads), gilrs,
                    window modes and resolutions (display.rs, see platform.md)

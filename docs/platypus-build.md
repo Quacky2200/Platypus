@@ -259,7 +259,7 @@ JSON, `format` 1:
 (`ui`, `world2d` or `world3d`: what the program needs from the renderer; missing means `world3d`) with `uses` (the engine names
 that set it, for the log).
 
-## Module graph (`tools/web_ui_ts/src/modules.rs`)
+## Module graph (`../ts-lang/crates/ts_lang/src/modules.rs`)
 
 `web_ui_ts::modules::bundle(entry)` (and `compile_program`) writes the files, dependencies first, into one text, by *editing byte
 ranges* of the originals (comments and JSX stay as written; erased statements keep their newlines):
@@ -359,14 +359,14 @@ The file (`web_ui_ts::types_dts`, one deterministic file, about 3000 lines) is, 
    handle class (one with `static create`) gets constructors `new Material()`, `new Material({ color })`, `new GameObject(name, { .. })`
    and `Class.create({ .. })` with its writable properties as keys. A component handle (it has `gameObject`) also gets `transform` and
    `getComponent(Class)`. A parameter list never has a required parameter after an optional one (the later ones become optional).
-2. **The UI declarations** (`tools/web_ui_ts/src/ui_dts.rs`, from the tables of `crates/web_ui_dom/src/tables`): `PlatypusStyle` (one entry per style
+2. **The UI declarations** (`../web-ui/crates/web_ui_ts/src/ui_dts.rs`, from the tables of `crates/web_ui_dom/src/tables`): `PlatypusStyle` (one entry per style
    property: name, TypeScript type, doc; `web_ui_dom` tests that `apply_style` applies each and that nothing it applies is missing), the
    event interfaces and `PlatypusProps` (attributes and `on*` props with their event types), `JSX.IntrinsicElements` and the
    `Text`/`Span`/`Input`/`TextArea`/`Image`/`List`/`Dialog` components (from the element table), the hooks and `createRoot` (raw
    TypeScript signatures kept as data next to the tables), `PlatypusElement` (the `UiNode` class of the `Ui` manifest) and `console`. The
    same tables write the compiled side (`StyleValue`, `StyleEntry`, the `UiEvent` class whose fields read the event slots of
    `UiEvent::script_args`) and decide which event type an `on*` prop listens to (`onChange` is `input`, `onFocus` is `focusin`).
-3. **The compiler built-ins** (`tools/web_ui_ts/src/builtins.rs`): one entry per declaration the compiler itself gives a program, with
+3. **The compiler built-ins** (`../ts-lang/crates/ts_lang/src/builtins.rs`): one entry per declaration the compiler itself gives a program, with
    its signature and doc and the code that lowers it named next to it: the timers (`setTimeout`,
    `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`), the typed
    window messages (`postMessage<T>`, `request<R>`, `emit` / `on` / `ask<R>` / `answer`, `Window.broadcast` / `emitAll`),
@@ -503,7 +503,7 @@ cooker in the build; a note says so); both cooked and source forms is the decisi
 codec, GUID, path).
 
 **A running game reads them** (phase 2, see "Where the assets are read from"): `platypus_app` mounts `data/index.json` through `Vfs`. The
-default stays loose; flipping it is a TODO (`tools/web_ui_ts/TODO.md`, asset packs). `emoji` with `--packs`: one `assets.dat`, 157
+default stays loose; flipping it is a TODO (`../ts-lang/crates/ts_lang/TODO.md`, asset packs). `emoji` with `--packs`: one `assets.dat`, 157
 entries, 6.41 MB raw, 5.93 MB on disk.
 
 **The host** is `--host`, else `$PLATYPUS_HOST`, else the newest `platypus-app` next to `platypus-build` and in `build/{release,debug}/` (cargo's output, `$CARGO_TARGET_DIR` when set)
@@ -621,7 +621,7 @@ ignores case (Windows, macOS) a loose load of `assets/SFX/Boom.wav` still works 
 `cmd /S /C` (Windows) or `sh -c`. A failing command fails the package. Nothing is signed by Platypus itself; see
 `docs/research/platypus-code-signing.md` (order: resources and payload first, sign last).
 
-**Not done** (also in `tools/web_ui_ts/TODO.md`): macOS `.app` bundle with `Info.plist` and `.icns`, Linux `.desktop` file and icon
+**Not done** (also in `../ts-lang/crates/ts_lang/TODO.md`): macOS `.app` bundle with `Info.plist` and `.icns`, Linux `.desktop` file and icon
 theme entry, the X11/Wayland window class (winit's default is used), the Windows `AppUserModelID` for taskbar grouping, a Windows
 application manifest (DPI awareness, long paths), cooked assets (`.platypus/cooked`) in the payload, an optional in-memory file system.
 
@@ -629,7 +629,7 @@ application manifest (DPI awareness, long paths), cooked assets (`.platypus/cook
 
 `build/game.o` is the whole program (the game, the parts of the prelude it uses, its string literals, type tables and
 method tables) as an ELF / COFF / Mach-O object of the target. A host that links it needs no compiler: not `web_ui_ts`,
-oxc or Cranelift, only the runtime `web_ui_rt`, the UI bridge `web_ui_bridge` when it has UI, and the crates whose
+oxc or Cranelift, only the runtime `ts_rt`, the UI bridge `web_ui_bridge` when it has UI, and the crates whose
 namespaces the manifests named. Fluid links its apps this way (Fluid's `docs/native-apps.md`, measured there: 34.9 MB
 against 52.0 MB stripped for the same host with the JIT).
 
@@ -637,7 +637,7 @@ against 52.0 MB stripped for the same host with the JIT).
   level). Everything else is local. Its imports are the runtime's and the namespaces' `#[unsafe(no_mangle)]` shims, by the same
   names the JIT resolves, so the linker resolves them from the rlibs. Several programs link into one executable when each has its
   own prefix (`web_ui_ts::compile_for_target`).
-- **Starting it.** `web_ui_rt::startup_reset()`, then the program's `init`, as `jit::Game::init` does. A component game
+- **Starting it.** `ts_rt::startup_reset()`, then the program's `init`, as `jit::Game::init` does. A component game
   also takes `classes()` from `build/game_bindings.rs` (the table `Game::classes` builds at run time for the JIT).
 - **Struct ids.** The object's struct headers are numbered from the `struct_base` it was compiled with (0 for `platypus-build`).
   The runtime's struct table is dense, so programs that run in the same process need disjoint ranges, and a program alone in

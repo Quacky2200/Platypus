@@ -111,7 +111,7 @@ Other exceptions are ignored. The report goes to stderr and `Player.log` and has
 - a Rust backtrace.
 
 A release build names frames well only with line tables: build with `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`. Pair it
-with `PLATYPUS_TS_GC=stress` (web-ui `docs/web-ui-ts.md`) to make a missing GC root
+with `PLATYPUS_TS_GC=stress` (ts-lang `docs/ts-lang.md`) to make a missing GC root
 crash at once. On other platforms the exception handler is not installed (`Application.crash` still works).
 
 #### Crash report file and dialog

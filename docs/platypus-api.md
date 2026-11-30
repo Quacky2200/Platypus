@@ -9,7 +9,7 @@ table, strings, the generated files, the engine context, optional parameters and
 This is the script API of every engine crate (`platypus_scene::api`, `platypus_engine_api`, `platypus_render_api`,
 `platypus_physics_api`, `platypus_scenes`, `platypus_math`); the op channel it once sat next to (`__platypus_op`) is gone. See
 [scene-and-objects.md](scene-and-objects.md#the-typed-script-api-platypus_sceneapi). The `web_ui_ts` compiler reads the JSON manifest and calls the shims directly
-(`--manifest`, see web-ui `docs/web-ui-ts.md`; the test namespace is `tools/platypus_demo_api`). Value
+(`--manifest`, see ts-lang `docs/ts-lang.md`; the test namespace is `tools/platypus_demo_api`). Value
 classes (`Vector3`) with methods and getters (`a.add(b)`), handle classes (`GameObject`, `Transform`)
 and the engine context exist, and so do strings across the boundary (`GameObject.name` and `find`);
 static functions and operators on value classes are not built.
@@ -182,7 +182,7 @@ world's arrays. The multiplayer arena's killcam does not use it: it replays what
   solver's normal impulse and the friction impulse it keeps for warm starting) into one buffer kept between dispatches, so
   a hook that does not look at them costs nothing; Exit and trigger collisions have none. Unity members left out are in
   `docs/differences.md` ("Collisions"). Tests `M4-PHY-08`, `M9-TS-1004`, `M9-TS-1005`.
-- Differences to the TypeScript are listed in `tools/web_ui_ts/TODO.md` ("Physics components"). Tests `M9-API-200..209`,
+- Differences to the TypeScript are listed in `../ts-lang/crates/ts_lang/TODO.md` ("Physics components"). Tests `M9-API-200..209`,
   `M9-TS-1100..1105`.
 Readiness port: `Physics2D.ignoreCollision`, `ForceMode2D`, 2D collider `bounds` / `closestPoint` and `HingeJoint2D` are
 in `platypus_physics_api` (details in [physics-and-audio.md](physics-and-audio.md#2d-physics)). `Camera.allCameras` and
@@ -299,7 +299,7 @@ The closure returns nothing.
   released, from a snapshot, so a listener may subscribe, unsubscribe or call the API.
 - **Runtime.** The shim wraps the closure pointer with `Callback::from_script`, which roots it (a host root) until the last clone is
   dropped. The runtime tells `ts_api` how to root, make a script string and take a thrown exception through
-  `callback::install_bridge`; `web_ui_rt` installs it with its heap. A string argument is a new rooted script string for the call.
+  `callback::install_bridge`; `ts_rt` installs it with its heap. A string argument is a new rooted script string for the call.
   An exception thrown by a callback is swallowed and listed by `callback::take_errors()`.
 - **Differences.** The TypeScript `on(..)` returned an unsubscribe function; here `onX(f)` returns a token (a number, never 0) and a
   matching `off(token)` removes it: `input.off`, `Assets.offChanged`, `Application.offFocusChanged`, `SceneManager.offSceneEvent`.
@@ -339,7 +339,7 @@ program (a hot reload does).
 **Optional parameters** of value classes are NaN-filled when left out, optional arrays are empty, optional handles `null`. Methods of one
 class with the same script name (`#[js_name]`) are chosen by argument types.
 
-- **Engine facade (2026-10-20):** the compiler maps the TypeScript object shapes onto the per-field API (`RenderSettings.skybox = { .. }`, `GameObject` option keys, `Camera.rect` / `layerCullDistances` / `main`, `Screen.windowSize` / `resolutions`, `QualitySettings.names`, `Sprite.grid`, `LODGroup.setLODs`, Cloth / SkinnedMeshRenderer array options, `new Material(color, emission, smoothness)`, the `AnimatorController` builder); see `tools/web_ui_ts/TODO.md` and `tools/web_ui_ts/src/lower/facade.rs`. `Camera.main()` is a native static (`CameraRef::main`).
+- **Engine facade (2026-10-20):** the compiler maps the TypeScript object shapes onto the per-field API (`RenderSettings.skybox = { .. }`, `GameObject` option keys, `Camera.rect` / `layerCullDistances` / `main`, `Screen.windowSize` / `resolutions`, `QualitySettings.names`, `Sprite.grid`, `LODGroup.setLODs`, Cloth / SkinnedMeshRenderer array options, `new Material(color, emission, smoothness)`, the `AnimatorController` builder); see `../ts-lang/crates/ts_lang/TODO.md` and `../ts-lang/crates/ts_lang/src/lower/facade.rs`. `Camera.main()` is a native static (`CameraRef::main`).
 ### Native games in `platypus_app` (compiled in process)
 
 `platypus_app` runs one kind of game: a folder with `build/game.pbundle` (or a `.pbundle` / `.ts` / `.tsx` path).
@@ -350,7 +350,7 @@ bundle (`build/game.js`) is refused.
   "assets":[..]}`. `Bundle::read` / `Bundle::parse`. The stylesheet is embedded as `cssText`; a loose `build/game.css` is still read (and written for the dev watcher), loaded by `load_game_css`.
 - **Compile.** Manifests: each engine crate's `manifests()` (all engine namespaces, which also registers their shim addresses in
   `ts_api::symbol`) plus `web_ui_bridge::manifest_json()` and `root_manifest_json()`; extra symbols: `web_ui_bridge::symbols()`; the
-  runtime's come from `web_ui_rt::symbols()` (a build script lists its `#[no_mangle]` exports); the component functions
+  runtime's come from `ts_rt::symbols()` (a build script lists its `#[no_mangle]` exports); the component functions
   (`ts_rt_host_*`) come from `platypus_components::symbols()`, and `platypus_components::manifests()` is one of the manifests
   (it also installs Platypus's compiler extension). Each reload gets a new
   `struct_base` (100,000 apart).
@@ -567,7 +567,7 @@ games too. The renderer-side parts send the same ops as the QuickJS classes (`re
 - **Facade chunk requirements.** A chunk header may end with `@ Name ..`: `//# when Spline @ Vector3`. The chunk is added only
   when the engine API has every name (class, value class, handle or namespace) and the program names a trigger, so a comment that
   mentions `LineRenderer2D` no longer pulls a chunk written over it into programs without that class.
-- **Compiler changes this needed** (`tools/web_ui_ts`): interface and type-literal *method signatures* are function-valued
+- **Compiler changes this needed** (ts-lang's `ts_lang`): interface and type-literal *method signatures* are function-valued
   properties (`at(t: number): Move;`, optional ones too); named tuple members (`[t: number, run: () => void]`); a method shorthand
   in an object literal (`{ at(t) { .. } }`) is a property whose closure takes its parameter types from the declared
   field; closures inside closures in a **top-level initialiser** now capture the outer closure's locals; errors in top-level
@@ -623,7 +623,7 @@ names, and a setter ignores a name that is not one. Differences from before: the
 `fillValue` and `Window.openErrorText` are gone (the nullable property replaces each pair), `Camera.main` is a property of the
 native `Camera` class in QuickJS too (it was a function there), and `Window.create({ style: "floating" })` throws a `TypeError` in
 QuickJS (compiled code and the old string API fell back to `normal` with a warning). Tests: `crates/ts_api/tests/enums_nullables.rs`
-(`M9-API-1622`..`1626`, `1630`..`1632`), `crates/platypus_native/tests/enums.rs` (`M9-API-1627`..`1629`, `1633`), `tools/platypus_ts_tests` `M9-TS-3340`, `3341`, `3343`, `tools/web_ui_ts` `M9-TS-3342`.
+(`M9-API-1622`..`1626`, `1630`..`1632`), `crates/platypus_native/tests/enums.rs` (`M9-API-1627`..`1629`, `1633`), `tools/platypus_ts_tests` `M9-TS-3340`, `3341`, `3343`, ts-lang's `ts_lang` `M9-TS-3342`.
 
 **Records as parameters (2026-10-22, plan phase 2b, second part).** A record declared in `records(..)` may have optional keys and number
 lists, and `Option<R>` of a record is a parameter or a result (`opt:record:R` in the manifest). On the wire it is **JSON text**: the
@@ -683,11 +683,11 @@ or `[time, value]` pairs: QuickJS reads both, compiled code converts `number[][]
 
 **Manifest JSON** (additive): top-level `doc`, `like`, `enums: [{ name, doc, values, nameSymbol, parseSymbol }]`,
 `records: [{ name, doc, fields: [{ name, type, doc }] }]`; classes `doc`; functions `doc`, `optionsAfter`, `nullable`, `tsType`;
-parameters `rest`; type strings `enum:X`, `record:X`, `list:value:V`, `list:record:R`, `list:string` (a result) and `strings` (a parameter). `tools/web_ui_ts/src/types_dts.rs` reads them
+parameters `rest`; type strings `enum:X`, `record:X`, `list:value:V`, `list:record:R`, `list:string` (a result) and `strings` (a parameter). `../ts-lang/crates/ts_lang/src/types_dts.rs` reads them
 (`enum` becomes `type X = ..` and `namespace X { name, parse }`, `record` an `interface`).
 
 **Guard tests** (`tools/platypus_build/tests/generated_dts.rs`): `M9-TS-3100` no hand-written `.d.ts` file under `tools/` (strict:
-`engine_ts.d.ts` and `facade.ts` are gone; what the compiler itself declares is the table `tools/web_ui_ts/src/builtins.rs`),
+`engine_ts.d.ts` and `facade.ts` are gone; what the compiler itself declares is the table `../ts-lang/crates/ts_lang/src/builtins.rs`),
 `M9-TS-3101` the built-ins declare no engine name again and every class they add members to exists, `M9-TS-3102` the generated
 `types/platypus.d.ts` equals a blessed API snapshot
 (`tools/platypus_build/tests/golden/api_surface.txt`; `PLATYPUS_BLESS=1 cargo test -p platypus_build --test generated_dts` rewrites it, and the

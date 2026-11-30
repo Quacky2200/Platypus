@@ -104,7 +104,7 @@ so attached bodies follow objects that scripts moved
 
 [api.rs](../crates/platypus_scene/src/api.rs) declares a `Scene` namespace with `#[ts_api]` (see
 [platypus-api.md](platypus-api.md)), next to the op-based `ScriptScene`, which is untouched. Compiled
-TypeScript (web-ui `docs/web-ui-ts.md`) calls its generated shims directly, with no op queue. The
+TypeScript (ts-lang `docs/ts-lang.md`) calls its generated shims directly, with no op queue. The
 functions: `create`, `destroy`, `exists`, `count`, `parent`, `setParent(object, parent, keepWorld)`,
 `enabled`/`setEnabled`, `active`, `layer`/`setLayer`, and position, rotation and scale in local space
 (`localPosition`, ...) plus `position` and `rotation` in world space, with `Vector3` and `Quaternion`

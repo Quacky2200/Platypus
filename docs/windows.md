@@ -10,7 +10,7 @@ own UI, and talking between windows. The example is `examples/windows`. Design a
 `M9-API-1426` stays here as `crates/platypus_engine_api/tests/window_quit.rs`. Platypus's own host code:
 `crates/platypus_platform/src/windows.rs` and the runner (`docs/platform.md`, "Multi-window"),
 `crates/platypus_app/src/windows.rs` (trees, surfaces, routing, drawing) and `native_render.rs` (`sync_window_roots`),
-`tools/web_ui_ts/src/builtins.rs` (the typed members for compiled games) and `tools/web_ui_ts/src/lower/messages.rs` (their compiled form).
+`../ts-lang/crates/ts_lang/src/builtins.rs` (the typed members for compiled games) and `../ts-lang/crates/ts_lang/src/lower/messages.rs` (their compiled form).
 
 **Honest status.** The move into web-ui compiled; its tests were written but not run, and no window was opened. The winit runner has not been run on a real display. Everything was checked with the fake platform
 (`FakePlatform`), unit tests of the pure parts (`plan`, `place`, `WindowTree`, the message queues) and `--screenshot` runs, where

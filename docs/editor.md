@@ -595,7 +595,7 @@ command's undo writes the old value back, or removes the key when the file had n
 
 ## Limits and known gaps
 
-- The editor source works around gaps in web_ui_ts (listed in `tools/web_ui_ts/TODO.md`, "TypeScript gaps"),
+- The editor source works around gaps in the compiler (ts-lang's `ts_lang`, listed in `../ts-lang/crates/ts_lang/TODO.md`, "TypeScript gaps"),
   each cited where it is: class lists are built by `cx()` ([classes.ts](../editor/src/classes.ts); mixed-type arrays),
   the `..` row is told apart by index (struct conversion of array elements), `renderRow` carries a `: ReactNode`
   return annotation (no adapter for a function returning an element), and `parseLayout` reads its JSON into a typed
