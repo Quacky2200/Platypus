@@ -8,7 +8,7 @@
 //! JIT-compiles the source with the manifests of every engine namespace, runs the program's top
 //! level (`register(..)`, `UiRoot.mount(..)`) and spawns the starting components. A module with a
 //! top-level `await` keeps the program from starting: until every module has finished evaluating
-//! (`web_ui_rt::startup_state`) the registered classes are not spawned, the start scene is not
+//! (`ts_rt::startup_state`) the registered classes are not spawned, the start scene is not
 //! loaded and no component hook runs, while the timers, microtasks and the UI the top level
 //! mounted keep going. After that the app calls the `Native` methods:
 //!
@@ -31,9 +31,9 @@ use platypus_components::NativeHost;
 use platypus_core::renderer::Tier;
 use platypus_scene::Scene;
 use std::path::Path;
+use ts_rt::{StartupState, startup_state, ts_rt_microtasks_run, ts_rt_timers_advance};
 use web_ui_dom::{UiEvent, UiTree};
 use web_ui_react::{Event, RootId, Runtime};
-use web_ui_rt::{StartupState, startup_state, ts_rt_microtasks_run, ts_rt_timers_advance};
 use web_ui_ts::jit::{Game, JitOptions, compile_and_load};
 
 /// The first node id the native reconciler hands out; below it are the ids of React's side.
@@ -171,8 +171,8 @@ extern "C" fn console_hook(level: i32, text: *const u8, len: usize) {
 /// bugs in a running game.
 fn gc_mode_from_env() {
     match std::env::var("PLATYPUS_TS_GC").as_deref() {
-        Ok("stress") => web_ui_rt::ts_rt_gc_stress(true),
-        Ok("off") => web_ui_rt::ts_rt_gc_enable(false),
+        Ok("stress") => ts_rt::ts_rt_gc_stress(true),
+        Ok("off") => ts_rt::ts_rt_gc_enable(false),
         _ => {}
     }
 }
@@ -265,9 +265,9 @@ impl Native {
         env: Box<dyn Fn()>,
     ) -> Result<Native> {
         let generation = 0;
-        web_ui_rt::ts_rt_set_console(Some(console_hook));
+        ts_rt::ts_rt_set_console(Some(console_hook));
         // Timers and promise jobs keep the event domain (window family) that made them.
-        web_ui_rt::ts_rt_set_domain_hooks(
+        ts_rt::ts_rt_set_domain_hooks(
             Some(platypus_engine_api::window::runtime_current_domain),
             Some(platypus_engine_api::window::runtime_enter_domain),
             Some(platypus_engine_api::window::runtime_leave_domain),
@@ -351,7 +351,7 @@ impl Native {
         super::crash::note_jit_functions(game.code_symbols().into_iter().map(|(sym, a)| {
             let name = sym
                 .strip_prefix("ts_")
-                .or_else(|| sym.strip_prefix("web_ui_ts_local_"))
+                .or_else(|| sym.strip_prefix("ts_lang_local_"))
                 .map_or_else(|| sym.clone(), str::to_string);
             (name, a)
         }));
@@ -879,7 +879,7 @@ impl Native {
         platypus_acoustics::reset();
         platypus_scenes::reset();
         // Timers and awaits of the old code would run it against the new world.
-        web_ui_rt::ts_rt_events_clear();
+        ts_rt::ts_rt_events_clear();
         *scene = Scene::new();
         self.game = game;
         self.generation = generation;
@@ -948,13 +948,12 @@ fn signatures_of(game: &Game) -> String {
         return String::new();
     };
     // SAFETY: the compiled function takes nothing and returns a live string.
-    let p = unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn() -> *const web_ui_rt::Str>(f)()
-    };
+    let p =
+        unsafe { std::mem::transmute::<usize, unsafe extern "C" fn() -> *const ts_rt::Str>(f)() };
     if p.is_null() {
         return String::new();
     }
-    String::from_utf16_lossy(&unsafe { web_ui_rt::Str::from_raw(p) }.to_utf16())
+    String::from_utf16_lossy(&unsafe { ts_rt::Str::from_raw(p) }.to_utf16())
 }
 
 /// Component id to its hook list.
@@ -1346,7 +1345,7 @@ mod tests {
         assert!(scene.find("A").is_none() && scene.find("B").is_none());
         assert!(scene.find("C").is_some());
         assert_eq!(
-            web_ui_rt::registered_classes(),
+            ts_rt::registered_classes(),
             [
                 ("B".to_string(), false),
                 ("A".to_string(), false),
@@ -1563,7 +1562,7 @@ register(B);
     #[test]
     fn code_awaiting_in_a_destroyed_object_runs_on_without_touching_freed_memory() {
         // Garbage collection at every allocation, poisoned: a dangling pointer would show.
-        web_ui_rt::ts_rt_gc_stress(true);
+        ts_rt::ts_rt_gc_stress(true);
         let (mut n, mut scene, mut ui) = start(
             "class Probe extends Component {}
              class Victim extends Component {
@@ -1596,7 +1595,7 @@ register(B);
         // The code after the await ran, saw its object gone (`exists()`), and writing to the
         // dead object did nothing.
         assert_eq!(scene.local(probe).unwrap().position.x, 2.0);
-        web_ui_rt::ts_rt_gc_stress(false);
+        ts_rt::ts_rt_gc_stress(false);
     }
 
     // M9-API-1515

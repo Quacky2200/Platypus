@@ -16,8 +16,8 @@ license = "Apache-2.0"
 # web-ui (the TypeScript compiler, its runtime and the UI): the one place its folder is
 # written (a worktree under `.claude/worktrees/` needs `../../../../web-ui` here instead).
 [workspace.dependencies]
-ts_api = { path = "../web-ui/crates/ts_api", default-features = false }
-ts_api_macros = { path = "../web-ui/crates/ts_api_macros" }
+ts_api = { path = "../ts-lang/crates/ts_api", default-features = false }
+ts_api_macros = { path = "../ts-lang/crates/ts_api_macros" }
 web_api_window = { path = "../web-ui/crates/web_api_window" }
 # web-ui's web APIs a game can call (`fetch`, `WebSocket`, `RTCPeerConnection`): only the features
 # `platypus_engine_api` names are linked (`web_apis.rs`).
@@ -27,13 +27,13 @@ desktop_window = { path = "../web-ui/crates/desktop_window" }
 opus = { path = "../web-ui/crates/opus" }
 web_ui_core = { path = "../web-ui/crates/web_ui_core" }
 web_ui_render = { path = "../web-ui/crates/web_ui_render" }
-web_ui_symbols = { path = "../web-ui/crates/web_ui_symbols" }
+ts_symbols = { path = "../ts-lang/crates/ts_symbols" }
 web_ui_dom = { path = "../web-ui/crates/web_ui_dom" }
 web_ui_react = { path = "../web-ui/crates/web_ui_react" }
 web_ui_render_gles = { path = "../web-ui/crates/web_ui_render_gles", default-features = false }
 web_ui_render_cpu = { path = "../web-ui/crates/web_ui_render_cpu" }
 web_ui_ts = { path = "../web-ui/crates/web_ui_ts" }
-web_ui_rt = { path = "../web-ui/crates/web_ui_rt" }
+ts_rt = { path = "../ts-lang/crates/ts_rt" }
 web_ui_bridge = { path = "../web-ui/crates/web_ui_bridge" }
 
 [profile.dev]

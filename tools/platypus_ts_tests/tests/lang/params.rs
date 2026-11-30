@@ -6,7 +6,7 @@
 //! normally, with a collection at every allocation, and with collection off.
 //! IDs are in TESTS.md (M9-TS-77..).
 use platypus_ts_tests::par::*;
-use web_ui_rt::{link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 fn in_every_gc_mode(f: impl Fn()) {
     let _serial = platypus_ts_tests::serial();
@@ -91,11 +91,11 @@ fn defaults_rest_arrays_and_spreads_that_allocate_survive_collections() {
         assert_eq!(ts_par_allocating(10.0), 2915.0);
     });
     ts_rt_gc_stress(true);
-    let before = web_ui_rt::gc_stats().collections;
+    let before = ts_rt::gc_stats().collections;
     unsafe { assert_eq!(ts_par_allocating(10.0), 2915.0) };
     ts_rt_gc_stress(false);
     assert!(
-        web_ui_rt::gc_stats().collections > before,
+        ts_rt::gc_stats().collections > before,
         "stress mode collected nothing"
     );
 }

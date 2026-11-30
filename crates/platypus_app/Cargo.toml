@@ -40,7 +40,7 @@ ts_api = { workspace = true }
 platypus_kinds = { path = "../platypus_kinds" }
 # The AOT compiler used as a JIT (its own workspace under tools/).
 web_ui_ts = { workspace = true }
-web_ui_rt = { workspace = true }
+ts_rt = { workspace = true }
 web_ui_bridge = { workspace = true }
 # The game's Windows app id, registration and Start-menu shortcut (`identity.rs`).
 desktop_window = { workspace = true }

@@ -8,9 +8,9 @@
 use platypus_core::NodeId;
 use platypus_ts_tests::uic::*;
 use std::sync::Mutex;
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 use web_ui_dom::{Input, Interaction, ROOT, UiTree};
 use web_ui_react::{Event, Runtime};
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 /// The scripts' globals are shared; one test at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -542,7 +542,7 @@ fn a_function_that_returns_a_value_is_an_event_handler() {
         let before = text(unsafe { ts_uic_tapLogText() });
         for b in &boxes {
             ui.click(*b);
-            web_ui_rt::ts_rt_gc_collect();
+            ts_rt::ts_rt_gc_collect();
         }
         let after = text(unsafe { ts_uic_tapLogText() });
         assert_eq!(after[before.len()..], *"nsmoenm");

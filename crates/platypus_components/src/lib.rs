@@ -3,10 +3,11 @@
 
 //! Platypus's components over the TypeScript runtime's host classes: the class table, the
 //! Unity-order lifecycle (`NativeHost`), contacts and `@property` values. The runtime knows only
-//! [`web_ui_rt::HostClass`]; this crate gives its hooks their meaning and provides the
+//! [`ts_rt::HostClass`]; this crate gives its hooks their meaning and provides the
 //! `ts_rt_host_*` functions compiled code calls (pass [`symbols`] to the JIT).
 
 pub mod compile;
+pub mod frontend;
 mod host;
 mod net_decorators;
 pub use host::*;
@@ -16,10 +17,13 @@ include!(concat!(env!("OUT_DIR"), "/symbols.rs"));
 /// What the compiler is told about components, the way every plugin tells it about its API: a
 /// manifest (`hostClasses`, and the `declarations` for `types/platypus.d.ts`). Reading it
 /// registers the `ts_rt_host_*` functions with `ts_api`, so a JIT finds them, and installs the
-/// compiler extension (`compile.rs`) the manifest names.
+/// compiler extension (`compile.rs`) the manifest names and the frontends (`frontend.rs`, web-ui's).
 pub fn manifests() -> Vec<String> {
     ts_api::register_symbols(symbols());
     web_ui_ts::lower::ext::install(compile::EXTENSION, &compile::Platypus);
+    // First Platypus's frontend, then web-ui's (JSX): the declarations keep that order.
+    web_ui_ts::lower::frontend::install(frontend::NAME, &frontend::Platypus);
+    web_ui_ts::install();
     let host = serde_json::json!({
         "declarations": compile::declarations(),
         "hostClasses": {

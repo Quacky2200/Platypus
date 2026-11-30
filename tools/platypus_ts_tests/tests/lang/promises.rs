@@ -5,7 +5,7 @@
 //! collection-off modes. IDs are in TESTS.md (M9-TS-408..).
 use platypus_ts_tests::promises_t::*;
 use serde_json::Value;
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress, ts_rt_run_loop};
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress, ts_rt_run_loop};
 
 // The program's globals are shared, so the tests take turns.
 static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());

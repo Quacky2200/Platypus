@@ -862,7 +862,7 @@ impl App {
                 .is_some_and(|x| x.lifecycle.paused());
             self.in_game(|| win::deliver(d, now_ms));
             if !paused {
-                self.in_game(|| web_ui_rt::ts_rt_timers_advance_domain(now_ms, d.0));
+                self.in_game(|| ts_rt::ts_rt_timers_advance_domain(now_ms, d.0));
             }
             for (key, event) in self.domains.take_queue(d) {
                 self.window_event(key, event);

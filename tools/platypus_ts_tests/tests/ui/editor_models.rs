@@ -6,7 +6,7 @@
 //! Each file's `run()` returns what failed, one line each; every GC mode must give "".
 //! IDs are in the files (M5-EDT-06..14, 18..20, 22, 24, M5-DND-08) and in TESTS.md.
 use std::path::Path;
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 use web_ui_ts::jit::{JitOptions, compile_and_load};
 
 fn manifests() -> Vec<String> {

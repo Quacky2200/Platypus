@@ -6,7 +6,7 @@
 //! functions. A development aid for the swap-out work (`docs/research/platypus-ts-sine-demo.md`).
 fn main() {
     // Link everything the test crate's objects call (they are linked into every binary).
-    assert_ne!(web_ui_rt::link_anchor(), 0);
+    assert_ne!(ts_rt::link_anchor(), 0);
     assert_ne!(web_ui_bridge::link_anchor(), 0);
     assert_ne!(platypus_ts_tests::engine_api_anchor(), 0);
     assert_ne!(platypus_ts_tests::demo_api_anchor(), 0);

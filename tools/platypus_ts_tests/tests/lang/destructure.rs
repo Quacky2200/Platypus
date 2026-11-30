@@ -5,7 +5,7 @@
 //! computes from the same file. Every test runs three times: normally, with a collection at every
 //! allocation, and with collection off. IDs are in TESTS.md (M9-TS-71..).
 use platypus_ts_tests::des::*;
-use web_ui_rt::{link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 fn in_every_gc_mode(f: impl Fn()) {
     let _serial = platypus_ts_tests::serial();
@@ -13,11 +13,11 @@ fn in_every_gc_mode(f: impl Fn()) {
     unsafe { ts_des_init() };
     f();
     ts_rt_gc_stress(true);
-    let before = web_ui_rt::gc_stats().collections;
+    let before = ts_rt::gc_stats().collections;
     f();
     ts_rt_gc_stress(false);
     assert!(
-        web_ui_rt::gc_stats().collections > before,
+        ts_rt::gc_stats().collections > before,
         "stress mode collected nothing"
     );
     ts_rt_gc_enable(false);

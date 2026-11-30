@@ -7,7 +7,7 @@
 //! normal, stress GC and collection-off modes. IDs are in TESTS.md (M9-TS-240..).
 use platypus_ts_tests::dat::*;
 use serde_json::Value;
-use web_ui_rt::{Str, link_anchor, ts_rt_date_set_zone, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{Str, link_anchor, ts_rt_date_set_zone, ts_rt_gc_enable, ts_rt_gc_stress};
 
 const ZONES: [&str; 5] = [
     "America/New_York",

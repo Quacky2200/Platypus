@@ -11,7 +11,7 @@ use platypus_engine_api::audio::{self, AudioCommand};
 use platypus_engine_api::{camera, gizmos, input};
 use platypus_scene::Scene;
 use platypus_ts_tests::sdf;
-use web_ui_rt::link_anchor;
+use ts_rt::link_anchor;
 
 fn all(_: u64) -> bool {
     true

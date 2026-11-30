@@ -3,5 +3,5 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    web_ui_symbols::write_symbol_table();
+    ts_symbols::write_symbol_table();
 }

@@ -5,7 +5,7 @@
 //! collection-off modes. IDs are in TESTS.md (M9-TS-480..).
 use platypus_ts_tests::temporal_t::*;
 use serde_json::Value;
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 fn in_every_gc_mode(f: impl Fn()) {
     let _serial = platypus_ts_tests::serial();

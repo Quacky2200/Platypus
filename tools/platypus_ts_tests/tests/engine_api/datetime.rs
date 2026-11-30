@@ -6,7 +6,7 @@
 //! collection-off modes. IDs are in TESTS.md (M9-TS-643..).
 use platypus_ts_tests::datetime_t::*;
 use serde_json::Value;
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 /// Local time is New York time, as the generator ran.
 fn reset() {

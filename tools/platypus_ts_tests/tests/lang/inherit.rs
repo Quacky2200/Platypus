@@ -5,7 +5,7 @@
 //! computes from the same file. Every test runs three times: normally, with a collection at every
 //! allocation, and with collection off. IDs are in TESTS.md (M9-TS-120..).
 use platypus_ts_tests::inh::*;
-use web_ui_rt::{link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 /// The statics are module variables, so the tests take turns and `ts_init` runs before each mode.
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -151,14 +151,14 @@ fn virtual_calls_instanceof_and_subclass_arrays_survive_collections() {
     in_every_gc_mode(|| assert_eq!(unsafe { ts_inh_allocating(40.0) }, 196499.0));
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     ts_rt_gc_stress(true);
-    let before = web_ui_rt::gc_stats().collections;
+    let before = ts_rt::gc_stats().collections;
     unsafe {
         ts_inh_init();
         assert_eq!(ts_inh_allocating(40.0), 196499.0);
     }
     ts_rt_gc_stress(false);
     assert!(
-        web_ui_rt::gc_stats().collections > before,
+        ts_rt::gc_stats().collections > before,
         "stress mode collected nothing"
     );
 }

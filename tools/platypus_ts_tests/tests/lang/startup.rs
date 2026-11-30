@@ -3,7 +3,7 @@
 
 //! `register(Class)` as an ordinary run-time call (in a branch, a loop, a function, after an
 //! `await`) and the order the registrations happen in. IDs are in TESTS.md (M9-TS-3211..).
-use web_ui_rt::{StartupState, registered_classes, startup_state, ts_rt_run_loop};
+use ts_rt::{StartupState, registered_classes, startup_state, ts_rt_run_loop};
 use web_ui_ts::jit::{Game, JitOptions, compile_and_load};
 
 fn manifests() -> Vec<String> {

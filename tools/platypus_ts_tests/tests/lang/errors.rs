@@ -7,7 +7,7 @@
 //! collection-off modes. IDs are in TESTS.md (M9-TS-187..).
 use platypus_ts_tests::errs::*;
 use serde_json::Value;
-use web_ui_rt::{
+use ts_rt::{
     Str, link_anchor, ts_rt_exc_pending, ts_rt_exc_take, ts_rt_gc_enable, ts_rt_gc_stress,
 };
 

@@ -6,7 +6,7 @@
 //! `resized`, `close_requested` and `closed`. IDs are in TESTS.md (M9-TS-2800..).
 use platypus_engine_api::window::{self, MAIN, Opened, WindowRef, WindowRequest};
 use platypus_ts_tests::windows_t::*;
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress, ts_rt_str_new};
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress, ts_rt_str_new};
 
 fn reset() {
     window::reset();
@@ -338,7 +338,7 @@ fn request_resolves_with_the_typed_reply() {
             "the reply travels back to the main domain"
         );
         window::deliver(window::DomainId::MAIN, 1.0);
-        web_ui_rt::ts_rt_microtasks_run();
+        ts_rt::ts_rt_microtasks_run();
         assert_eq!(text(ts_win_askLog()), "ok 5");
     });
 }
@@ -354,10 +354,10 @@ fn request_rejects_on_timeout_and_on_close() {
         ts_win_ask(h, 50.0);
         deliver(w, 0.0);
         window::deliver(window::DomainId::MAIN, 49.0);
-        web_ui_rt::ts_rt_microtasks_run();
+        ts_rt::ts_rt_microtasks_run();
         assert_eq!(text(ts_win_askLog()), "", "not yet");
         window::deliver(window::DomainId::MAIN, 51.0);
-        web_ui_rt::ts_rt_microtasks_run();
+        ts_rt::ts_rt_microtasks_run();
         assert_eq!(text(ts_win_askLog()), "error timed out");
 
         // The target closes while the request is outstanding.
@@ -369,7 +369,7 @@ fn request_rejects_on_timeout_and_on_close() {
         deliver(w2, 60.0);
         window::closed(w2);
         window::deliver(window::DomainId::MAIN, 61.0);
-        web_ui_rt::ts_rt_microtasks_run();
+        ts_rt::ts_rt_microtasks_run();
         assert_eq!(text(ts_win_askLog()), "error window closed");
 
         // No request listener in the domain.
@@ -378,7 +378,7 @@ fn request_rejects_on_timeout_and_on_close() {
         ts_win_ask(h3, f64::NAN);
         deliver(WindowRef(h3 as u32), 70.0);
         window::deliver(window::DomainId::MAIN, 71.0);
-        web_ui_rt::ts_rt_microtasks_run();
+        ts_rt::ts_rt_microtasks_run();
         assert_eq!(text(ts_win_askLog()), "error no request listener");
     });
 }
@@ -404,13 +404,13 @@ fn broadcast_and_the_domain_listener_receive_messages() {
 }
 
 fn with_domain_hooks(f: impl FnOnce()) {
-    web_ui_rt::ts_rt_set_domain_hooks(
+    ts_rt::ts_rt_set_domain_hooks(
         Some(window::runtime_current_domain),
         Some(window::runtime_enter_domain),
         Some(window::runtime_leave_domain),
     );
     f();
-    web_ui_rt::ts_rt_set_domain_hooks(None, None, None);
+    ts_rt::ts_rt_set_domain_hooks(None, None, None);
 }
 
 /// Timer clocks only move forward; each run starts later than the last.
@@ -428,7 +428,7 @@ fn a_timer_fires_in_the_domain_that_set_it() {
     in_every_gc_mode(|| {
         with_domain_hooks(|| unsafe {
             let base = clock();
-            web_ui_rt::ts_rt_timers_advance(base);
+            ts_rt::ts_rt_timers_advance(base);
             let h = ts_win_createInspector();
             ts_win_timerLogClear();
             {
@@ -438,10 +438,10 @@ fn a_timer_fires_in_the_domain_that_set_it() {
             }
             ts_win_timerOnce();
             // The main domain's advance leaves the inspector's timer alone.
-            web_ui_rt::ts_rt_timers_advance_domain(base + 100.0, 1);
+            ts_rt::ts_rt_timers_advance_domain(base + 100.0, 1);
             // (The promise job queued in the inspector's domain ran then too, in its own domain.)
             assert_eq!(text(ts_win_timerLogText()), format!("t1;m{};", h as u32));
-            web_ui_rt::ts_rt_timers_advance_domain(base + 100.0, h as u32);
+            ts_rt::ts_rt_timers_advance_domain(base + 100.0, h as u32);
             assert_eq!(
                 text(ts_win_timerLogText()),
                 format!("t1;m{0};t{0};", h as u32),
@@ -457,7 +457,7 @@ fn a_paused_domains_timers_wait_and_intervals_run_once_on_resume() {
     in_every_gc_mode(|| {
         with_domain_hooks(|| unsafe {
             let base = clock();
-            web_ui_rt::ts_rt_timers_advance(base);
+            ts_rt::ts_rt_timers_advance(base);
             let h = ts_win_createInspector();
             let d = h as u32;
             ts_win_timerLogClear();
@@ -466,15 +466,15 @@ fn a_paused_domains_timers_wait_and_intervals_run_once_on_resume() {
                 ts_win_timerEvery();
             }
             // Paused: the host does not advance the domain, whatever the clock says.
-            web_ui_rt::ts_rt_timers_advance_domain(base + 5.0, 1);
-            web_ui_rt::ts_rt_timers_advance_domain(base + 5_000.0, 1);
+            ts_rt::ts_rt_timers_advance_domain(base + 5.0, 1);
+            ts_rt::ts_rt_timers_advance_domain(base + 5_000.0, 1);
             assert_eq!(text(ts_win_timerLogText()), "");
             // The first advance after the resume fires it once, not once per missed period.
-            web_ui_rt::ts_rt_timers_advance_domain(base + 5_000.0, d);
+            ts_rt::ts_rt_timers_advance_domain(base + 5_000.0, d);
             assert_eq!(text(ts_win_timerLogText()), format!("i{d};"));
-            web_ui_rt::ts_rt_timers_advance_domain(base + 5_005.0, d);
+            ts_rt::ts_rt_timers_advance_domain(base + 5_005.0, d);
             assert_eq!(text(ts_win_timerLogText()), format!("i{d};"), "not due yet");
-            web_ui_rt::ts_rt_timers_advance_domain(base + 5_011.0, d);
+            ts_rt::ts_rt_timers_advance_domain(base + 5_011.0, d);
             assert_eq!(text(ts_win_timerLogText()), format!("i{d};i{d};"));
             ts_win_timerStop();
         });
@@ -523,7 +523,7 @@ fn request_replies_decode_declared_interfaces_aliases_arrays_and_nesting() {
             assert!(!p.is_null());
             deliver(WindowRef(h as u32), 0.0);
             window::deliver(window::DomainId::MAIN, 1.0);
-            web_ui_rt::ts_rt_microtasks_run();
+            ts_rt::ts_rt_microtasks_run();
         }
         assert_eq!(
             text(ts_win_typedLogText()),
@@ -538,7 +538,7 @@ fn request_replies_decode_declared_interfaces_aliases_arrays_and_nesting() {
 fn round(w: WindowRef, now: f64) {
     deliver(w, now);
     window::deliver(window::DomainId::MAIN, now + 1.0);
-    web_ui_rt::ts_rt_microtasks_run();
+    ts_rt::ts_rt_microtasks_run();
 }
 
 // M9-TS-2855

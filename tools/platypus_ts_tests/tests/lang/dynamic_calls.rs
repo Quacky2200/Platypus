@@ -65,14 +65,14 @@ bun_tests! {
 }
 
 // M9-TS-3603: a host (Rust) calls a closure a script boxed into a dynamic value, with dynamic
-// arguments, through `web_ui_rt::dynv_call::call` (what `web_api_wasm` needs for imports): the
+// arguments, through `ts_rt::dynv_call::call` (what `web_api_wasm` needs for imports): the
 // result comes back as a dynamic word, a thrown error as `CallError::Thrown`, and a value that is
 // not a function as a `TypeError` the runtime recorded.
 #[test]
 fn a_host_calls_a_boxed_closure_with_dynamic_arguments() {
-    use web_ui_rt::dynv_call::{CallError, as_number, box_number, call, is_object_word};
+    use ts_rt::dynv_call::{CallError, as_number, box_number, call, is_object_word};
     let _serial = platypus_ts_tests::serial();
-    assert_ne!(web_ui_rt::link_anchor(), 0);
+    assert_ne!(ts_rt::link_anchor(), 0);
     let game = web_ui_ts::jit::compile_and_load(
         r##"
 export function getAdd(): unknown { return (a: number, b: number): number => a * 10 + b; }
@@ -101,13 +101,13 @@ export function getThrower(): unknown { return (m: string): void => { throw new 
         other => panic!("{other:?}"),
     }
     let concat = get("getConcat");
-    let s = unsafe { web_ui_rt::ts_rt_str_new(b"ab".as_ptr(), 2) } as u64;
+    let s = unsafe { ts_rt::ts_rt_str_new(b"ab".as_ptr(), 2) } as u64;
     let r = call(concat, &[s, box_number(7.0)]).unwrap();
     assert!(is_object_word(r));
-    let text = unsafe { web_ui_rt::Str::from_raw(r as *const web_ui_rt::Str) }.to_string_lossy();
+    let text = unsafe { ts_rt::Str::from_raw(r as *const ts_rt::Str) }.to_string_lossy();
     assert_eq!(text, "ab#7");
     let thrower = get("getThrower");
-    let m = unsafe { web_ui_rt::ts_rt_str_new(b"bad".as_ptr(), 3) } as u64;
+    let m = unsafe { ts_rt::ts_rt_str_new(b"bad".as_ptr(), 3) } as u64;
     match call(thrower, &[m]) {
         Err(CallError::Thrown(e)) => assert!(is_object_word(e)),
         other => panic!("{other:?}"),
@@ -123,7 +123,7 @@ export function getThrower(): unknown { return (m: string): void => { throw new 
 #[test]
 fn a_long_dynamic_loop_leaves_no_garbage_behind() {
     let _serial = platypus_ts_tests::serial();
-    assert_ne!(web_ui_rt::link_anchor(), 0);
+    assert_ne!(ts_rt::link_anchor(), 0);
     let game = web_ui_ts::jit::compile_and_load(
         r#"
 export function work(n: number): number {
@@ -148,11 +148,11 @@ export function work(n: number): number {
     let work: unsafe extern "C" fn(f64) -> f64 =
         unsafe { std::mem::transmute(game.function("work").unwrap()) };
     assert_eq!(unsafe { work(1000.0) }, 2000.0);
-    web_ui_rt::ts_rt_gc_collect();
-    let before = web_ui_rt::gc_stats();
+    ts_rt::ts_rt_gc_collect();
+    let before = ts_rt::gc_stats();
     assert_eq!(unsafe { work(200_000.0) }, 400_000.0);
-    web_ui_rt::ts_rt_gc_collect();
-    let after = web_ui_rt::gc_stats();
+    ts_rt::ts_rt_gc_collect();
+    let after = ts_rt::gc_stats();
     assert!(
         after.collections > before.collections + 2,
         "the loop collected: {before:?} -> {after:?}"

@@ -7,7 +7,7 @@
 
 use platypus_ts_tests::sim::*;
 use platypus_ts_tests::*;
-use web_ui_rt::{Closure, link_anchor, ts_rt_arr_new};
+use ts_rt::{Closure, link_anchor, ts_rt_arr_new};
 
 const W: usize = 1022;
 const H: usize = 750;

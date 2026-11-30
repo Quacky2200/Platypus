@@ -13,7 +13,7 @@
 use platypus_ts_tests::sine::*;
 use std::process::Command;
 use std::time::Instant;
-use web_ui_rt::{Array, link_anchor};
+use ts_rt::{Array, link_anchor};
 
 fn bun(frames: usize, dir: &std::path::Path) -> Option<(f64, f64)> {
     let out = Command::new("bun")

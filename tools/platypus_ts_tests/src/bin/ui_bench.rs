@@ -7,9 +7,9 @@
 //! compiled code, the diff and applying the ops to the tree.
 use platypus_ts_tests::uip::*;
 use std::time::Instant;
+use ts_rt::link_anchor;
 use web_ui_dom::{ROOT, UiTree};
 use web_ui_react::Runtime;
-use web_ui_rt::link_anchor;
 
 const PHASES: [&str; 4] = ["mount", "change one row", "change every row", "reverse"];
 

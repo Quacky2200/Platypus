@@ -11,7 +11,7 @@ build = "build.rs"
 
 [dependencies]
 web_ui_ts = { workspace = true }
-web_ui_rt = { workspace = true }
+ts_rt = { workspace = true }
 platypus_components = { path = "../../crates/platypus_components" }
 platypus_demo_api = { path = "../platypus_demo_api" }
 platypus_scene = { path = "../../crates/platypus_scene" }

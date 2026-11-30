@@ -6,7 +6,7 @@
 //! collection-off modes. IDs are in TESTS.md (M9-TS-621..).
 use platypus_ts_tests::app_t::*;
 use serde_json::Value;
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 /// The manifest and the machine as the engine installs them.
 fn reset() {

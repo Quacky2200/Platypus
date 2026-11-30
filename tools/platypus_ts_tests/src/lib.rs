@@ -1100,7 +1100,7 @@ pub mod gap {
 }
 
 use sim::*;
-use web_ui_rt::{
+use ts_rt::{
     Array, Closure, ts_rt_arr_new, ts_rt_arr_push, ts_rt_closure_new, ts_rt_gc_stress,
     ts_rt_obj_new, ts_rt_root_add,
 };
@@ -1122,7 +1122,7 @@ pub fn root<T>(p: *mut T) -> *mut T {
 pub fn gc_mode_from_env() {
     match std::env::var("PLATYPUS_TS_GC").as_deref() {
         Ok("stress") => ts_rt_gc_stress(true),
-        Ok("off") => web_ui_rt::ts_rt_gc_enable(false),
+        Ok("off") => ts_rt::ts_rt_gc_enable(false),
         _ => {}
     }
 }

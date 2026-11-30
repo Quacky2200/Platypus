@@ -3012,8 +3012,8 @@ dependencies = [
  "platypus_physics_api",
  "serde_json",
  "ts_api",
- "web_ui_rt",
- "web_ui_symbols",
+ "ts_rt",
+ "ts_symbols",
  "web_ui_ts",
 ]
 
@@ -3184,10 +3184,10 @@ dependencies = [
  "platypus_scenes",
  "serde_json",
  "ts_api",
+ "ts_rt",
  "web_ui_bridge",
  "web_ui_dom",
  "web_ui_react",
- "web_ui_rt",
  "web_ui_ts",
 ]
 
@@ -4654,6 +4654,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "ts_lang"
+version = "0.1.0"
+dependencies = [
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-jit",
+ "cranelift-module",
+ "cranelift-native",
+ "cranelift-object",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_parser",
+ "oxc_span",
+ "oxc_syntax",
+ "serde_json",
+ "target-lexicon",
+ "ts_api",
+ "ts_rt",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ts_rt"
+version = "0.1.0"
+dependencies = [
+ "corosensei",
+ "fixed_decimal",
+ "icu",
+ "jiff",
+ "num-bigint 0.4.8",
+ "num-integer",
+ "num-traits",
+ "regress",
+ "serde_json",
+ "ts_api",
+ "ts_symbols",
+ "writeable",
+]
+
+[[package]]
+name = "ts_symbols"
+version = "0.1.0"
+
+[[package]]
 name = "tungstenite"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4966,11 +5011,11 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "ts_api",
+ "ts_rt",
+ "ts_symbols",
  "web_ui_core",
  "web_ui_dom",
  "web_ui_react",
- "web_ui_rt",
- "web_ui_symbols",
 ]
 
 [[package]]
@@ -5021,49 +5066,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "web_ui_rt"
-version = "0.1.0"
-dependencies = [
- "corosensei",
- "fixed_decimal",
- "icu",
- "jiff",
- "num-bigint 0.4.8",
- "num-integer",
- "num-traits",
- "regress",
- "serde_json",
- "ts_api",
- "web_ui_symbols",
- "writeable",
-]
-
-[[package]]
-name = "web_ui_symbols"
-version = "0.1.0"
-
-[[package]]
 name = "web_ui_ts"
 version = "0.1.0"
 dependencies = [
- "cranelift-codegen",
- "cranelift-frontend",
- "cranelift-jit",
- "cranelift-module",
- "cranelift-native",
- "cranelift-object",
- "oxc_allocator",
- "oxc_ast",
- "oxc_ast_visit",
- "oxc_parser",
- "oxc_span",
- "oxc_syntax",
  "serde_json",
- "target-lexicon",
- "ts_api",
+ "ts_lang",
  "web_ui_dom",
- "web_ui_rt",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

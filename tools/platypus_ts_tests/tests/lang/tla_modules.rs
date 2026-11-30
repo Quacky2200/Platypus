@@ -8,7 +8,7 @@
 //! (`bench/gen_tla_modules_expected.ts`). IDs are in TESTS.md.
 use serde_json::Value;
 use std::collections::HashMap;
-use web_ui_rt::{
+use ts_rt::{
     StartupState, Str, link_anchor, startup_state, ts_rt_gc_enable, ts_rt_gc_stress, ts_rt_run_loop,
 };
 use web_ui_ts::jit::{JitOptions, compile_and_load};
@@ -114,9 +114,9 @@ bun_tests! {
 #[test]
 fn module_markers_exist_only_when_a_module_awaits() {
     let files = files_of("modules_without_an_await_keep_their_order");
-    assert!(!bundle_of(&files).source.contains("__web_ui_module"));
+    assert!(!bundle_of(&files).source.contains("__ts_module"));
     let files = files_of("importer_waits_for_the_awaiting_module");
-    assert!(bundle_of(&files).source.contains("__web_ui_module"));
+    assert!(bundle_of(&files).source.contains("__ts_module"));
 }
 
 // M9-TS-3209
@@ -155,11 +155,11 @@ fn a_rejected_top_level_await_fails_the_startup_naming_the_module() {
         let s = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text, len) });
         LOG.with(|l| l.borrow_mut().push(format!("{level}:{s}")));
     }
-    web_ui_rt::ts_rt_set_console(Some(hook));
+    ts_rt::ts_rt_set_console(Some(hook));
     game.init().unwrap();
     assert!(matches!(startup_state(), StartupState::Pending(_)));
     ts_rt_run_loop();
-    web_ui_rt::ts_rt_set_console(None);
+    ts_rt::ts_rt_set_console(None);
     match startup_state() {
         StartupState::Failed { module, message } => {
             assert_eq!(module, "bad.ts");

@@ -6,7 +6,7 @@
 //! collection-off modes. IDs are in TESTS.md (M9-TS-676..).
 use platypus_ts_tests::anim_clips_t::*;
 use serde_json::Value;
-use web_ui_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
+use ts_rt::{Str, link_anchor, ts_rt_gc_enable, ts_rt_gc_stress};
 
 /// A new scene and no curves or clips.
 fn reset() {
