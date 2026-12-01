@@ -49,6 +49,67 @@ pub fn reset() {
 }
 
 /// The data asset of `path`, if it is loaded and still there.
+/// The path of the loaded data asset whose object is `raw`.
+pub(crate) fn path_of(raw: u64) -> Option<String> {
+    st(|s| {
+        s.loaded
+            .iter()
+            .find(|(_, o)| o.to_raw() == raw)
+            .map(|(p, _)| p.clone())
+    })
+}
+
+/// The path of the loaded data asset holding component `handle` of `kind`.
+pub(crate) fn path_of_component(kind: &str, handle: u64) -> Option<String> {
+    let loaded: Vec<(String, ObjectId)> =
+        st(|s| s.loaded.iter().map(|(p, o)| (p.clone(), *o)).collect());
+    loaded.into_iter().find_map(|(p, o)| {
+        crate::data::components_of(o.to_raw())
+            .iter()
+            .any(|(k, h)| k.name == kind && *h == handle)
+            .then_some(p)
+    })
+}
+
+/// `{"$data": path}` in a file as a placeholder: the loaded data asset's first component (with
+/// `"object": true`, its object). Null, with a warning, when it isn't loaded.
+pub(crate) fn reference(o: &serde_json::Map<String, serde_json::Value>) -> serde_json::Value {
+    let path = o
+        .get("$data")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let Some(object) = get(path) else {
+        crate::warn(format!(
+            "data asset {path} is not loaded; the reference is null"
+        ));
+        return serde_json::Value::Null;
+    };
+    if o.get("object").and_then(serde_json::Value::as_bool) == Some(true) {
+        return platypus_kinds::object_ref(object.to_raw());
+    }
+    match crate::data::components_of(object.to_raw()).first() {
+        Some((kind, h)) => platypus_kinds::component_ref(&kind.name, *h),
+        None => serde_json::Value::Null,
+    }
+}
+
+/// The data asset paths a file refers to (`{"$data": path}`), each once.
+fn data_refs(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Array(a) => a.iter().for_each(|x| data_refs(x, out)),
+        serde_json::Value::Object(o) => {
+            if let Some(p) = o.get("$data").and_then(serde_json::Value::as_str) {
+                if !out.iter().any(|x| x == p) {
+                    out.push(p.to_owned());
+                }
+            } else {
+                o.values().for_each(|x| data_refs(x, out));
+            }
+        }
+        _ => {}
+    }
+}
+
 pub fn get(path: &str) -> Option<ObjectId> {
     let o = st(|s| s.loaded.get(path).copied())?;
     if sc(|s| s.contains(o)).unwrap_or(false) {
@@ -112,11 +173,42 @@ pub fn load(path: &str, resolve: Callback<(HandleArg<ObjectId>,)>, reject: Callb
     }
     let (ok_path, err_path) = (path.to_owned(), path.to_owned());
     let done = Callback::from_fn(move |(prefab,): (HandleArg<manager::PrefabRef>,)| {
-        let result = place(&ok_path, prefab.0.0);
-        finish(&ok_path, result);
+        after_refs(&ok_path, prefab.0.0);
     });
     let failed = Callback::from_fn(move |(e,): (String,)| finish(&err_path, Err(e)));
     manager::load_prefab_promise(path, done, failed);
+}
+
+/// Places the data asset of `path` once the data assets its file refers to are loaded (each
+/// read once; one that fails leaves its reference null). A reference back to a file still
+/// loading (a cycle) is not waited for: it stays null.
+fn after_refs(path: &str, prefab: u32) {
+    let mut refs = Vec::new();
+    if let Some((root, assets)) = manager::prefab_parts(prefab) {
+        data_refs(&root, &mut refs);
+        if let Some(a) = assets {
+            a.values().for_each(|v| data_refs(v, &mut refs));
+        }
+    }
+    refs.retain(|p| get(p).is_none() && !st(|s| s.waiting.contains_key(p)));
+    if refs.is_empty() {
+        finish(path, place(path, prefab));
+        return;
+    }
+    let left = std::rc::Rc::new(std::cell::Cell::new(refs.len()));
+    for r in refs {
+        let (left, path) = (left.clone(), path.to_owned());
+        let one_done = std::rc::Rc::new(move || {
+            left.set(left.get() - 1);
+            if left.get() == 0 {
+                finish(&path, place(&path, prefab));
+            }
+        });
+        let on_ok = one_done.clone();
+        let ok = Callback::from_fn(move |(_,): (HandleArg<ObjectId>,)| on_ok());
+        let failed = Callback::from_fn(move |(_,): (String,)| one_done());
+        load(&r, ok, failed);
+    }
 }
 
 fn finish(path: &str, result: Result<ObjectId, String>) {

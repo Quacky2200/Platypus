@@ -7,8 +7,8 @@ use crate::{data_assets, manager};
 use platypus_scene::ObjectId;
 use std::cell::RefCell;
 use std::rc::Rc;
-use ts_api::Callback;
 use ts_api::callback::HandleArg;
+use ts_api::{Callback, Handle};
 
 const SWORD: &str = r#"{"format":"platypus.prefab","version":1,"name":"Sword","root":
   {"id":1,"name":"Sword","components":[{"id":2,"type":"Weapon","properties":{"damage":12,"name":"Sword"}}]}}"#;
@@ -83,6 +83,55 @@ fn file_requests_count_as_pending_until_the_host_answers() {
     manager::fail_load(scene_request, "missing");
     assert_eq!((loading::pending(), *all.borrow()), (0, 1));
     assert_eq!(loading::failed(), 2, "the missing prefab and scene");
+}
+
+// M11-DAT-03
+#[test]
+fn a_data_asset_referring_to_another_loads_it_first_and_saves_the_reference_by_path() {
+    manager::reset();
+    crate::ensure_kinds();
+    let mut scene = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    // The referenced data is a real kind's component (an unknown class would be opaque).
+    let lens = r#"{"format":"platypus.prefab","version":1,"name":"Lens","root":
+      {"id":1,"name":"Lens","components":[{"id":2,"type":"Camera","properties":{"fieldOfView":12}}]}}"#;
+    let goblin = r#"{"format":"platypus.prefab","version":1,"name":"Goblin","root":
+      {"id":1,"name":"Goblin","components":[{"id":2,"type":"EnemyKind","properties":{"eye":{"$data":"data/lens.json"}}}]}}"#;
+    let got: Got = Rc::default();
+    let (ok, err) = callbacks(&got);
+    data_assets::load("data/goblin.json", ok, err);
+    let first = manager::take_prefab_requests();
+    manager::finish_prefab(first[0].0, Ok(goblin)).unwrap();
+    // The goblin waits for the lens its file refers to.
+    assert!(got.borrow().is_empty());
+    let lens_request = manager::take_prefab_requests();
+    assert_eq!(lens_request.len(), 1);
+    assert_eq!(lens_request[0].1, "data/lens.json");
+    manager::finish_prefab(lens_request[0].0, Ok(lens)).unwrap();
+    let goblin_object = got.borrow()[0].clone().unwrap();
+    let lens_object = data_assets::get("data/lens.json").unwrap();
+    let camera = crate::data::components_of(lens_object.to_raw())[0].1;
+    let eye = crate::data::opaque_components(goblin_object)[0].data["properties"]["eye"].clone();
+    assert_eq!(
+        eye,
+        platypus_kinds::component_ref("Camera", camera),
+        "the lens's component"
+    );
+    // A scene file refers to it the same way; saved, the reference is the lens's file again.
+    manager::load_scene(
+        r#"{"format":"platypus.scene","version":1,"name":"Level","objects":[{"id":1,"name":"Spy",
+          "components":[{"id":2,"type":"Watcher","properties":{"eye":{"$data":"data/lens.json"}}}]}]}"#,
+        false,
+    )
+    .unwrap();
+    let spy = crate::data::sc(|s| s.find("Spy")).flatten().unwrap();
+    let eye = crate::data::opaque_components(spy)[0].data["properties"]["eye"].clone();
+    assert_eq!(eye, platypus_kinds::component_ref("Camera", camera));
+    let saved = manager::serialize(manager::active()).unwrap();
+    assert!(
+        saved.contains(r#""eye":{"$data":"data/lens.json"}"#),
+        "{saved}"
+    );
 }
 
 // M11-DAT-02

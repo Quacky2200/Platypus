@@ -2280,7 +2280,12 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
 - [ ] Data assets by GUID (`Assets.guidToPath`), hot reload of a changed file into the same component, kept across script
   hot reload (the state restore currently brings the objects back but not the path cache)
 - [x] References to textures, materials and meshes inside data assets (the prefab file's `assets` table)
-- [ ] References to other data assets (`{ "$data": path }` resolved from the loaded ones) and from scene files
+- [x] References to other data assets (`{ "$data": path }`, `"object": true` for the object): a data asset's file pulls in
+  the ones it names before it is placed (each read once; a cycle stays null), scene files resolve them from the loaded
+  ones, and saving writes a reference to a loaded data asset back as `$data`; `examples/data-assets` enemy kinds name
+  the weapon they are weak to (`M11-DAT-03`)
+- [ ] Scene files that wait for the data assets they name (a scene loaded before them gets nulls and a warning), and
+  `DataAssets.toJSON` of a loaded data asset (its object is flagged don't-save, so it gives "")
 - [x] Save games (`SaveGame`, `platypus_scenes/src/save_game.rs`): named slots (files in the player data folder's
   `saves/`, written through a temporary file; in memory for tests and runs without prefs), a versioned
   `platypus.save` document (`SaveGame.version`, `versionOf`, `savedAt`; migrations by the game through `read` and

@@ -4,7 +4,8 @@
 // Data assets: the weapons and enemies of this little arena are not in the code but in files
 // (`data/*.json`, prefab files holding one `Weapon` or `EnemyKind` component). They are
 // loaded once with `DataAssets.load`, shared by every enemy that uses them, and change by editing
-// the files. Keys: 1 / 2 pick a weapon, Space hits the nearest enemy, R spawns a new wave, F5 saves
+// the files; an enemy kind names the weapon it is weak to by that weapon's file (`{ "$data": path }`).
+// Keys: 1 / 2 pick a weapon, Space hits the nearest enemy, R spawns a new wave, F5 saves
 // and F9 loads. A save holds only the game's own data (`SaveGame.saveData`): the wave, the weapon and
 // each enemy's kind, health and place, as JSON; loading rebuilds the arena from it.
 
@@ -40,6 +41,10 @@ class EnemyKind extends Component {
   @property speed = 1;
   @property size = 1;
   @property color = Color.white;
+  /** The weapon it takes double damage from: another data asset, named in its file by path
+   * (`"weakTo": { "$data": "data/hammer.json" }`), loaded with it and the same object as the
+   * weapon list's. */
+  @property weakTo: Weapon | null = null;
 }
 
 register({ Weapon, EnemyKind }, { spawn: false });
@@ -172,10 +177,13 @@ class Arena extends Component {
       }
     }
     if (!best) return;
-    best.health -= weapon.damage;
-    this.ready = weapon.cooldown;
     const kind = best.kind;
-    hud.last = `${weapon.title} hits ${kind ? kind.title : "?"} for ${weapon.damage}`;
+    // The kind's weakness is the very same weapon object: data assets are shared.
+    const weak = kind !== null && kind.weakTo === weapon;
+    const damage = weak ? weapon.damage * 2 : weapon.damage;
+    best.health -= damage;
+    this.ready = weapon.cooldown;
+    hud.last = `${weapon.title} hits ${kind ? kind.title : "?"} for ${damage}${weak ? " (weak to it)" : ""}`;
     if (best.health <= 0) {
       best.gameObject.destroy();
       this.enemies = this.enemies.filter((e) => e !== best);

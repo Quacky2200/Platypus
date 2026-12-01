@@ -281,6 +281,18 @@ impl Saver {
         if let Some(id) = self.ids.get(&key) {
             return json!({ "$ref": what, "id": id });
         }
+        // A loaded data asset is saved by its file, wherever it is referenced from.
+        let data = match &key {
+            Key::Object(raw) => {
+                crate::data_assets::path_of(*raw).map(|p| json!({ "$data": p, "object": true }))
+            }
+            Key::Component(kind, h) => {
+                crate::data_assets::path_of_component(kind, *h).map(|p| json!({ "$data": p }))
+            }
+        };
+        if let Some(data) = data {
+            return data;
+        }
         if self.keep_external {
             let mut m = live.as_object().cloned().unwrap_or_default();
             m.insert("$ref".into(), json!(what));
@@ -608,6 +620,9 @@ impl Loader {
             Value::Array(a) => Value::Array(a.iter().map(|x| self.resolve(x)).collect()),
             Value::Object(o) if o.get("$asset").is_some_and(Value::is_string) => {
                 self.shared_asset(o["$asset"].as_str().unwrap_or_default())
+            }
+            Value::Object(o) if o.get("$data").is_some_and(Value::is_string) => {
+                crate::data_assets::reference(o)
             }
             Value::Object(o)
                 if o.get("$type")
