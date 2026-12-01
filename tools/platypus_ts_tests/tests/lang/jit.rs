@@ -40,13 +40,18 @@ fn fnv(bytes: &[u8]) -> u64 {
 // longer gets the error classes for it: classes.ts went from 24410 bytes to 17962 (16441 before
 // the checks existed). The prelude's `Error` constructor reads `options?.cause`, so strings.ts,
 // whose only check was that one, lost it: 31834 to 30906. sine.ts did not change.
+// 2026-12-01, third round (ts-lang a986314): a dereference that a test or an earlier dereference
+// already proved carries no check (`nullflow.rs`). Every check of classes.ts was such a one, so
+// it is 16441 bytes again, without `nullthrow$`. With the pass off (`TS_LANG_NO_NULLFLOW=1`)
+// the three files compile to the pins of before, so nothing else in ts-lang's third round moved
+// them.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
         ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
         ("strings.ts", 30906, 0x9ad6_1efd_af6c_f667),
-        ("classes.ts", 17962, 0x0cb6_566f_5326_8bff),
+        ("classes.ts", 16441, 0xd161_bd19_2040_bf7d),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
