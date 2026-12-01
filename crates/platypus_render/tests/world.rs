@@ -5567,4 +5567,22 @@ fn shared_meshes_draw_the_same_picture_as_a_views_own_and_follow_their_stamps() 
         draw(&mut through_shared, shared(&meshes, &stamps)) == expect,
         "a rewritten entry is drawn as it is now"
     );
+    // With GPU culling (where the device has it): every third box moves far out of view, so
+    // the cull pass leaves them out, and the picture is still the CPU's.
+    assert_eq!(
+        through_shared.gpu_culling(),
+        gpu.device
+            .features()
+            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
+            && std::env::var("PLATYPUS_GPU_CULL").map_or(true, |v| v != "0")
+    );
+    for (i, m) in meshes.iter_mut().enumerate().skip(1).step_by(3) {
+        m.model = Mat4::from_translation(Vec3::new(40.0, 0.5, i as f32));
+        stamps[i] += 2000;
+    }
+    let expect = draw(&mut WorldRenderer::new(&gpu), own(&meshes));
+    assert!(
+        draw(&mut through_shared, shared(&meshes, &stamps)) == expect,
+        "boxes out of view are culled the same way"
+    );
 }

@@ -26,6 +26,11 @@ impl Frustum {
         Self { planes }
     }
 
+    /// The six planes (`xyz · p + w >= 0` inside), for culling on the GPU.
+    pub fn planes(&self) -> [Vec4; 6] {
+        self.planes
+    }
+
     /// Whether any of the sphere is inside.
     pub fn sphere(&self, center: Vec3, radius: f32) -> bool {
         self.planes

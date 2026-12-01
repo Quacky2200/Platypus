@@ -2327,8 +2327,15 @@ per-object CPU work, not the draw count, is what grows. Steps:
   blocks 24.9 to 20.5 ms (upload 2.4 to 0.2 ms, records 1.7 to 0.7 ms; 40k: 12.6 to 9.6, 10k: 5.0 to 3.5)
 - [x] Static renderers never re-sent: an unchanged renderer's record is not rewritten or uploaded (no `isStatic` flag
   needed: a renderer that doesn't change costs nothing but its place in the visible list)
-- [ ] Compute frustum culling per view writing a compacted visible list and `draw_indexed_indirect` arguments per
-  (mesh, material) batch (wgpu `INDIRECT_FIRST_INSTANCE`, or the batch base in a storage offset where it is missing)
+- [x] GPU culling and indirect draws (`world/gpu_cull.rs`, `gpu_cull.wgsl`): the renderer's copies group shared opaque
+  entries into batches by key (regrouped only when a key, look or mesh changes, not on moves); a compute pass tests each
+  view's shown entries against its frustum and fog reach and appends the ones in view to their batch's part of the
+  view's list in `mesh_index` (an atomic count per batch); a second pass writes each batch's `draw_indexed_indirect`
+  arguments; the depth pre-pass and the opaque pass draw one indirect draw per batch and view, and the CPU passes those
+  entries over. Needs `INDIRECT_FIRST_INSTANCE` (web-ui's device now asks for it where offered, web-ui `47cae8a`);
+  without it, or with `PLATYPUS_GPU_CULL=0`, the CPU path draws them. `RenderStats` counts the GPU's shown entries as
+  drawn (no read-back). Same pictures, in and out of view (`M11-GPU-03`). At 100k blocks 20.5 to 15.9 ms (CPU path in
+  this build 21.3; 40k: 9.8 to 6.4, 10k: 3.6 to 2.3)
 - [ ] Shadow passes cull and draw through the same buffers with each light's frusta
 - [ ] Builds on the planned Hi-Z occlusion culling (M5.c)
 

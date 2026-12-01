@@ -20,6 +20,7 @@ pub mod environment;
 mod fill;
 pub mod frame_times;
 mod fxaa;
+mod gpu_cull;
 pub mod mesh;
 pub mod pipeline;
 mod post;
@@ -1304,6 +1305,13 @@ type OpaqueKey = (u32, MaterialKey, bool, bool, bool, Option<u32>);
 /// (`platypus_jobs`); fewer are done in turn.
 const PARALLEL_INSTANCES: usize = 2048;
 
+/// Whether shared meshes are culled on the GPU: the device can draw batches from their part of
+/// a list, and `PLATYPUS_GPU_CULL` isn't `0` (to compare with the CPU path).
+fn gpu_cull_enabled(gpu: &Gpu) -> bool {
+    gpu_cull::GpuCull::supported(gpu)
+        && std::env::var("PLATYPUS_GPU_CULL").map_or(true, |v| v != "0")
+}
+
 /// A mesh's instance record: its matrices, material and maps, the reflection probe it uses (with
 /// the probe map's mip count) and its first bone slot plus one (0: rigid).
 fn gpu_mesh_record(
@@ -1484,6 +1492,9 @@ pub struct WorldRenderer {
     meshes: rustc_hash::FxHashMap<u32, MeshBuffers>,
     /// Copies of the host's shared meshes' boxes, keys and records, kept across frames.
     shared_cache: shared_cache::SharedCache,
+    /// Culls the shared meshes on the GPU and draws them indirectly (`None`: the device can't,
+    /// or `PLATYPUS_GPU_CULL=0`; the CPU draws them).
+    gpu_cull: Option<gpu_cull::GpuCull>,
     /// What the last frame drew and culled.
     stats: WorldStats,
     /// The visibility keys of the meshes the last frame saw, sorted.
@@ -1971,6 +1982,7 @@ impl WorldRenderer {
             fills: Self::buffer(gpu, "world fills", 4096, wgpu::BufferUsages::VERTEX),
             meshes: Default::default(),
             shared_cache: Default::default(),
+            gpu_cull: gpu_cull_enabled(gpu).then(|| gpu_cull::GpuCull::new(gpu)),
             stats: WorldStats::default(),
             seen: Vec::new(),
             skin_boxes: Default::default(),
@@ -2030,7 +2042,13 @@ impl WorldRenderer {
     /// Puts the frame's records in `mesh_instances`: the first `shared_len` are the shared
     /// copies, written only where they changed (all of them after the buffer grew or was
     /// written over), then the frame's own.
-    fn upload_meshes(&mut self, gpu: &Gpu, shared_len: usize, own: &[GpuMesh]) {
+    fn upload_meshes(
+        &mut self,
+        gpu: &Gpu,
+        shared_len: usize,
+        own: &[GpuMesh],
+        changed: &[Range<usize>],
+    ) {
         let size = std::mem::size_of::<GpuMesh>();
         let total = shared_len + own.len();
         if (self.mesh_instances.size() as usize) < total * size {
@@ -2038,7 +2056,6 @@ impl WorldRenderer {
                 Self::storage::<GpuMesh>(gpu, "world meshes", total.next_power_of_two());
             self.shared_on_gpu = false;
         }
-        let changed = self.shared_cache.take_dirty();
         if shared_len > 0 {
             let records = &self.shared_cache.records;
             if self.shared_on_gpu {
@@ -2046,7 +2063,7 @@ impl WorldRenderer {
                     gpu.queue.write_buffer(
                         &self.mesh_instances,
                         (range.start * size) as u64,
-                        bytemuck::cast_slice(&records[range]),
+                        bytemuck::cast_slice(&records[range.clone()]),
                     );
                 }
             } else {
@@ -2076,6 +2093,21 @@ impl WorldRenderer {
         gpu.queue
             .write_buffer(&self.identity_index, 0, bytemuck::cast_slice(&ids));
         self.identity_len = len;
+    }
+
+    /// [`Self::upload`] with room for `room` more elements after `data` (written by the GPU).
+    fn upload_with_room<T: Pod>(
+        gpu: &Gpu,
+        buffer: &mut wgpu::Buffer,
+        label: &str,
+        data: &[T],
+        room: usize,
+    ) {
+        let need = ((data.len() + room) * std::mem::size_of::<T>()) as u64;
+        if buffer.size() < need {
+            *buffer = Self::storage::<T>(gpu, label, (data.len() + room).next_power_of_two());
+        }
+        Self::upload(gpu, buffer, label, data);
     }
 
     /// Uploads `data` to `buffer`, growing it first if it's too small.
@@ -2151,6 +2183,11 @@ impl WorldRenderer {
         if id < PRIMITIVE_BASE {
             self.meshes.remove(&id);
         }
+    }
+
+    /// Whether shared meshes are culled on the GPU and drawn indirectly (`gpu_cull.rs`).
+    pub fn gpu_culling(&self) -> bool {
+        self.gpu_cull.is_some()
     }
 
     /// What the last [`WorldRenderer::render_views`] drew and what culling skipped.
@@ -3739,7 +3776,16 @@ impl WorldRenderer {
         let mut mesh_index: Vec<u32> = Vec::new();
         let mut lights: Vec<GpuLight> = Vec::new();
         let mut per_view: Vec<ViewRuns> = Vec::new();
+        // Views whose shared opaque meshes the GPU culls and draws, one indirect draw a batch
+        // (`gpu_cull.rs`): the CPU passes them over.
+        let gpu_culled: Vec<bool> = views
+            .iter()
+            .map(|v| {
+                self.gpu_cull.is_some() && shared_len > 0 && self.shared_cache.serves(&v.shared)
+            })
+            .collect();
         for view in views {
+            let gpu_view = gpu_culled[per_view.len()];
             let eye = view.camera.position;
             // How far along the view something is: straight-line distance in
             // perspective, distance along the view direction in orthographic (where
@@ -3843,7 +3889,7 @@ impl WorldRenderer {
                 .then_some(&self.shared_cache);
             let place = |i: usize| view.shared.shown[i - own] as usize;
             let rigid = |(i, m): (usize, &MeshInstance)| -> Option<(OpaqueKey, u32)> {
-                if m.blended() || m.bones.is_some() {
+                if m.blended() || m.bones.is_some() || (gpu_view && i >= own) {
                     return None;
                 }
                 if let Some(c) = cache.filter(|_| i >= own) {
@@ -4080,6 +4126,22 @@ impl WorldRenderer {
                 .chain(blended.iter().filter(|(mesh, _)| *mesh).map(|(_, r)| r))
                 .map(|r| r.range.len())
                 .sum::<usize>();
+            // The GPU's culling isn't read back: its batched shown entries count as drawn.
+            let drawn = drawn
+                + if gpu_view {
+                    view.shared
+                        .shown
+                        .iter()
+                        .filter(|&&p| {
+                            self.shared_cache
+                                .batch_of
+                                .get(p as usize)
+                                .is_some_and(|&b| b != shared_cache::NO_BATCH)
+                        })
+                        .count()
+                } else {
+                    0
+                };
             let all_meshes = view.all_meshes().filter(known).count();
             let drawn_quads = blended
                 .iter()
@@ -4217,8 +4279,24 @@ impl WorldRenderer {
             gpu.queue
                 .write_buffer(&self.strokes, 0, bytemuck::cast_slice(&all_strokes));
         }
-        self.upload_meshes(gpu, shared_len, &meshes);
-        Self::upload(gpu, &mut self.mesh_index, "world mesh index", &mesh_index);
+        let changed = self.shared_cache.take_dirty();
+        self.upload_meshes(gpu, shared_len, &meshes, &changed);
+        if let Some(c) = &mut self.gpu_cull
+            && shared_len > 0
+        {
+            c.update_places(gpu, &mut self.shared_cache, &changed);
+        }
+        // The CPU's lists, then room for each GPU-culled view's (the cull pass writes them).
+        let culled_views = gpu_culled.iter().filter(|c| **c).count();
+        let room = culled_views * self.shared_cache.batched() as usize;
+        Self::upload_with_room(
+            gpu,
+            &mut self.mesh_index,
+            "world mesh index",
+            &mesh_index,
+            room,
+        );
+        let cpu_index_len = mesh_index.len() as u32;
         frame_times::mark("upload");
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         self.stats.bones = self.bone_pack.get_mut().len();
@@ -4416,6 +4494,14 @@ impl WorldRenderer {
             .flat_map(|(opaque, blended, ..)| opaque.iter().chain(blended.iter().map(|(_, r)| r)))
             .map(|r| r.material)
             .chain(std::iter::once(MaterialKey::default()))
+            // GPU-culled batches draw with their keys' textures.
+            .chain(
+                self.shared_cache
+                    .batches
+                    .iter()
+                    .filter(|_| gpu_culled.contains(&true))
+                    .map(|b| b.key.1),
+            )
             .collect();
         let mut frame_groups: HashMap<MaterialKey, wgpu::BindGroup> = HashMap::new();
         for key in keys {
@@ -4487,6 +4573,29 @@ impl WorldRenderer {
             .collect();
         frame_times::mark("bind groups");
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        // The GPU culls the shared opaque meshes of its views first: each view's batches then
+        // draw from its part of `mesh_index` with the arguments it wrote.
+        let index_counts: Vec<u32> = self
+            .shared_cache
+            .batches
+            .iter()
+            .map(|b| self.meshes.get(&b.key.0).map_or(0, |m| m.count))
+            .collect();
+        let first_slots = match &mut self.gpu_cull {
+            Some(c) if gpu_culled.contains(&true) => c.encode(
+                gpu,
+                &mut encoder,
+                gpu_cull::CullFrame {
+                    views,
+                    culled: &gpu_culled,
+                    cache: &self.shared_cache,
+                    index_counts: &index_counts,
+                    mesh_index: &self.mesh_index,
+                    out_base: cpu_index_len,
+                },
+            ),
+            _ => vec![None; views.len()],
+        };
         // Views with light shafts fill their fog volumes first.
         let shafts = self.pipeline.volumetric_fog;
         let volume_groups: Vec<Option<wgpu::BindGroup>> = views
@@ -4643,8 +4752,56 @@ impl WorldRenderer {
                         pass.draw_indexed(0..mesh.count, 0, run.range.clone());
                     }
                 }
+                // The GPU-culled batches: one indirect draw each, its instances what the cull
+                // pass found in view (`gpu_cull.rs`).
+                let batches: Vec<(usize, &shared_cache::Batch, &MeshBuffers)> =
+                    match (first_slots[i], &self.gpu_cull) {
+                        (Some(_), Some(_)) => self
+                            .shared_cache
+                            .batches
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(b, batch)| {
+                                Some((b, batch, self.meshes.get(&batch.key.0)?))
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                let indirect = self.gpu_cull.as_ref().map(|c| &c.indirect);
+                let args_at = |b: usize| {
+                    (u64::from(first_slots[i].unwrap_or(0)) + b as u64) * gpu_cull::ARGS_SIZE
+                };
+                if let Some(indirect) = indirect {
+                    for &(b, batch, mesh) in &batches {
+                        let double = batch.key.2;
+                        pass.set_bind_group(1, group_for(&batch.key.1), &[]);
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        if prepass {
+                            pass.set_pipeline(&pipelines.mesh_depth[usize::from(double)]);
+                            pass.draw_indexed_indirect(indirect, args_at(b));
+                        }
+                    }
+                }
                 for run in opaque {
                     draw(&mut pass, run, false);
+                }
+                if let Some(indirect) = indirect {
+                    pass.set_bind_group(2, &shadow_group, &[]);
+                    for &(b, batch, mesh) in &batches {
+                        let double = usize::from(batch.key.2);
+                        pass.set_bind_group(1, group_for(&batch.key.1), &[]);
+                        pass.set_pipeline(if prepass {
+                            &pipelines.mesh_after[double]
+                        } else if double == 1 {
+                            &pipelines.mesh_double
+                        } else {
+                            &pipelines.mesh
+                        });
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed_indirect(indirect, args_at(b));
+                    }
                 }
                 // The grid is see-through: over the opaque meshes, under the blended ones.
                 if view.grid {
