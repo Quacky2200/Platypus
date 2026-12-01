@@ -732,6 +732,21 @@ object with the matching mesh and collider.
   offered); without it, or with `PLATYPUS_GPU_CULL=0`, the CPU draws them as before (`WorldRenderer::gpu_culling`).
   `RenderStats` counts a GPU-culled view's batched shown entries as drawn, since nothing is read back. Pictures match
   the CPU's in and out of view, shadows included (`M11-GPU-03`).
+- **Mesh LODs** (`world/mesh_lod.rs`). A `MeshData` can carry `lods` (`MeshLod { indices, error }`, the error absolute
+  in mesh units, coarser levels after finer). `pack_levels` appends the levels to the mesh's index buffer (`LodRange`
+  per level), turns each error into one relative to the local box diagonal and drops levels that are no coarser or
+  not smaller. `LodPick` picks per view and per instance the coarsest level whose projected error stays under
+  `MESH_LOD_ERROR` (1/1080 of the screen height, about a pixel at 1080p) divided by `WorldRenderer::lod_bias`
+  (`QualitySettings.lodBias`, set by the app). The world error is the relative error times the world box
+  diagonal; a perspective view divides it by the distance to the box. Opaque entries sort by (key, lod, place), so a
+  level is one run. Shadow casters use the camera's pick. This is separate from `LODGroup`: it needs no hand-made
+  meshes or group, the host makes the levels (`docs/assets-and-models.md`, `Mesh.generateLods`).
+  On the GPU path `SlotLayout` gives a batch's full mesh its own slot and puts further levels in slots after all
+  batches, each with room for its list. The cull shader picks the level for each entry from the slot's `error`, `levels`
+  and `more`, appends it to that level's list, and the args pass writes the level's `first_index`: one indirect draw per
+  level. Shadow jobs pick by the camera, not the light. `PLATYPUS_MESH_LODS=0` turns the levels off (`M11-LOD-01..04`).
+  `examples/mesh-lods` (`--rocks`, `--lods`, `--detail`): 3000 rocks of 25,600 triangles take 28.6 ms a frame without
+  levels and 2.6 ms with them (12000: 98.2 and 6.7 ms; RTX 4050 Laptop, 1280x720, `--bench`).
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).
 - With no cameras it returns an empty list, so only screen UI is drawn.
 

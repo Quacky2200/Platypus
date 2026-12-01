@@ -215,6 +215,13 @@ through the `ufbx` crate (MIT OR Unlicense, its C sources built with `cc`; revie
 - **Scale factor.** The `.meta` importer's `scaleFactor` (`{"importer": {"scaleFactor": 0.5}}`, Unity's model
   import scale) scales the model: it is passed to ufbx as the target unit (`1 / scaleFactor` metres per unit).
   A missing or non-positive factor is 1 (`M5-FBX-06`).
+- **Optimising and LODs** ([mesh_lods.rs](../crates/platypus_app/src/mesh_lods.rs)). `models::load` (glTF and FBX, on
+  the loading pool) runs each mesh through meshoptimizer: vertex cache and overdraw order on the full mesh, then up to
+  `lodLevels` simpler levels (default 3, at most 6), each with half the triangles of the one before and its borders
+  locked, each level cache-ordered, and the vertices reordered by first use. The levels go to the renderer as
+  `MeshData.lods` and are picked per view (`docs/world-rendering.md`, "Mesh LODs"). Meshes under 256 triangles are
+  left as they are. Importer options: `generateLods` (default on), `lodLevels`, `optimizeMesh`. Script meshes ask with
+  `Mesh.generateLods(levels)` (`docs/platypus-api.md`).
 
 Not read: blend shapes, cameras, lights, vertex colours, a second UV set, and `.meta` importer options
 for FBX beyond the default model ones and `scaleFactor`.
@@ -282,7 +289,8 @@ a build. It logs how many files it cooked, lists the ones that failed, then exit
   and BC1 uses its 3-colour mode for cut-outs.
   Transparent pixels are bled before the mips are made. This is cook `VERSION` 2, so older cooked files are redone.
 - **Models** (glb, gltf, fbx) are loaded as usual with recorded engine ids, then saved with their meshes,
-  cooked textures and description (ids are renumbered on load).
+  cooked textures and description (ids are renumbered on load). The optimised meshes and their LOD levels are
+  stored too; this is `MODEL_VERSION` 3 (textures keep `VERSION` 2), so older cooked models are redone.
 - Files go to `.platypus/cooked/<game path>.tex` and `.model` (`cooked_path`). It is a hidden folder, so the
   asset watcher and the next cook skip it.
 - At run time `WorldViews::texture_op` and `model_op` ask `cooked_texture` / `cooked_model` first. A
