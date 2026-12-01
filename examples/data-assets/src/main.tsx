@@ -4,7 +4,26 @@
 // Data assets: the weapons and enemies of this little arena are not in the code but in files
 // (`data/*.json`, prefab files holding one `Weapon` or `EnemyKind` component). They are
 // loaded once with `DataAssets.load`, shared by every enemy that uses them, and change by editing
-// the files. Keys: 1 / 2 pick a weapon, Space hits the nearest enemy, R spawns a new wave.
+// the files. Keys: 1 / 2 pick a weapon, Space hits the nearest enemy, R spawns a new wave, F5 saves
+// and F9 loads. A save holds only the game's own data (`SaveGame.saveData`): the wave, the weapon and
+// each enemy's kind, health and place, as JSON; loading rebuilds the arena from it.
+
+/** One enemy in a save. */
+interface SavedEnemy {
+  kind: number;
+  health: number;
+  x: number;
+  z: number;
+}
+
+/** The arena in a save. */
+interface Saved {
+  wave: number;
+  weapon: number;
+  enemies: SavedEnemy[];
+}
+
+const SLOT = "arena";
 
 /** A weapon's numbers, as data. */
 class Weapon extends Component {
@@ -83,17 +102,50 @@ class Arena extends Component {
       const kind = this.kinds[i % this.kinds.length];
       if (!kind) return;
       const a = (i / 8) * Math.PI * 2 + hud.wave;
-      const go = GameObject.createPrimitive("cube", {
-        position: new Vector3(Math.cos(a) * 7, kind.size / 2, Math.sin(a) * 7),
-        scale: Vector3.one.scale(kind.size),
-      });
-      go.getComponent(MeshRenderer)!.material = new Material(kind.color, Color.black, 0.4);
-      const e = go.addComponent(Enemy);
-      e.kind = kind;
-      e.health = kind.health;
-      this.enemies.push(e);
+      this.spawn(kind, kind.health, Math.cos(a) * 7, Math.sin(a) * 7);
     }
     hud.enemies = this.enemies.length;
+  }
+
+  private spawn(kind: EnemyKind, health: number, x: number, z: number) {
+    const go = GameObject.createPrimitive("cube", {
+      position: new Vector3(x, kind.size / 2, z),
+      scale: Vector3.one.scale(kind.size),
+    });
+    go.getComponent(MeshRenderer)!.material = new Material(kind.color, Color.black, 0.4);
+    const e = go.addComponent(Enemy);
+    e.kind = kind;
+    e.health = health;
+    this.enemies.push(e);
+  }
+
+  /** Writes the arena into the save slot as JSON (no scenes: the arena is rebuilt from it). */
+  private save() {
+    const saved: Saved = { wave: hud.wave, weapon: hud.current, enemies: [] };
+    for (const e of this.enemies) {
+      const p = e.transform.position;
+      saved.enemies.push({ kind: e.kind ? this.kinds.indexOf(e.kind) : 0, health: e.health, x: p.x, z: p.z });
+    }
+    hud.last = SaveGame.saveData(SLOT, JSON.stringify(saved)) ? `saved wave ${hud.wave}` : "could not save";
+  }
+
+  /** Puts the arena back as the save slot has it. */
+  private restore() {
+    if (!SaveGame.load(SLOT)) {
+      hud.last = "no save yet (F5 saves)";
+      return;
+    }
+    const saved = JSON.parse(SaveGame.data) as Saved;
+    for (const e of this.enemies) e.gameObject.destroy();
+    this.enemies = [];
+    hud.wave = saved.wave;
+    hud.current = Math.min(saved.weapon, hud.weapons.length - 1);
+    for (const s of saved.enemies) {
+      const kind = this.kinds[s.kind];
+      if (kind) this.spawn(kind, s.health, s.x, s.z);
+    }
+    hud.enemies = this.enemies.length;
+    hud.last = `loaded wave ${hud.wave}`;
   }
 
   override onUpdate(dt: number) {
@@ -101,6 +153,8 @@ class Arena extends Component {
     if (input.getKeyDown("Digit1")) hud.current = 0;
     if (input.getKeyDown("Digit2")) hud.current = Math.min(1, hud.weapons.length - 1);
     if (input.getKeyDown("KeyR")) this.wave();
+    if (input.getKeyDown("F5")) this.save();
+    if (input.getKeyDown("F9") && this.kinds.length > 0) this.restore();
     const weapon = hud.weapons[hud.current];
     if (weapon && this.ready === 0 && input.getKeyDown("Space")) this.hit(weapon);
     refresh();
@@ -148,7 +202,7 @@ function Hud() {
       ))}
       <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`wave ${hud.wave}  ·  ${hud.enemies} enemies  ·  ${DataAssets.loaded().length} data assets`}</text>
       <text style={{ color: "#8f9bb0", fontSize: 12 }}>{hud.last}</text>
-      <text style={{ color: "#8f9bb0", fontSize: 12 }}>1 / 2 weapon · Space hit · R new wave</text>
+      <text style={{ color: "#8f9bb0", fontSize: 12 }}>1 / 2 weapon · Space hit · R new wave · F5 save · F9 load</text>
     </box>
   );
 }

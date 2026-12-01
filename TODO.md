@@ -2265,9 +2265,15 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   hot reload (the state restore currently brings the objects back but not the path cache)
 - [x] References to textures, materials and meshes inside data assets (the prefab file's `assets` table)
 - [ ] References to other data assets (`{ "$data": path }` resolved from the loaded ones) and from scene files
-- [ ] Save games: slots, versioned format with migrations, chosen objects persisted through scene serialization
-- [x] `examples/data-assets`: weapons and enemies defined in `data/*.json`, loaded once and shared (the save and load
-  waits for save games)
+- [x] Save games (`SaveGame`, `platypus_scenes/src/save_game.rs`): named slots (files in the player data folder's
+  `saves/`, written through a temporary file; in memory for tests and runs without prefs), a versioned
+  `platypus.save` document (`SaveGame.version`, `versionOf`, `savedAt`; migrations by the game through `read` and
+  `loadText`), the loaded scenes through scene serialization (`save`) or only the game's data (`saveData`), the data
+  string back in `SaveGame.data` (`M11-SAV-01..02`)
+- [ ] Save games, later: chosen objects only (a `persist` flag or list rather than whole scenes), screenshots and
+  play time in a slot's header, cloud saves (Steam Remote Storage)
+- [x] `examples/data-assets`: weapons and enemies defined in `data/*.json`, loaded once and shared; F5 / F9 save and
+  load the arena as JSON (`SaveGame.saveData`)
 
 ### M11.d Input actions and rebinding
 - [x] Action maps (`platypus_engine_api::input_actions`, `InputActions` / `InputAction`): button, value and vector2 actions

@@ -146,6 +146,7 @@ fn st<R>(f: impl FnOnce(&mut State) -> R) -> R {
 pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::new());
     crate::data_assets::reset();
+    crate::save_game::reset();
 }
 
 /// Makes objects created from now on belong to the active scene. Called by every entry point.

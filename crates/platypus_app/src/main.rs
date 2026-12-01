@@ -619,6 +619,13 @@ fn run() -> Result<()> {
     if let Some(path) = prefs.path() {
         tracing::info!("player prefs: {}", path.display());
     }
+    // Save slots are files beside the player's files (`saves/`); screenshot and bench runs keep
+    // them in memory.
+    platypus_scenes::save_game::set_folder(
+        prefs
+            .path()
+            .and_then(|p| p.parent().map(|d| d.join("saves"))),
+    );
     // Built pipelines are kept beside the player's files, for the next start (`pipeline_cache.rs`);
     // `PLATYPUS_PIPELINE_CACHE` names another folder (also for screenshot and bench runs).
     platypus_render::world::pipeline_cache::set_folder(

@@ -26,6 +26,7 @@ mod kinds;
 #[cfg(test)]
 mod kinds_tests;
 mod manager;
+pub mod save_game;
 
 pub use api::{manifests, scene_manager_api};
 pub use data::{Opaque, opaque_components, remove_opaque, take_warnings, warn};
