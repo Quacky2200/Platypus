@@ -63,6 +63,7 @@ mod prefs;
 mod profile;
 pub(crate) mod reload;
 mod render_sync;
+mod scene_files;
 mod steam_host;
 mod stop_signal;
 pub(crate) mod sync_profile;

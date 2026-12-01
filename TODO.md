@@ -2254,7 +2254,10 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   the current batch, `Assets.failedLoads`, `Assets.whenAllLoaded()`; texture files (freed ones drop out), models, scene
   and prefab files (data assets too) report to it; `examples/classics` shows a load bar (`M11-ASY-08..09`)
 - [x] Audio clips in the load counter (`sound:<id>`, ended when the host has the clip ready)
-- [ ] Scenes and prefabs: read their files in the background (`loadSceneAsync` still reads the file on the host)
+- [x] Scenes and prefabs: their files read on the worker pool (`platypus_app/src/scene_files.rs`; `loadSceneAsync`,
+  `Prefab.load`, `DataAssets.load`, the start scene), built on the game thread once read; scenes finish in request order,
+  prefabs as they come; screenshot / bench / headless runs wait for each read (`M11-ASY-11`)
+- [ ] Scene files parsed off the game thread too (the JSON parse of a large scene still runs where it is built)
 - [x] Placeholder while loading: a flat texel (grey for colours, a flat normal for data), not over a texture already loaded
 - [ ] Texture streaming: mips streamed by screen size and a memory budget
 - [ ] World streaming: cells loaded and unloaded around a focus point (scene cells, additive loads)

@@ -226,6 +226,11 @@ pub struct Native {
     pending_start_scene: Option<String>,
     /// The game folder: scene files the program loads come from here.
     root: Option<std::path::PathBuf>,
+    /// Scene and prefab files being read on the pool.
+    scene_files: crate::scene_files::SceneFiles,
+    /// Waits for each scene file read in the tick that asked (tests: the global blocking switch
+    /// would reach tests running beside them).
+    wait_files: bool,
     #[allow(dead_code)]
     pub bundle: Bundle,
 }
@@ -306,6 +311,8 @@ impl Native {
             reload_closes: Vec::new(),
             env,
             root: None,
+            scene_files: Default::default(),
+            wait_files: false,
             started: false,
             startup_failed: None,
             startup_since: std::time::Instant::now(),
@@ -441,19 +448,16 @@ impl Native {
         }
     }
 
-    /// A text asset (scene, prefab) through the asset file system.
-    fn read_text(&self, path: &str) -> Result<String, String> {
-        match self.root.as_deref() {
-            Some(root) => platypus_core::read_asset_string(root, path).map_err(|e| e.to_string()),
-            None => Err("no asset folder".to_string()),
-        }
-    }
-
-    /// Scene files the program asked for (`SceneManager.load`): read from the game folder.
-    /// Runs with the scene current.
+    /// Scene and prefab files the program asked for (`SceneManager.loadSceneAsync`, `Prefab.load`):
+    /// read from the game folder on the pool, built here once read. Runs with the scene current.
     fn load_requested_scenes(&mut self) {
-        for (id, path) in platypus_scenes::take_load_requests() {
-            let text = self.read_text(&path);
+        let (scenes, prefabs) = self.scene_files.poll(
+            self.root.as_deref(),
+            &platypus_scenes::take_load_requests(),
+            &platypus_scenes::take_prefab_requests(),
+            crate::world_view::loads::blocking() || self.wait_files,
+        );
+        for (id, path, text) in scenes {
             let result = match text {
                 Ok(text) => platypus_scenes::finish_load(id, &text),
                 Err(e) => {
@@ -469,8 +473,7 @@ impl Native {
                 tracing::warn!(target: "script", "scene `{path}`: {w}");
             }
         }
-        for (id, path) in platypus_scenes::take_prefab_requests() {
-            let text = self.read_text(&path);
+        for (id, path, text) in prefabs {
             let result = match &text {
                 Ok(text) => platypus_scenes::finish_prefab(id, Ok(text)),
                 Err(e) => platypus_scenes::finish_prefab(id, Err(e)),
@@ -484,6 +487,12 @@ impl Native {
     /// The game folder, for scene files.
     pub fn set_root(&mut self, root: &Path) {
         self.root = Some(root.to_path_buf());
+    }
+
+    /// Reads scene and prefab files in the tick that asks for them (tests).
+    #[cfg(test)]
+    pub fn wait_for_files(&mut self) {
+        self.wait_files = true;
     }
 
     /// Loads the manifest's `platypus.startScene` (a single-mode load, like the scripts' own).
@@ -1486,6 +1495,7 @@ register(B);
              register(Loader);",
         );
         n.set_root(&dir);
+        n.wait_for_files();
         let go = scene.find("Loader").unwrap();
         n.frame(&mut scene, &mut ui, 0.016, 16.0);
         assert_eq!(scene.local(go).unwrap().position.x, 4.0);
@@ -1520,6 +1530,7 @@ register(B);
              register(Loader);",
         );
         n.set_root(&dir);
+        n.wait_for_files();
         let go = scene.find("Loader").unwrap();
         // The scene loads in the tick that asked for it, and the awaiting code runs in that tick.
         n.frame(&mut scene, &mut ui, 0.016, 16.0);
@@ -1551,6 +1562,7 @@ register(B);
              register(Loader);",
         );
         n.set_root(&dir);
+        n.wait_for_files();
         let go = scene.find("Loader").unwrap();
         // Each failed read rejects in the tick that found it; the awaiting code continues there
         // and asks for the next file, which the following tick reads.
@@ -1696,6 +1708,7 @@ register(B);
              register(Loader);",
         );
         n.set_root(&dir);
+        n.wait_for_files();
         for i in 0..4 {
             n.frame(&mut scene, &mut ui, 0.016, 16.0 * f64::from(i));
         }
