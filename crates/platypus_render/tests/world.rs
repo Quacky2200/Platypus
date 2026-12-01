@@ -5868,3 +5868,45 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         ) == standard
     );
 }
+
+// M11-PSO-01
+#[test]
+fn warm_up_builds_pipelines_and_the_cache_is_kept_between_renderers() {
+    use platypus_render::world::{bloom::HDR_FORMAT, pipeline_cache};
+    let gpu = shared_gpu();
+    let dir = std::env::temp_dir().join(format!("platypus-pso-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    pipeline_cache::set_folder(Some(dir.clone()));
+    let mut first = WorldRenderer::new(&gpu);
+    assert_eq!(
+        first.built_pipelines(),
+        0,
+        "nothing built before it's asked for"
+    );
+    first.warm_up(&gpu, HDR_FORMAT, 1);
+    assert_eq!(
+        first.built_pipelines(),
+        1,
+        "the standard shader's set for the HDR target"
+    );
+    first.warm_up(&gpu, HDR_FORMAT, 1);
+    assert_eq!(first.built_pipelines(), 1, "built once");
+    let cached = gpu
+        .device
+        .features()
+        .contains(wgpu::Features::PIPELINE_CACHE);
+    assert_eq!(first.save_pipeline_cache(&gpu), cached);
+    let files: Vec<_> = std::fs::read_dir(&dir)
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    assert_eq!(files.len(), usize::from(cached), "{files:?}");
+    if let Some(file) = files.first() {
+        assert!(std::fs::metadata(file).unwrap().len() > 0);
+        // A second renderer starts from it and builds the same pipelines.
+        let mut second = WorldRenderer::new(&gpu);
+        second.warm_up(&gpu, HDR_FORMAT, 1);
+        assert!(second.save_pipeline_cache(&gpu));
+    }
+    pipeline_cache::set_folder(None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

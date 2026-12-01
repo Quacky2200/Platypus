@@ -24,6 +24,7 @@ mod gpu_cull;
 pub mod mesh;
 pub mod mesh_lod;
 pub mod pipeline;
+pub mod pipeline_cache;
 mod post;
 pub mod shader;
 mod shadows;
@@ -1452,6 +1453,9 @@ pub struct WorldRenderer {
     volume: volume::VolumePass,
     shadow_sampler: wgpu::Sampler,
     shadows: shader::ShadowPipelines,
+    /// The driver's cache every world pipeline is built through, kept between runs where the
+    /// device can (`pipeline_cache.rs`).
+    pipeline_cache: Option<wgpu::PipelineCache>,
     /// Games' surface shaders by id (`shader.rs`), and the materials that use them (their
     /// values' uniforms); standard materials bind `no_properties`.
     shaders: rustc_hash::FxHashMap<u32, CustomShader>,
@@ -1659,6 +1663,8 @@ impl WorldRenderer {
     pub fn new(gpu: &Gpu) -> Self {
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::include_wgsl!("world.wgsl"));
+        // Pipelines built in earlier runs, where they are kept (`pipeline_cache.rs`).
+        let pipeline_cache = pipeline_cache::open(gpu);
         let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("world globals"),
             entries: &[
@@ -1809,8 +1815,14 @@ impl WorldRenderer {
             ],
             immediate_size: 0,
         });
-        let shadows =
-            shader::ShadowPipelines::new(device, &module, &globals_layout, &texture_layout, false);
+        let shadows = shader::ShadowPipelines::new(
+            device,
+            &module,
+            &globals_layout,
+            &texture_layout,
+            false,
+            pipeline_cache.as_ref(),
+        );
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("world shadows"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -1858,6 +1870,7 @@ impl WorldRenderer {
             shadow_layout,
             shadow_sampler,
             shadows,
+            pipeline_cache,
             shaders: Default::default(),
             custom_materials: Default::default(),
             no_properties: {
@@ -2182,10 +2195,46 @@ impl WorldRenderer {
             &self.globals_layout,
             &self.texture_layout,
             true,
+            self.pipeline_cache.as_ref(),
         );
         self.shaders.insert(id, CustomShader { module, shadows });
         self.pipelines.retain(|k, _| k.0 != id);
+        // Built now for the targets drawn to so far, not when it first shows.
+        let targets: Vec<(wgpu::TextureFormat, u32)> = self
+            .pipelines
+            .keys()
+            .filter(|k| k.0 == 0)
+            .map(|k| (k.1, k.2))
+            .collect();
+        for (format, samples) in targets {
+            self.pipelines(gpu, format, samples, id);
+        }
         Ok(properties)
+    }
+
+    /// Writes the pipelines built so far to the cache file, for the next run (where kept:
+    /// [`pipeline_cache::set_folder`]). Whether it did.
+    pub fn save_pipeline_cache(&self, gpu: &Gpu) -> bool {
+        self.pipeline_cache
+            .as_ref()
+            .is_some_and(|c| pipeline_cache::save(gpu, c))
+    }
+
+    /// How many pipeline sets have been built (one per shader and target), for knowing when the
+    /// pipeline cache has something new.
+    pub fn built_pipelines(&self) -> usize {
+        self.pipelines.len()
+    }
+
+    /// Builds the pipelines a target of `format` with `samples` will draw with (the standard
+    /// shader's and every custom shader's) now, so the first frames don't stop to build them.
+    pub fn warm_up(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, samples: u32) {
+        let samples = Self::supported_samples(gpu, format, samples);
+        let mut shaders: Vec<u32> = self.shaders.keys().copied().collect();
+        shaders.push(0);
+        for shader in shaders {
+            self.pipelines(gpu, format, samples, shader);
+        }
     }
 
     /// Drops shader `id`: its materials draw with the standard shader.
@@ -3205,6 +3254,7 @@ impl WorldRenderer {
             .shaders
             .get(&shader)
             .map_or(&self.module, |s| &s.module);
+        let cache = self.pipeline_cache.as_ref();
         let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
@@ -3273,7 +3323,7 @@ impl WorldRenderer {
                         })],
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache,
                 })
         };
         let less = wgpu::CompareFunction::Less;
@@ -3430,7 +3480,7 @@ impl WorldRenderer {
                                 })],
                             }),
                             multiview_mask: None,
-                            cache: None,
+                            cache,
                         })
                 }),
                 mesh_after: [Some(wgpu::Face::Back), None].map(|cull| {

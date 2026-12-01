@@ -2383,7 +2383,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
   picture before bloom, exposure and tonemapping (`PostChain::encode_hdr`: a copy into the chain's textures, the passes,
   the last back into the HDR texture); depth and normals resolved once a frame for both stages. `examples/postfx`: H moves
   the ripple there (`M11-HDR-01`)
-- [ ] Pipeline cache built at cook time, shaders warmed up on load (the Watch list's compile stutter)
+- [x] Pipeline cache built at cook time, shaders warmed up on load (the Watch list's compile stutter): the driver's pipeline
+  cache (`wgpu::PipelineCache`, Vulkan where the device offers `PIPELINE_CACHE`) is read when the world renderer is made
+  from the player's data folder (`pipeline-cache/`, or `PLATYPUS_PIPELINE_CACHE`), every world mesh and shadow pipeline is
+  built through it, and it is written back once the first frames built theirs and whenever more were built
+  (`world/pipeline_cache.rs`, `LazyWorld::frame_drawn`). `WorldRenderer::warm_up` builds the HDR target's pipelines when the
+  renderer is made, and a custom shader's for every target in use when it is set (not when it first shows). Not at cook
+  time: a cache belongs to one GPU and driver, so it is made on the player's machine. Measured (`examples/shaders`, RTX 4050,
+  Vulkan): a cold start (driver cache empty too) 1.9 s set-up and 8.6 s to the first frame, the next start with the file
+  0.05 s and 0.42 s; with NVIDIA's own shader cache warm, the same with or without ours (`M11-PSO-01`)
+- [ ] The other pipelines (bloom, post, volume, cull) through the cache too; warm-up of the window's format and the game's MSAA
 - [ ] Shader graph (later, with the editor)
 
 ### M11.h Skinning at scale

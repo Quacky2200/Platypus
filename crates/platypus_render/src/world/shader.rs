@@ -173,6 +173,7 @@ impl ShadowPipelines {
         globals: &wgpu::BindGroupLayout,
         material: &wgpu::BindGroupLayout,
         custom: bool,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let globals_only = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("world shadow casters"),
@@ -230,7 +231,7 @@ impl ShadowPipelines {
                     targets: &[],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache,
             })
         };
         Self {

@@ -618,6 +618,17 @@ fn run() -> Result<()> {
     if let Some(path) = prefs.path() {
         tracing::info!("player prefs: {}", path.display());
     }
+    // Built pipelines are kept beside the player's files, for the next start (`pipeline_cache.rs`);
+    // `PLATYPUS_PIPELINE_CACHE` names another folder (also for screenshot and bench runs).
+    platypus_render::world::pipeline_cache::set_folder(
+        std::env::var_os("PLATYPUS_PIPELINE_CACHE")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                prefs
+                    .path()
+                    .and_then(|p| p.parent().map(|d| d.join("pipeline-cache")))
+            }),
+    );
     info.set("prefs", serde_json::Value::Object(prefs.all().clone()));
     // Assets' GUIDs and importer settings from their `.meta` files.
     info.set("assets", asset_db::scan_vfs(&vfs, &asset_root));
@@ -2106,6 +2117,7 @@ impl App {
                 &mut self.world_view,
                 &mut self.pipeline_warned,
             );
+            gfx.world.frame_drawn(&gfx.gpu);
         }
         canvas_cameras::show(
             &canvases,
@@ -2630,6 +2642,7 @@ impl PlatformApp for App {
                 &mut self.world_view,
                 &mut self.pipeline_warned,
             );
+            gfx.world.frame_drawn(&gfx.gpu);
         }
         canvas_cameras::show(
             &canvases,
