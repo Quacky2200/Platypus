@@ -241,6 +241,8 @@ pub(crate) struct MaterialExtras {
     pub(crate) near_fade: f32,
     /// Drawn with a custom shader: the custom material (`shaders.rs`); 0: the standard shader.
     pub(crate) material: u32,
+    /// A baked vertex animation it plays (a renderer setting carried with these).
+    pub(crate) vertex_animation: Option<platypus_render::VertexAnimationPlay>,
 }
 
 /// A table of components (ids are per kind), for [`WorldViews::remove_component`].
@@ -324,6 +326,7 @@ fn material_extras(v: Option<&Value>) -> Result<MaterialExtras, String> {
         double_sided: matches!(a.get(12), Some(Value::Bool(true))),
         near_fade: 0.0,
         material: 0,
+        vertex_animation: None,
     })
 }
 
@@ -1241,6 +1244,7 @@ impl WorldViews {
             lod_fade,
             lod_fade_in,
             material: r.extras.material,
+            vertex_animation: r.extras.vertex_animation,
         }
     }
 

@@ -16,6 +16,7 @@ pub use world::{
     POST_PARAMS, PRIMITIVE_BASE, PRIMITIVES, PipelineAsset, PostEffect, PostParamType, PostShader,
     Projection, RENDER_TEXTURE_FORMAT, ReflectionProbe, RenderMode, ShadowQuality, Shadows,
     ShapeRun, SharedMeshes, Sky, Stroke, TexelFormat, TextureData, TextureFilter, TextureWrap,
-    Tonemapping, VolumetricFog, WorldCamera, WorldQuad, WorldRenderer, WorldStats, WorldTexture,
-    WorldView, in_mask, mip_chain, primitive, primitive_id, tessellate_fill, viewport_size,
+    Tonemapping, VertexAnimationData, VertexAnimationPlay, VolumetricFog, WorldCamera, WorldQuad,
+    WorldRenderer, WorldStats, WorldTexture, WorldView, in_mask, mip_chain, primitive,
+    primitive_id, tessellate_fill, viewport_size,
 };

@@ -6011,3 +6011,133 @@ fn compute_skinning_draws_what_vertex_skinning_draws_shadows_included() {
         .count();
     assert!(differ <= 4, "{differ} pixels differ");
 }
+
+// M11-VAT-01
+#[test]
+fn a_baked_vertex_animation_moves_its_meshes_and_their_shadows_by_time() {
+    use platypus_render::{
+        Light, LightKind, MeshInstance, Shadows, SharedMeshes, VertexAnimationData,
+        VertexAnimationPlay, WorldView, primitive, primitive_id,
+    };
+    use std::sync::Arc;
+    let gpu = shared_gpu();
+    let size = (160, 100);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    // A cube baked in two frames a second apart: 1.5 m to the left, then 1.5 m to the right.
+    let cube = primitive("cube").unwrap();
+    let shifted = |dx: f32| cube.positions.iter().map(move |p| [p[0] + dx, p[1], p[2]]);
+    let bake = VertexAnimationData {
+        vertex_count: cube.positions.len() as u32,
+        frames: 2,
+        fps: 1.0,
+        positions: shifted(-1.5).chain(shifted(1.5)).collect(),
+        normals: cube.normals.iter().chain(&cube.normals).copied().collect(),
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 3.0, 6.0),
+            Vec3::new(0.0, 0.5, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.02, 0.02, 0.03),
+    );
+    let mut base = WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    base.lights = vec![Light {
+        kind: LightKind::Directional,
+        color: [1.0, 0.95, 0.9],
+        position: Vec3::ZERO,
+        direction: Vec3::new(-0.4, -1.0, -0.5).normalize(),
+        range: 0.0,
+        shadows: Some(Shadows::default()),
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+    }];
+    let ground = MeshInstance {
+        mesh: primitive_id("plane").unwrap(),
+        model: Mat4::from_scale(Vec3::splat(0.8)),
+        color: [0.5, 0.5, 0.5, 1.0],
+        ..Default::default()
+    };
+    let at = |model: Mat4, play: Option<VertexAnimationPlay>| MeshInstance {
+        mesh: 12,
+        model,
+        color: [0.9, 0.4, 0.2, 1.0],
+        smoothness: 0.4,
+        vertex_animation: play,
+        ..Default::default()
+    };
+    let up = Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0));
+    let normal_speed = VertexAnimationPlay {
+        id: 3,
+        speed: 1.0,
+        offset: 0.0,
+    };
+    let play = Some(normal_speed);
+    let render = |r: &mut WorldRenderer, time: f32, meshes: Vec<MeshInstance>, shared: bool| {
+        r.time = time;
+        let mut v = base.clone();
+        if shared {
+            v.shared = SharedMeshes {
+                stamps: Arc::new((1..=meshes.len() as u64).collect()),
+                shown: (0..meshes.len() as u32).collect(),
+                list: Arc::new(meshes),
+            };
+        } else {
+            v.meshes = meshes;
+        }
+        r.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let renderer = || {
+        let mut r = WorldRenderer::new(&gpu);
+        assert!(r.set_mesh(&gpu, 12, &cube));
+        r
+    };
+    let mut r = renderer();
+    assert!(r.set_vertex_animation(&gpu, 3, 12, &bake));
+    assert!(r.has_vertex_animation(3));
+    let close = |a: &[u8], b: &[u8]| {
+        a.chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > 2))
+            .count()
+    };
+    for (time, dx) in [(0.0, -1.5), (0.5, 0.0), (1.0, 1.5)] {
+        let placed = Mat4::from_translation(Vec3::new(dx, 0.0, 0.0)) * up;
+        let expect = render(&mut renderer(), 0.0, vec![ground, at(placed, None)], false);
+        let got = render(&mut r, time, vec![ground, at(up, play)], false);
+        let differ = close(&got, &expect);
+        assert!(differ <= 4, "at {time} s: {differ} pixels differ");
+        let shared = render(&mut r, time, vec![ground, at(up, play)], true);
+        assert!(
+            shared == got,
+            "at {time} s the shared list draws it the same"
+        );
+    }
+    // Half speed, a second in: half way.
+    let slow = Some(VertexAnimationPlay {
+        speed: 0.5,
+        ..normal_speed
+    });
+    let expect = render(&mut renderer(), 0.0, vec![ground, at(up, None)], false);
+    assert!(
+        close(
+            &render(&mut r, 1.0, vec![ground, at(up, slow)], false),
+            &expect
+        ) <= 4
+    );
+    assert!(!r.set_vertex_animation(&gpu, 0, 12, &bake), "id 0 is none");
+}

@@ -33,6 +33,7 @@ mod skinning;
 pub mod texture;
 mod tiles;
 mod upscale;
+pub mod vertex_animation;
 mod volume;
 
 use bytemuck::{Pod, Zeroable};
@@ -54,6 +55,7 @@ use texture::SamplerKey;
 pub use texture::{
     Anisotropic, CookedTexture, TexelFormat, TextureData, TextureFilter, TextureWrap, mip_chain,
 };
+pub use vertex_animation::{VertexAnimationData, VertexAnimationPlay};
 
 /// A box in the world: its least and greatest corners.
 type WorldBox = (Vec3, Vec3);
@@ -450,6 +452,9 @@ pub struct MeshInstance {
     /// A material drawn with a custom shader ([`WorldRenderer::set_material`]); 0: the standard
     /// shader.
     pub material: u32,
+    /// Plays a baked vertex animation ([`WorldRenderer::set_vertex_animation`]): a crowd member
+    /// animated in its vertex shaders, with no bones.
+    pub vertex_animation: Option<VertexAnimationPlay>,
 }
 
 impl Default for MeshInstance {
@@ -479,6 +484,7 @@ impl Default for MeshInstance {
             lod_fade: 1.0,
             lod_fade_in: false,
             material: 0,
+            vertex_animation: None,
         }
     }
 }
@@ -1057,6 +1063,8 @@ struct GpuMesh {
     maps: [f32; 4],
     /// The detail map's tiling: scale (xy), offset (zw).
     detail: [f32; 4],
+    /// Baked vertex animation (`vertex_animation.rs`): its id (0: none), speed, offset in seconds.
+    vat: [f32; 4],
 }
 
 /// Bits in `GpuMesh::layer.y` for the maps a mesh has.
@@ -1409,6 +1417,15 @@ fn gpu_mesh_record(
             bones,
         ],
         detail: m.maps.detail_tiling,
+        vat: m.vat_lanes(),
+    }
+}
+
+impl MeshInstance {
+    /// Its baked vertex animation as a record holds it: id (0: none), speed, offset.
+    fn vat_lanes(&self) -> [f32; 4] {
+        self.vertex_animation
+            .map_or([0.0; 4], |a| [a.id as f32, a.speed, a.offset, 0.0])
     }
 }
 
@@ -1473,6 +1490,8 @@ pub struct WorldRenderer {
     bone_pack: std::cell::RefCell<bone_pack::BonePack>,
     /// Skinned meshes skinned once a frame on the GPU, for every pass (`skinning.rs`).
     skinning: Option<skinning::ComputeSkin>,
+    /// Baked vertex animations, one texture for all (`vertex_animation.rs`).
+    vat_atlas: vertex_animation::VertexAtlas,
     /// The sun's cascades and the spot / point lights' maps.
     sun_shadows: ShadowArray,
     local_shadows: ShadowArray,
@@ -1703,6 +1722,17 @@ impl WorldRenderer {
                 storage_entry(5, wgpu::ShaderStages::FRAGMENT),
                 // Each drawn instance's record in `meshes` (vertex stage only).
                 storage_entry(6, wgpu::ShaderStages::VERTEX),
+                // Baked vertex animations (`vertex_animation.rs`), read by vertex shaders.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         // A draw's textures: the main one and its sampler, then the material's maps
@@ -1895,6 +1925,7 @@ impl WorldRenderer {
             bones: Self::storage::<[[f32; 4]; 4]>(gpu, "world bones", 16),
             bone_pack: Default::default(),
             skinning: skinning::enabled().then(|| skinning::ComputeSkin::new(gpu)),
+            vat_atlas: vertex_animation::VertexAtlas::new(gpu),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
             local_shadows: ShadowArray::new(gpu, "light shadows", 1, 1),
             shadow_plan: shadows::ShadowPlan::default(),
@@ -2234,6 +2265,33 @@ impl WorldRenderer {
         self.pipeline_cache
             .as_ref()
             .is_some_and(|c| pipeline_cache::save(gpu, c))
+    }
+
+    /// Sets baked vertex animation `id` (1 to 4095) of `mesh` (`vertex_animation.rs`): instances
+    /// of the mesh that play it ([`MeshInstance::vertex_animation`]) animate in their vertex
+    /// shaders. The mesh's box grows to hold every frame (culling stays right for them). False when
+    /// it isn't valid or doesn't fit.
+    pub fn set_vertex_animation(
+        &mut self,
+        gpu: &Gpu,
+        id: u32,
+        mesh: u32,
+        data: &VertexAnimationData,
+    ) -> bool {
+        if !self.vat_atlas.set(gpu, id, data) {
+            return false;
+        }
+        if let (Some(m), Some((lo, hi))) = (self.meshes.get_mut(&mesh), data.bounds()) {
+            m.bounds = (m.bounds.0.min(lo), m.bounds.1.max(hi));
+            // Kept boxes of the shared entries are made again with it.
+            self.shared_cache.forget();
+        }
+        true
+    }
+
+    /// Whether baked vertex animation `id` is set.
+    pub fn has_vertex_animation(&self, id: u32) -> bool {
+        self.vat_atlas.has(id)
     }
 
     /// Skins skinned meshes once a frame in a compute pass for every pass to draw, or (the default;
@@ -2942,6 +3000,8 @@ impl WorldRenderer {
                         tiling: m.tiling,
                         // Cut-out casters (mode 1) have holes where their surface's alpha is low.
                         layer: [0, 0, u32::from(m.mode == RenderMode::Cutout), 0],
+                        // A baked animation moves the caster as it moves the mesh.
+                        vat: m.vat_lanes(),
                         maps: [
                             0.0,
                             0.0,
@@ -3074,6 +3134,10 @@ impl WorldRenderer {
                     binding: 6,
                     resource: self.identity_index.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(&self.vat_atlas.view),
+                },
             ],
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -3167,6 +3231,10 @@ impl WorldRenderer {
                     wgpu::BindGroupEntry {
                         binding: 6,
                         resource: self.shadow_index.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::TextureView(&self.vat_atlas.view),
                     },
                 ],
             })
@@ -4926,6 +4994,10 @@ impl WorldRenderer {
                         wgpu::BindGroupEntry {
                             binding: 6,
                             resource: self.mesh_index.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 7,
+                            resource: wgpu::BindingResource::TextureView(&self.vat_atlas.view),
                         },
                     ],
                 })

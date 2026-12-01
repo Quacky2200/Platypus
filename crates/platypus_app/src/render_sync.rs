@@ -279,6 +279,7 @@ fn renderer(
             double_sided: m.double_sided,
             near_fade: fin(m.near_fade_distance, 0.0).max(0.0),
             material,
+            vertex_animation: None,
         },
     })
 }

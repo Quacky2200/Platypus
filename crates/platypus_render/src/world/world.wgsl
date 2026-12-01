@@ -114,6 +114,9 @@ struct MeshInstance {
     maps: vec4<f32>,
     // The detail map's tiling: scale (xy), offset (zw).
     detail: vec4<f32>,
+    // Baked vertex animation (`vertex_animation.rs`): x its id (0: none), y speed, z offset in
+    // seconds.
+    vat: vec4<f32>,
 };
 
 const MAP_NORMAL: u32 = 1u;
@@ -148,6 +151,44 @@ struct Light {
 // Where each drawn instance's record is in `meshes`: the shared records stay put across frames,
 // so draws find them through this list (`shared_cache.rs`).
 @group(0) @binding(6) var<storage, read> mesh_index: array<u32>;
+// Baked vertex animations (`vertex_animation.rs`): a header per bake in the first row (where its
+// frames start, vertex count, frame count, frames a second), then the frames, two texels a vertex.
+@group(0) @binding(7) var vat_atlas: texture_2d<f32>;
+
+fn vat_texel(i: u32) -> vec4<f32> {
+    return textureLoad(vat_atlas, vec2<i32>(i32(i % 4096u), i32(i / 4096u)), 0);
+}
+
+// A vertex's position and normal (in its mesh's space) as a baked animation has them now: the
+// two frames around the time, blended. As it is when the instance plays none.
+struct Animated {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+};
+
+fn animated(m: MeshInstance, vi: u32, position: vec3<f32>, normal: vec3<f32>) -> Animated {
+    let id = u32(m.vat.x);
+    if (id == 0u) {
+        return Animated(position, normal);
+    }
+    let h = vat_texel(id);
+    let frames = h.z;
+    if (frames < 1.0 || vi >= u32(h.y)) {
+        return Animated(position, normal);
+    }
+    let t = (g.time.x * m.vat.y + m.vat.z) * h.w;
+    let wrapped = t - floor(t / frames) * frames;
+    let f0 = u32(wrapped) % u32(frames);
+    let f1 = (f0 + 1u) % u32(frames);
+    let a = fract(wrapped);
+    let vc = u32(h.y);
+    let base = u32(h.x);
+    let i0 = base + (f0 * vc + vi) * 2u;
+    let i1 = base + (f1 * vc + vi) * 2u;
+    let p = mix(vat_texel(i0).xyz, vat_texel(i1).xyz, a);
+    let n = mix(vat_texel(i0 + 1u).xyz, vat_texel(i1 + 1u).xyz, a);
+    return Animated(p, n);
+}
 @group(0) @binding(3) var<storage, read> lights: array<Light>;
 // Skinned meshes' bones: world matrix times inverse bind pose.
 @group(0) @binding(4) var<storage, read> bones: array<mat4x4<f32>>;
@@ -1427,12 +1468,15 @@ fn vs_mesh(
     @location(2) uv: vec2<f32>,
     @location(3) tangent: vec4<f32>,
     @builtin(instance_index) ii: u32,
+    @builtin(vertex_index) vi: u32,
 ) -> MeshOut {
     let slot = mesh_index[ii];
     let m = meshes[slot];
+    // A baked animation moves the vertex first (its tangent stays the rest pose's).
+    let v = animated(m, vi, position, normal);
     var out: MeshOut;
-    out.normal = (m.normal * vec4<f32>(normal, 0.0)).xyz;
-    let world = placed(position, (m.model * vec4<f32>(position, 1.0)).xyz, out.normal, uv, slot);
+    out.normal = (m.normal * vec4<f32>(v.normal, 0.0)).xyz;
+    let world = placed(v.position, (m.model * vec4<f32>(v.position, 1.0)).xyz, out.normal, uv, slot);
     out.pos = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     out.tangent = vec4<f32>((m.model * vec4<f32>(tangent.xyz, 0.0)).xyz, tangent.w);
@@ -1512,14 +1556,16 @@ fn vs_shadow_cutout(
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @builtin(instance_index) ii: u32,
+    @builtin(vertex_index) vi: u32,
 ) -> CutoutOut {
     let slot = mesh_index[ii];
     let m = meshes[slot];
+    let v = animated(m, vi, position, normal);
     var out: CutoutOut;
-    out.normal = (m.normal * vec4<f32>(normal, 0.0)).xyz;
-    out.world = placed(position, (m.model * vec4<f32>(position, 1.0)).xyz, out.normal, uv, slot);
+    out.normal = (m.normal * vec4<f32>(v.normal, 0.0)).xyz;
+    out.world = placed(v.position, (m.model * vec4<f32>(v.position, 1.0)).xyz, out.normal, uv, slot);
     // The standard shader keeps its order of products (shadow depths bit for bit).
-    out.pos = g.view_proj * m.model * vec4<f32>(position, 1.0);
+    out.pos = g.view_proj * m.model * vec4<f32>(v.position, 1.0);
     if (CUSTOM_SHADER) {
         out.pos = g.view_proj * vec4<f32>(out.world, 1.0);
     }
@@ -1645,9 +1691,14 @@ fn ambient_light(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
 
 // Shadow casters: just depth, from the light.
 @vertex
-fn vs_shadow(@location(0) position: vec3<f32>, @builtin(instance_index) ii: u32) -> @builtin(position) vec4<f32> {
+fn vs_shadow(
+    @location(0) position: vec3<f32>,
+    @builtin(instance_index) ii: u32,
+    @builtin(vertex_index) vi: u32,
+) -> @builtin(position) vec4<f32> {
+    let m = meshes[mesh_index[ii]];
     // The layer's matrix is the view in the shadow pass's globals.
-    return g.view_proj * meshes[mesh_index[ii]].model * vec4<f32>(position, 1.0);
+    return g.view_proj * m.model * vec4<f32>(animated(m, vi, position, vec3<f32>(0.0)).position, 1.0);
 }
 
 // The share of a shadow map's comparisons that pass at `uv` (1: lit): a (2r + 1)² box of
