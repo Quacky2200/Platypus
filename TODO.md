@@ -2260,8 +2260,16 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
 - [ ] Scene files parsed off the game thread too (the JSON parse of a large scene still runs where it is built)
 - [x] Placeholder while loading: a flat texel (grey for colours, a flat normal for data), not over a texture already loaded
 - [ ] Texture streaming: mips streamed by screen size and a memory budget
-- [ ] World streaming: cells loaded and unloaded around a focus point (scene cells, additive loads)
-- [ ] `examples/streaming`: a large field of loaded models and textures, frame time held while loading
+- [x] World streaming (`SceneStreaming`, `platypus_scenes/src/streaming.rs`): scene cells over ground rectangles loaded
+  additively within `loadDistance` of the focus (nearest first, `maxLoading` at a time) and unloaded past
+  `unloadDistance`; `addGrid` from a path pattern, `addTile` (one file placed at many cells' corners); a cell left behind
+  while loading unloads when it arrives (`M11-STR-01..03`)
+- [x] Fixed: `loadSceneAsync` / `Prefab.load` promises settle by request, not by path (two loads of one file each got
+  the first scene, the second was orphaned)
+- [x] `examples/streaming`: a 640 m world of 16 x 16 tiles from two tile files, flown over with streaming around the
+  camera; bench script `tools/bench/inputs/streaming.json` (worst frame 8.2 ms in a debug build while loading fast)
+- [ ] Streaming follow-ups: models and textures in the tiles (the example builds primitives), cells by height too,
+  priority by view direction, unloading under a memory budget
 
 ### M11.c Data assets
 - [x] Typed data assets (Unity `ScriptableObject`, Unreal `DataAsset`): `DataAssets` (`platypus_scenes::data_assets`). A

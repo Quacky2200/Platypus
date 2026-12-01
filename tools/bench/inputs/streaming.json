@@ -1,0 +1,8 @@
+{
+  "warmup": 120,
+  "segments": [
+    { "name": "cruise", "frames": 600 },
+    { "name": "fast", "frames": 600, "input": [{ "frame": 0, "kind": "key", "code": "Space", "hold": 600 }] },
+    { "name": "no-fog", "frames": 30, "input": [{ "frame": 0, "kind": "key", "code": "KeyF" }] }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "name": "streaming",
+  "title": "Platypus - World streaming",
+  "description": "A flight over a 640 m world streamed in 40 m tiles around the camera (SceneStreaming), the tiles read in the background."
+}

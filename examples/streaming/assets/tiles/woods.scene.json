@@ -1,0 +1,15 @@
+{
+  "format": "platypus.scene",
+  "version": 1,
+  "name": "Woods tile",
+  "objects": [
+    {
+      "id": 1,
+      "name": "Woods",
+      "position": [0, 0, 0],
+      "components": [
+        { "id": 2, "type": "TileContent", "properties": { "kind": "woods", "size": 40 } }
+      ]
+    }
+  ]
+}

@@ -102,7 +102,17 @@ struct State {
     requests: Vec<(u64, String, bool)>,
     next_request: u64,
     prefabs: Vec<Prefab>,
+    /// `loadSceneAsync` / `Prefab.load` promises by request id: two requests for one file each
+    /// get their own scene or prefab.
+    scene_promises: std::collections::HashMap<u64, Settle<SceneRef>>,
+    prefab_promises: std::collections::HashMap<u64, Settle<PrefabRef>>,
 }
+
+/// A promise's resolve and reject.
+type Settle<T> = (
+    ts_api::Callback<(HandleArg<T>,)>,
+    ts_api::Callback<(String,)>,
+);
 
 impl State {
     fn push(&mut self, e: SceneEvent) {
@@ -131,6 +141,8 @@ impl State {
             requests: Vec::new(),
             next_request: 1,
             prefabs: Vec::new(),
+            scene_promises: Default::default(),
+            prefab_promises: Default::default(),
         }
     }
 }
@@ -148,6 +160,7 @@ pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::new());
     crate::data_assets::reset();
     crate::save_game::reset();
+    crate::streaming::reset();
 }
 
 /// Makes objects created from now on belong to the active scene. Called by every entry point.
@@ -267,39 +280,16 @@ pub fn on_prefab_loaded(f: ts_api::Callback<(String, HandleArg<PrefabRef>)>) -> 
 }
 
 /// Asks for a scene file and settles with the scene that file made: `resolve(scene)` in the tick
-/// the host loads it, or `reject(message)` when it cannot be read or parsed. The listeners it adds
-/// go when either happens.
+/// the host loads it, or `reject(message)` when it cannot be read or parsed. It settles by its
+/// request, so two requests for one file each get their own scene.
 pub fn load_scene_promise(
     path: &str,
     additive: bool,
     resolve: ts_api::Callback<(HandleArg<SceneRef>,)>,
     reject: ts_api::Callback<(String,)>,
 ) {
-    let tokens = std::rc::Rc::new(std::cell::Cell::new((0u32, 0u32)));
-    let (want, on_ok) = (path.to_owned(), tokens.clone());
-    let loaded = on_loaded(ts_api::Callback::from_fn(
-        move |(scene, _mode): (HandleArg<SceneRef>, String)| {
-            if info(scene.0.0).and_then(|i| i.path).as_deref() == Some(want.as_str()) {
-                let (a, b) = on_ok.get();
-                off(a);
-                off(b);
-                resolve.call((scene,));
-            }
-        },
-    ));
-    let (want, on_err) = (path.to_owned(), tokens.clone());
-    let failed = on_load_failed(ts_api::Callback::from_fn(
-        move |(failed_path, error): (String, String)| {
-            if failed_path == want {
-                let (a, b) = on_err.get();
-                off(a);
-                off(b);
-                reject.call((format!("could not load scene {want}: {error}"),));
-            }
-        },
-    ));
-    tokens.set((loaded, failed));
-    request_load(path, additive);
+    let id = request_load(path, additive);
+    st(|s| s.scene_promises.insert(id, (resolve, reject)));
 }
 
 /// [`load_scene_promise`] for a prefab file.
@@ -308,31 +298,25 @@ pub fn load_prefab_promise(
     resolve: ts_api::Callback<(HandleArg<PrefabRef>,)>,
     reject: ts_api::Callback<(String,)>,
 ) {
-    let tokens = std::rc::Rc::new(std::cell::Cell::new((0u32, 0u32)));
-    let (want, on_ok) = (path.to_owned(), tokens.clone());
-    let loaded = on_prefab_loaded(ts_api::Callback::from_fn(
-        move |(loaded_path, prefab): (String, HandleArg<PrefabRef>)| {
-            if loaded_path == want {
-                let (a, b) = on_ok.get();
-                off(a);
-                off(b);
-                resolve.call((prefab,));
-            }
-        },
-    ));
-    let (want, on_err) = (path.to_owned(), tokens.clone());
-    let failed = on_load_failed(ts_api::Callback::from_fn(
-        move |(failed_path, error): (String, String)| {
-            if failed_path == want {
-                let (a, b) = on_err.get();
-                off(a);
-                off(b);
-                reject.call((format!("could not load prefab {want}: {error}"),));
-            }
-        },
-    ));
-    tokens.set((loaded, failed));
-    request_prefab(path);
+    let id = request_prefab(path);
+    st(|s| s.prefab_promises.insert(id, (resolve, reject)));
+}
+
+/// Settles a request's promise, if it has one (after the load's listeners have run).
+fn settle<T: Handle + Copy + 'static>(
+    promise: Option<Settle<T>>,
+    result: &Result<u32, String>,
+    what: &str,
+    path: &str,
+    wrap: impl Fn(u32) -> T,
+) {
+    let Some((resolve, reject)) = promise else {
+        return;
+    };
+    match result {
+        Ok(h) => resolve.call((HandleArg(wrap(*h)),)),
+        Err(e) => reject.call((format!("could not load {what} {path}: {e}"),)),
+    }
 }
 
 /// Removes a listener by its token; false when it is unknown.
@@ -620,7 +604,12 @@ pub fn finish_prefab(id: u64, text: Result<&str, &str>) -> Result<u32, String> {
         .and_then(|t| prefab_from_data(t, Some(&path)))
     {
         Ok(prefab) => {
-            st(|s| s.push(SceneEvent::PrefabLoaded { path, prefab }));
+            st(|s| {
+                s.push(SceneEvent::PrefabLoaded {
+                    path: path.clone(),
+                    prefab,
+                })
+            });
             dispatch();
             Ok(prefab)
         }
@@ -629,6 +618,8 @@ pub fn finish_prefab(id: u64, text: Result<&str, &str>) -> Result<u32, String> {
             Err(e)
         }
     };
+    let promise = st(|s| s.prefab_promises.remove(&id));
+    settle(promise, &result, "prefab", &path, PrefabRef);
     // After the listeners: loads they start join the batch before it can end.
     loading::end(&load_key(id), result.is_ok());
     result
@@ -642,6 +633,8 @@ pub fn fail_load(id: u64, error: &str) {
     });
     if let Some(path) = path {
         fail(&path, error);
+        let promise = st(|s| s.scene_promises.remove(&id));
+        settle(promise, &Err(error.to_owned()), "scene", &path, SceneRef);
     }
     loading::end(&load_key(id), false);
 }
@@ -668,6 +661,8 @@ pub fn finish_load(id: u64, text: &str) -> Result<u32, String> {
     if let Err(e) = &result {
         fail(&path, e);
     }
+    let promise = st(|s| s.scene_promises.remove(&id));
+    settle(promise, &result, "scene", &path, SceneRef);
     loading::end(&load_key(id), result.is_ok());
     result
 }
