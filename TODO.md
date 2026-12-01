@@ -2298,8 +2298,14 @@ per-object CPU work, not the draw count, is what grows. Steps:
   | 10,000 | 7.2 | 1.7 | 2.5 | 0.6 | 0.5 | 1.9 |
   | 40,000 | 23.9 | 7.5 | 6.4 | 1.8 | 1.1 | 7.1 |
   | 100,000 | 62.5 | 17.7 | 16.1 | 4.5 | 6.0 | 18.2 |
-- [ ] Interim CPU win: cull and build instance records on the worker pool (`par_map` over the sorted list; skinned
-  meshes stay in turn: the bone pack is not shared)
+- [x] Interim CPU win: opaque rigid meshes are culled and keyed in one pass on the worker pool, sorted as indices (the
+  ~100-byte entries are not moved), and their records written straight into the buffer on the pool (skinned meshes in
+  turn: the bone pack and skin boxes are cached in `RefCell`s); same frames (goldens unchanged). `pack` 16.1 to 11.5 ms
+  and the frame 62.5 to 55.8 ms at 100k blocks (40k: 6.4 to 4.8, 23.9 to 22.4). A first try that moved whole entries
+  through the sort and copied records twice was slower than in turn. `pack:` sub-phases now show in
+  `PLATYPUS_WORLD_TIMES`
+- [ ] The same for `views()` (16 ms at 100k): `WorldViews::views_inner` walks every renderer and builds every
+  `MeshInstance` in turn; its mesh boxes and bone cache are `RefCell`s, so they need splitting out first
 - [ ] Persistent instances: the renderer keeps instance records by renderer id across frames (`render_sync` already
   sends only changes); `WorldView` carries changes, not every instance; a record splits into the transform (often
   changing) and the material part (rarely)

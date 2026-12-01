@@ -1248,6 +1248,78 @@ struct Pipelines {
 /// the view's lights those are (culled ones left out).
 type ViewRuns = (Vec<Run>, Vec<(bool, Run)>, Range<u32>, Vec<usize>);
 
+/// What groups opaque meshes into one instanced draw: mesh, textures, both faces, cut-out,
+/// skinned, reflection probe.
+type OpaqueKey = (u32, MaterialKey, bool, bool, bool, Option<u32>);
+
+/// Opaque meshes in a view from which their tests, keys and records are made on the worker pool
+/// (`platypus_jobs`); fewer are done in turn.
+const PARALLEL_INSTANCES: usize = 2048;
+
+/// A mesh's instance record: its matrices, material and maps, the reflection probe it uses (with
+/// the probe map's mip count) and its first bone slot plus one (0: rigid).
+fn gpu_mesh_record(
+    m: &MeshInstance,
+    probe: Option<(&ReflectionProbe, u32)>,
+    bones: f32,
+) -> GpuMesh {
+    let normal = Mat3::from_mat4(m.model).inverse().transpose();
+    GpuMesh {
+        model: m.model.to_cols_array_2d(),
+        normal: Mat4::from_mat3(normal).to_cols_array_2d(),
+        color: m.color,
+        emission: [m.emission[0], m.emission[1], m.emission[2], m.smoothness],
+        params: [
+            if m.unlit { 1.0 } else { 0.0 },
+            match m.glow {
+                MeshGlow::None => 0.0,
+                MeshGlow::Additive => 1.0,
+                MeshGlow::Beam => 2.0,
+            },
+            m.metallic,
+            f32::from(u8::from(m.mirror.is_some())),
+        ],
+        tiling: m.tiling,
+        probe: probe.map_or([0.0; 4], |(p, mips)| {
+            [p.position.x, p.position.y, p.position.z, mips as f32]
+        }),
+        probe_box: probe.map_or([0.0; 4], |(p, _)| {
+            let h = p.half_extents;
+            [h.x, h.y, h.z, f32::from(u8::from(p.box_projection))]
+        }),
+        layer: [
+            1 << (m.layer & 31),
+            [
+                (m.maps.normal.is_some(), map_flags::NORMAL),
+                (m.maps.metallic_gloss.is_some(), map_flags::METALLIC_GLOSS),
+                (m.maps.gltf_packing, map_flags::GLTF),
+                (m.maps.occlusion.is_some(), map_flags::OCCLUSION),
+                (m.maps.emission.is_some(), map_flags::EMISSION),
+                (m.maps.detail.is_some(), map_flags::DETAIL),
+            ]
+            .iter()
+            .filter(|(on, _)| *on)
+            .fold(0, |bits, (_, bit)| bits | bit),
+            match m.mode {
+                RenderMode::Opaque if m.color[3] < 1.0 => 2,
+                RenderMode::Opaque => 0,
+                RenderMode::Cutout => 1,
+                RenderMode::Fade => 2,
+                RenderMode::Transparent => 3,
+            },
+            m.lod_fade_bits(),
+        ],
+        specular: m.specular.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]),
+        maps: [
+            m.maps.normal_scale,
+            m.maps.occlusion_strength.clamp(0.0, 1.0),
+            m.alpha_cutoff,
+            bones,
+        ],
+        detail: m.maps.detail_tiling,
+    }
+}
+
 /// A run of instances drawn with one mesh or texture.
 struct Run {
     mesh: Option<u32>,
@@ -3520,11 +3592,12 @@ impl WorldRenderer {
             };
             // The probe a mesh reflects: the smallest rendered one whose box holds its
             // centre.
+            let probe_maps = &self.probe_maps;
             let probe_for = |m: &MeshInstance| -> Option<&ReflectionProbe> {
                 let at = m.model.w_axis.xyz();
                 view.probes
                     .iter()
-                    .filter(|p| self.probe_maps.contains_key(&p.id))
+                    .filter(|p| probe_maps.contains_key(&p.id))
                     .filter(|p| ((at - p.position).abs() - p.half_extents).max_element() <= 0.0)
                     .min_by(|a, b| {
                         let size = |p: &ReflectionProbe| {
@@ -3533,68 +3606,21 @@ impl WorldRenderer {
                         size(a).total_cmp(&size(b))
                     })
             };
-            let gpu_mesh = |m: &MeshInstance| {
-                let normal = Mat3::from_mat4(m.model).inverse().transpose();
-                GpuMesh {
-                    model: m.model.to_cols_array_2d(),
-                    normal: Mat4::from_mat3(normal).to_cols_array_2d(),
-                    color: m.color,
-                    emission: [m.emission[0], m.emission[1], m.emission[2], m.smoothness],
-                    params: [
-                        if m.unlit { 1.0 } else { 0.0 },
-                        match m.glow {
-                            MeshGlow::None => 0.0,
-                            MeshGlow::Additive => 1.0,
-                            MeshGlow::Beam => 2.0,
-                        },
-                        m.metallic,
-                        f32::from(u8::from(m.mirror.is_some())),
-                    ],
-                    tiling: m.tiling,
-                    probe: probe_for(m).map_or([0.0; 4], |p| {
-                        let mips = self.probe_maps.get(&p.id).map_or(0, |map| map.mips);
-                        [p.position.x, p.position.y, p.position.z, mips as f32]
-                    }),
-                    probe_box: probe_for(m).map_or([0.0; 4], |p| {
-                        let h = p.half_extents;
-                        [h.x, h.y, h.z, f32::from(u8::from(p.box_projection))]
-                    }),
-                    layer: [
-                        1 << (m.layer & 31),
-                        [
-                            (m.maps.normal.is_some(), map_flags::NORMAL),
-                            (m.maps.metallic_gloss.is_some(), map_flags::METALLIC_GLOSS),
-                            (m.maps.gltf_packing, map_flags::GLTF),
-                            (m.maps.occlusion.is_some(), map_flags::OCCLUSION),
-                            (m.maps.emission.is_some(), map_flags::EMISSION),
-                            (m.maps.detail.is_some(), map_flags::DETAIL),
-                        ]
-                        .iter()
-                        .filter(|(on, _)| *on)
-                        .fold(0, |bits, (_, bit)| bits | bit),
-                        match m.mode {
-                            RenderMode::Opaque if m.color[3] < 1.0 => 2,
-                            RenderMode::Opaque => 0,
-                            RenderMode::Cutout => 1,
-                            RenderMode::Fade => 2,
-                            RenderMode::Transparent => 3,
-                        },
-                        m.lod_fade_bits(),
-                    ],
-                    specular: m.specular.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]),
-                    maps: [
-                        m.maps.normal_scale,
-                        m.maps.occlusion_strength.clamp(0.0, 1.0),
-                        m.alpha_cutoff,
-                        // The first bone in this frame's list, plus one (0: rigid).
-                        m.bones.map_or(0.0, |run| {
-                            (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
-                        }),
-                    ],
-                    detail: m.maps.detail_tiling,
-                }
+            // A mesh's instance record, given its first bone slot. Safe on the worker pool.
+            let record = |m: &MeshInstance, bones: f32| {
+                let probe =
+                    probe_for(m).map(|p| (p, probe_maps.get(&p.id).map_or(0, |map| map.mips)));
+                gpu_mesh_record(m, probe, bones)
             };
-            let known = |m: &&MeshInstance| self.meshes.contains_key(&m.mesh);
+            // The first bone in this frame's list, plus one (0: rigid). In turn: the pack is shared.
+            let bone_slot = |m: &MeshInstance| {
+                m.bones.map_or(0.0, |run| {
+                    (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
+                })
+            };
+            let gpu_mesh = |m: &MeshInstance| record(m, bone_slot(m));
+            let mesh_table = &self.meshes;
+            let known = |m: &&MeshInstance| mesh_table.contains_key(&m.mesh);
             let frustum = cull::Frustum::from_view_proj(view.camera.view_proj);
             // Past the fog's cull distance nothing shows (measured as the fog is).
             let fog_reach = view
@@ -3615,16 +3641,23 @@ impl WorldRenderer {
                 self.world_box(view, m)
                     .is_none_or(|(lo, hi)| frustum.aabb(lo, hi) && !fogged((lo, hi)))
             };
-            // Opaque meshes, grouped by mesh and texture (instancing).
-            let mut opaque: Vec<&MeshInstance> = view
-                .meshes
-                .iter()
-                .filter(known)
-                .filter(|m| !m.blended())
-                .filter(|m| sees(m))
-                .collect();
+            // A rigid mesh's view test, safe on the worker pool (the fog count is atomic; skinned
+            // meshes go through `sees`, whose boxes are cached in a RefCell).
+            let fog_hid_rigid = std::sync::atomic::AtomicUsize::new(0);
+            let sees_rigid = |b: &MeshBuffers, m: &MeshInstance| {
+                let (lo, hi) = cull::transform_aabb(b.bounds.0, b.bounds.1, m.model);
+                if !frustum.aabb(lo, hi) {
+                    return false;
+                }
+                let hid = fog_reach.is_some_and(|r| r.hides((lo, hi)));
+                if hid {
+                    fog_hid_rigid.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                !hid
+            };
             let cutout = |m: &MeshInstance| m.mode == RenderMode::Cutout;
-            opaque.sort_by_key(|m| {
+            // What groups opaque meshes into one instanced draw.
+            let key_of = |m: &MeshInstance| -> OpaqueKey {
                 (
                     m.mesh,
                     m.material_key(),
@@ -3633,30 +3666,91 @@ impl WorldRenderer {
                     m.bones.is_some(),
                     probe_for(m).map(|p| p.id),
                 )
-            });
+            };
+            // Opaque meshes, grouped by mesh and texture (instancing). Rigid ones are tested and
+            // keyed in one pass on the worker pool when there are many (straight into the list,
+            // by their place in the view's list); sorting by (key, place) keeps the order a
+            // stable sort gave, so the frame is the same either way.
+            let rigid = |(i, m): (usize, &MeshInstance)| -> Option<(OpaqueKey, u32)> {
+                if m.blended() || m.bones.is_some() {
+                    return None;
+                }
+                let b = mesh_table.get(&m.mesh)?;
+                sees_rigid(b, m).then(|| (key_of(m), i as u32))
+            };
+            let mut opaque: Vec<(OpaqueKey, u32)> = if view.meshes.len() >= PARALLEL_INSTANCES {
+                use platypus_jobs::rayon::prelude::*;
+                view.meshes
+                    .par_iter()
+                    .enumerate()
+                    .filter_map(rigid)
+                    .collect()
+            } else {
+                view.meshes.iter().enumerate().filter_map(rigid).collect()
+            };
+            opaque.extend(
+                view.meshes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| m.bones.is_some() && !m.blended() && known(m) && sees(m))
+                    .map(|(i, m)| (key_of(m), i as u32)),
+            );
+            fog_hid.set(fog_hid.get() + fog_hid_rigid.into_inner());
+            frame_times::mark("pack: opaque cull");
+            // Sorted as indices, comparing the keys in place (an entry is ~100 bytes: moving
+            // those cost more than the sort saved).
+            let by_key = |&a: &u32, &b: &u32| {
+                let (x, y) = (&opaque[a as usize], &opaque[b as usize]);
+                x.0.cmp(&y.0).then(x.1.cmp(&y.1))
+            };
+            let mut order: Vec<u32> = (0..opaque.len() as u32).collect();
+            if order.len() >= PARALLEL_INSTANCES {
+                use platypus_jobs::rayon::slice::ParallelSliceMut;
+                order.par_sort_unstable_by(by_key);
+            } else {
+                order.sort_unstable_by(by_key);
+            }
+            frame_times::mark("pack: opaque sort");
+            // Bone slots in draw order, then the records, written straight into the buffer (on
+            // the pool when there are many).
+            let slotted: Vec<(&MeshInstance, f32)> = order
+                .iter()
+                .map(|&o| {
+                    let m = &view.meshes[opaque[o as usize].1 as usize];
+                    (m, bone_slot(m))
+                })
+                .collect();
+            let first = meshes.len() as u32;
+            if slotted.len() >= PARALLEL_INSTANCES {
+                use platypus_jobs::rayon::prelude::*;
+                meshes.par_extend(slotted.par_iter().map(|&(m, b)| record(m, b)));
+            } else {
+                meshes.extend(slotted.iter().map(|&(m, b)| record(m, b)));
+            }
+            frame_times::mark("pack: opaque records");
             let mut opaque_runs: Vec<Run> = Vec::new();
-            for m in opaque {
-                let i = meshes.len() as u32;
-                meshes.push(gpu_mesh(m));
+            for (n, &o) in order.iter().enumerate() {
+                let i = first + n as u32;
+                let (mesh, material, double_sided, cutout, skinned, probe) = opaque[o as usize].0;
                 match opaque_runs.last_mut() {
                     Some(r)
-                        if r.mesh == Some(m.mesh)
-                            && r.material == m.material_key()
-                            && r.double_sided == m.double_sided
-                            && r.cutout == cutout(m)
-                            && r.skinned == m.bones.is_some()
-                            && r.probe == probe_for(m).map(|p| p.id)
+                        if r.mesh == Some(mesh)
+                            && r.material == material
+                            && r.double_sided == double_sided
+                            && r.cutout == cutout
+                            && r.skinned == skinned
+                            && r.probe == probe
                             && r.range.end == i =>
                     {
                         r.range.end += 1
                     }
                     _ => opaque_runs.push(Run {
-                        mesh: Some(m.mesh),
-                        material: m.material_key(),
-                        double_sided: m.double_sided,
-                        cutout: cutout(m),
-                        skinned: m.bones.is_some(),
-                        probe: probe_for(m).map(|p| p.id),
+                        mesh: Some(mesh),
+                        material,
+                        double_sided,
+                        cutout,
+                        skinned,
+                        probe,
                         glow: false,
                         range: i..i + 1,
                     }),
