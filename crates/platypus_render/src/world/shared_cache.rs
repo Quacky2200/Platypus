@@ -31,6 +31,8 @@ pub(super) struct SharedCache {
     pub boxes: Vec<Option<(Vec3, Vec3)>>,
     pub keys: Vec<OpaqueKey>,
     pub records: Vec<GpuMesh>,
+    /// Places whose record changed since the GPU copy was last brought up to date.
+    dirty: Vec<usize>,
 }
 
 /// One entry's copies.
@@ -80,7 +82,25 @@ impl SharedCache {
             self.keys[i] = key;
             self.records[i] = record;
         }
+        self.dirty.extend_from_slice(&stale);
         self.source = Some(Arc::as_ptr(stamps) as usize);
+    }
+
+    /// The places whose record changed since the last call, as runs of neighbours (within the
+    /// list), for writing the GPU copy.
+    pub fn take_dirty(&mut self) -> Vec<std::ops::Range<usize>> {
+        let mut places = std::mem::take(&mut self.dirty);
+        places.sort_unstable();
+        places.dedup();
+        let n = self.records.len();
+        let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+        for p in places.into_iter().filter(|&p| p < n) {
+            match runs.last_mut() {
+                Some(r) if r.end == p => r.end += 1,
+                _ => runs.push(p..p + 1),
+            }
+        }
+        runs
     }
 
     /// A frame without shared meshes: no view may use the copies (they stay for later frames).

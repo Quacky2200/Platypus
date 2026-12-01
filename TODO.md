@@ -2320,10 +2320,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
   box, batch key and instance record and redoes only entries whose stamp changed (or whose mesh arrived), on the pool.
   The opaque pass and the shadow casters read the copies; shadow casters' sort keys are worked out once each. The mesh
   table is an Fx map. Same pictures (`M11-GPU-03`). At 100k blocks 31.6 to 24.9 ms (40k: 14.6 to 12.6, 10k: 6.2 to 5.0)
-- [ ] Persistent records on the GPU: the shared records in a buffer updated by dirty ranges, and the draws reading them
-  through a per-view index list (`meshes[index[instance]]` in the shaders), so a frame uploads 4 bytes per drawn
-  instance instead of a whole record (upload 2.4 ms and records 1.7 ms at 100k)
-- [ ] GPU instance buffer updated by dirty ranges; static renderers (`isStatic`, Unity's static flag) never re-sent
+- [x] Persistent records on the GPU: the shared records sit at the start of the record buffer, written only in the runs
+  of places that changed (all of them after the buffer grows or a frame without shared meshes wrote over them); the
+  frame's own records follow; draws read `meshes[mesh_index[instance]]` (group 0 binding 6), so a frame uploads 4 bytes
+  per drawn shared instance instead of a record. Shadow casters bind an identity index list. Same pictures. At 100k
+  blocks 24.9 to 20.5 ms (upload 2.4 to 0.2 ms, records 1.7 to 0.7 ms; 40k: 12.6 to 9.6, 10k: 5.0 to 3.5)
+- [x] Static renderers never re-sent: an unchanged renderer's record is not rewritten or uploaded (no `isStatic` flag
+  needed: a renderer that doesn't change costs nothing but its place in the visible list)
 - [ ] Compute frustum culling per view writing a compacted visible list and `draw_indexed_indirect` arguments per
   (mesh, material) batch (wgpu `INDIRECT_FIRST_INSTANCE`, or the batch base in a storage offset where it is missing)
 - [ ] Shadow passes cull and draw through the same buffers with each light's frusta

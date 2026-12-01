@@ -1463,7 +1463,18 @@ pub struct WorldRenderer {
     globals: wgpu::Buffer,
     stride: u64,
     quads: wgpu::Buffer,
+    /// The records meshes are drawn with: the shared ones first, kept across frames (written
+    /// where they changed), then the frame's own.
     mesh_instances: wgpu::Buffer,
+    /// Whether the shared records in `mesh_instances` are those of `shared_cache` (false after
+    /// the buffer grew, or a frame without shared meshes wrote its own records over them).
+    shared_on_gpu: bool,
+    /// Each drawn instance's record in `mesh_instances` (`mesh_index` in the shaders).
+    mesh_index: wgpu::Buffer,
+    /// 0, 1, 2, ..: the index list of passes whose records are in draw order (shadow casters).
+    identity_index: wgpu::Buffer,
+    /// How many of `identity_index`'s entries are written (the buffer may be larger).
+    identity_len: usize,
     /// Every view's gizmo lines (instances of the line pipelines).
     lines: wgpu::Buffer,
     /// Every view's strokes (instances of the stroke pipeline).
@@ -1622,6 +1633,8 @@ impl WorldRenderer {
                 // Tiled lights: each tile's range into the list, then the list (the fragment
                 // stage has four storage buffers to spend: meshes, lights, this and the shadows').
                 storage_entry(5, wgpu::ShaderStages::FRAGMENT),
+                // Each drawn instance's record in `meshes` (vertex stage only).
+                storage_entry(6, wgpu::ShaderStages::VERTEX),
             ],
         });
         // A draw's textures: the main one and its sampler, then the material's maps
@@ -1949,6 +1962,10 @@ impl WorldRenderer {
             stride,
             quads: Self::storage::<GpuQuad>(gpu, "world quads", 64),
             mesh_instances: Self::storage::<GpuMesh>(gpu, "world meshes", 64),
+            shared_on_gpu: false,
+            mesh_index: Self::storage::<u32>(gpu, "world mesh index", 64),
+            identity_index: Self::storage::<u32>(gpu, "identity index", 0),
+            identity_len: 0,
             lines: Self::buffer(gpu, "world gizmo lines", 4096, wgpu::BufferUsages::VERTEX),
             strokes: Self::buffer(gpu, "world strokes", 4096, wgpu::BufferUsages::VERTEX),
             fills: Self::buffer(gpu, "world fills", 4096, wgpu::BufferUsages::VERTEX),
@@ -2008,6 +2025,57 @@ impl WorldRenderer {
             (count.max(1) * std::mem::size_of::<T>()) as u64,
             wgpu::BufferUsages::STORAGE,
         )
+    }
+
+    /// Puts the frame's records in `mesh_instances`: the first `shared_len` are the shared
+    /// copies, written only where they changed (all of them after the buffer grew or was
+    /// written over), then the frame's own.
+    fn upload_meshes(&mut self, gpu: &Gpu, shared_len: usize, own: &[GpuMesh]) {
+        let size = std::mem::size_of::<GpuMesh>();
+        let total = shared_len + own.len();
+        if (self.mesh_instances.size() as usize) < total * size {
+            self.mesh_instances =
+                Self::storage::<GpuMesh>(gpu, "world meshes", total.next_power_of_two());
+            self.shared_on_gpu = false;
+        }
+        let changed = self.shared_cache.take_dirty();
+        if shared_len > 0 {
+            let records = &self.shared_cache.records;
+            if self.shared_on_gpu {
+                for range in changed {
+                    gpu.queue.write_buffer(
+                        &self.mesh_instances,
+                        (range.start * size) as u64,
+                        bytemuck::cast_slice(&records[range]),
+                    );
+                }
+            } else {
+                gpu.queue
+                    .write_buffer(&self.mesh_instances, 0, bytemuck::cast_slice(records));
+            }
+        }
+        // Own records written at the start cover the shared ones: they go up again next time.
+        self.shared_on_gpu = shared_len > 0 || (self.shared_on_gpu && own.is_empty());
+        if !own.is_empty() {
+            gpu.queue.write_buffer(
+                &self.mesh_instances,
+                (shared_len * size) as u64,
+                bytemuck::cast_slice(own),
+            );
+        }
+    }
+
+    /// Makes the identity index list (0, 1, 2, ..) at least `n` long: written once per growth.
+    fn grow_identity(&mut self, gpu: &Gpu, n: usize) {
+        if self.identity_len >= n.max(1) {
+            return;
+        }
+        let len = n.max(1).next_power_of_two();
+        let ids: Vec<u32> = (0..len as u32).collect();
+        self.identity_index = Self::storage::<u32>(gpu, "identity index", len);
+        gpu.queue
+            .write_buffer(&self.identity_index, 0, bytemuck::cast_slice(&ids));
+        self.identity_len = len;
     }
 
     /// Uploads `data` to `buffer`, growing it first if it's too small.
@@ -2663,6 +2731,7 @@ impl WorldRenderer {
         frame_times::mark("shadows: cull");
         self.stats.shadow_casters = instances.len();
         Self::upload(gpu, &mut self.shadow_casters, "shadow casters", &instances);
+        self.grow_identity(gpu, instances.len());
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         // Cut-out casters need their textures.
         let mut groups: HashMap<MaterialKey, wgpu::BindGroup> = HashMap::new();
@@ -2727,6 +2796,10 @@ impl WorldRenderer {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: self.dummy_storage.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: self.identity_index.as_entire_binding(),
                 },
             ],
         });
@@ -3654,7 +3727,16 @@ impl WorldRenderer {
         // Everything for every view in shared buffers, with runs per view: opaque meshes
         // (grouped by mesh), then see-through meshes and quads back to front.
         let mut quads: Vec<GpuQuad> = Vec::new();
+        // The frame's own records; the shared ones are already in the buffer (the renderer's
+        // copies, first). `mesh_index` gives each drawn instance its record: a shared entry's
+        // place, or `shared_len` plus its place among the frame's own.
+        let shared_len = if views.iter().any(|v| self.shared_cache.serves(&v.shared)) {
+            self.shared_cache.records.len()
+        } else {
+            0
+        };
         let mut meshes: Vec<GpuMesh> = Vec::new();
+        let mut mesh_index: Vec<u32> = Vec::new();
         let mut lights: Vec<GpuLight> = Vec::new();
         let mut per_view: Vec<ViewRuns> = Vec::new();
         for view in views {
@@ -3812,17 +3894,29 @@ impl WorldRenderer {
                     (i, bone_slot(view.mesh_at(i)))
                 })
                 .collect();
-            let record_at = |&(i, b): &(usize, f32)| match cache.filter(|_| i >= own) {
-                Some(c) => c.records[place(i)],
-                None => record(view.mesh_at(i), b),
-            };
-            let first = meshes.len() as u32;
-            if slotted.len() >= PARALLEL_INSTANCES {
+            // Shared entries are drawn from their kept records; the rest get records now.
+            let is_shared = |i: usize| cache.is_some() && i >= own;
+            let fresh: Vec<(usize, f32)> = slotted
+                .iter()
+                .copied()
+                .filter(|&(i, _)| !is_shared(i))
+                .collect();
+            let mut next = (shared_len + meshes.len()) as u32;
+            if fresh.len() >= PARALLEL_INSTANCES {
                 use platypus_jobs::rayon::prelude::*;
-                meshes.par_extend(slotted.par_iter().map(record_at));
+                meshes.par_extend(fresh.par_iter().map(|&(i, b)| record(view.mesh_at(i), b)));
             } else {
-                meshes.extend(slotted.iter().map(record_at));
+                meshes.extend(fresh.iter().map(|&(i, b)| record(view.mesh_at(i), b)));
             }
+            let first = mesh_index.len() as u32;
+            mesh_index.extend(slotted.iter().map(|&(i, _)| {
+                if is_shared(i) {
+                    place(i) as u32
+                } else {
+                    next += 1;
+                    next - 1
+                }
+            }));
             frame_times::mark("pack: opaque records");
             let mut opaque_runs: Vec<Run> = Vec::new();
             for (n, &o) in order.iter().enumerate() {
@@ -3880,7 +3974,8 @@ impl WorldRenderer {
             for (_, _, item) in items {
                 match item {
                     Item::Mesh(m) => {
-                        let i = meshes.len() as u32;
+                        let i = mesh_index.len() as u32;
+                        mesh_index.push((shared_len + meshes.len()) as u32);
                         meshes.push(gpu_mesh(m));
                         blended.push((
                             true,
@@ -4122,7 +4217,8 @@ impl WorldRenderer {
             gpu.queue
                 .write_buffer(&self.strokes, 0, bytemuck::cast_slice(&all_strokes));
         }
-        Self::upload(gpu, &mut self.mesh_instances, "world meshes", &meshes);
+        self.upload_meshes(gpu, shared_len, &meshes);
+        Self::upload(gpu, &mut self.mesh_index, "world mesh index", &mesh_index);
         frame_times::mark("upload");
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         self.stats.bones = self.bone_pack.get_mut().len();
@@ -4299,6 +4395,10 @@ impl WorldRenderer {
                         wgpu::BindGroupEntry {
                             binding: 5,
                             resource: tile_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 6,
+                            resource: self.mesh_index.as_entire_binding(),
                         },
                     ],
                 })

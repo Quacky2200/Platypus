@@ -143,6 +143,9 @@ struct Light {
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var<storage, read> quads: array<Quad>;
 @group(0) @binding(2) var<storage, read> meshes: array<MeshInstance>;
+// Where each drawn instance's record is in `meshes`: the shared records stay put across frames,
+// so draws find them through this list (`shared_cache.rs`).
+@group(0) @binding(6) var<storage, read> mesh_index: array<u32>;
 @group(0) @binding(3) var<storage, read> lights: array<Light>;
 // Skinned meshes' bones: world matrix times inverse bind pose.
 @group(0) @binding(4) var<storage, read> bones: array<mat4x4<f32>>;
@@ -1233,7 +1236,8 @@ fn vs_mesh(
     @location(3) tangent: vec4<f32>,
     @builtin(instance_index) ii: u32,
 ) -> MeshOut {
-    let m = meshes[ii];
+    let slot = mesh_index[ii];
+    let m = meshes[slot];
     let world = m.model * vec4<f32>(position, 1.0);
     var out: MeshOut;
     out.pos = g.view_proj * world;
@@ -1243,7 +1247,7 @@ fn vs_mesh(
     // Mesh UVs here run top-down (v = 0 at the texture's top row); tiling works bottom-up.
     out.uv = tiled(uv, m.tiling);
     out.detail_uv = tiled(uv, m.detail);
-    out.instance = ii;
+    out.instance = slot;
     return out;
 }
 
@@ -1266,7 +1270,8 @@ fn vs_mesh_skinned(
     @location(5) weights: vec4<f32>,
     @builtin(instance_index) ii: u32,
 ) -> MeshOut {
-    let m = meshes[ii];
+    let slot = mesh_index[ii];
+    let m = meshes[slot];
     // Bones are in world space: the object's own matrix doesn't apply.
     let skin = skin_matrix(m, joints, weights);
     let world = skin * vec4<f32>(position, 1.0);
@@ -1277,7 +1282,7 @@ fn vs_mesh_skinned(
     out.tangent = vec4<f32>((skin * vec4<f32>(tangent.xyz, 0.0)).xyz, tangent.w);
     out.uv = tiled(uv, m.tiling);
     out.detail_uv = tiled(uv, m.detail);
-    out.instance = ii;
+    out.instance = slot;
     return out;
 }
 
@@ -1288,7 +1293,7 @@ fn vs_shadow_skinned(
     @location(5) weights: vec4<f32>,
     @builtin(instance_index) ii: u32,
 ) -> @builtin(position) vec4<f32> {
-    let skin = skin_matrix(meshes[ii], joints, weights);
+    let skin = skin_matrix(meshes[mesh_index[ii]], joints, weights);
     return g.view_proj * skin * vec4<f32>(position, 1.0);
 }
 
@@ -1305,11 +1310,12 @@ fn vs_shadow_cutout(
     @location(2) uv: vec2<f32>,
     @builtin(instance_index) ii: u32,
 ) -> CutoutOut {
-    let m = meshes[ii];
+    let slot = mesh_index[ii];
+    let m = meshes[slot];
     var out: CutoutOut;
     out.pos = g.view_proj * m.model * vec4<f32>(position, 1.0);
     out.uv = tiled(uv, m.tiling);
-    out.instance = ii;
+    out.instance = slot;
     return out;
 }
 
@@ -1423,7 +1429,7 @@ fn ambient_light(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
 @vertex
 fn vs_shadow(@location(0) position: vec3<f32>, @builtin(instance_index) ii: u32) -> @builtin(position) vec4<f32> {
     // The layer's matrix is the view in the shadow pass's globals.
-    return g.view_proj * meshes[ii].model * vec4<f32>(position, 1.0);
+    return g.view_proj * meshes[mesh_index[ii]].model * vec4<f32>(position, 1.0);
 }
 
 // The share of a shadow map's comparisons that pass at `uv` (1: lit): a (2r + 1)² box of
