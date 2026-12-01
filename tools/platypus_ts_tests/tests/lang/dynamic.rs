@@ -273,31 +273,23 @@ function other(): void { throw 7; }
     assert_eq!(got, "truerRangeError: r");
 }
 
-// M9-TS-3571: what stays unsupported says so. A value that is not a dynamic one can still not be
-// compared with `==` against one (only `=== ` and `== null`), and a typed object has no property
-// reads through `any` until phase P2.
+// M9-TS-3571: what this test once said was unsupported is built (ts-lang 79c2a44). A dynamic value
+// compares with `==` against a typed one, converting as JavaScript does, and a typed object gives
+// its fields through `any`; a property its class does not declare reads `undefined`.
 #[test]
-fn what_dynamic_values_cannot_do_yet_is_said_plainly() {
-    let e = web_ui_ts::lower::lower_source("export function f(v: any): boolean { return v == 1; }")
-        .err()
-        .unwrap();
-    assert!(
-        e.contains("`==` with a dynamic value is not supported yet"),
-        "{e}"
-    );
+fn a_dynamic_value_compares_loosely_and_reads_a_typed_objects_fields() {
     let got = ours(
         r#"
 class K { n: number = 1; }
+function same(v: any): boolean { return v == 1; }
 function t(): string {
   const v: any = new K();
-  try { return String(v.n); } catch (e) { return (e as Error).name + ": " + (e as Error).message; }
+  const one: any = "1";
+  return String(v.n) + String(same(v.n)) + String(same(one)) + String(same(2)) + String(v.zz === undefined);
 }
 "#,
         "dy31_",
         371_000,
     );
-    assert_eq!(
-        got,
-        "TypeError: reading a property of a typed object through a dynamic value is not supported yet"
-    );
+    assert_eq!(got, "1truetruefalsetrue");
 }
