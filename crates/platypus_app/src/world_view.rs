@@ -2168,49 +2168,53 @@ impl WorldViews {
             .values()
             .flat_map(|g| g.renderers.iter().flatten().copied())
             .collect();
-        // Where each active renderer is: one object lookup gives its active state, world matrix and
-        // layer. Simple ones (rigid, outside LOD groups, not mirrors) keep their instance in the
-        // shared list, remade only when out of date; for the rest a camera builds the full
-        // `MeshInstance` when it keeps them.
+        // Simple renderers (rigid, outside LOD groups, not mirrors) keep their instance in the
+        // shared list: each frame checks the entries against the scene (on the worker pool when
+        // there are many) and remakes only the ones out of date. The rest are listed apart and
+        // walked each frame; for them a camera builds the full `MeshInstance` when it keeps them.
+        let keepable = |id: u32, object: ScriptObject| {
+            !(skinned.contains_key(&id)
+                || lod_members.contains(&id)
+                || mirror_planes.contains_key(&object))
+        };
+        let culling = &self.culling;
+        let key_of = |id: u32| culling.key(id);
         let mut store = self.shared.borrow_mut();
-        let changed = store.take_changed();
-        for id in &changed {
-            if !self.renderers.contains_key(id) {
-                store.remove(*id);
+        let mut todo: Vec<u32> = store.take_changed().into_iter().collect();
+        let check = shared::Check {
+            scene,
+            keepable: &keepable,
+            key: &key_of,
+        };
+        for (id, verdict) in store.check(&check) {
+            match verdict {
+                shared::Verdict::Active(on) => store.set_active(id, on),
+                shared::Verdict::Remake => todo.push(id),
+                shared::Verdict::Leave => {
+                    store.remove(id);
+                    todo.push(id);
+                }
             }
         }
+        todo.extend_from_slice(store.outside());
+        todo.sort_unstable();
+        todo.dedup();
         let epoch = scene.scene.epoch();
         let mut bodies: Vec<Body> = Vec::new();
-        for (&id, r) in &self.renderers {
-            let Some(object) = scene.object(r.object) else {
+        for id in todo {
+            let Some(r) = self.renderers.get(&id) else {
                 store.remove(id);
+                store.set_outside(id, false);
+                continue;
+            };
+            let Some(object) = scene.object(r.object) else {
+                // Looked at again each frame: its object may come.
+                store.remove(id);
+                store.set_outside(id, true);
                 continue;
             };
             let active = scene.scene.active(object);
-            let simple = !skinned.contains_key(&id)
-                && !lod_members.contains(&id)
-                && !mirror_planes.contains_key(&r.object);
-            if !simple {
-                store.remove(id);
-                if !active {
-                    continue;
-                }
-            }
             let layer = scene.scene.layer(object);
-            let key = self.culling.key(id);
-            if simple
-                && let Some(e) = store.entry(id)
-                && !changed.contains(&id)
-                && e.object == object
-                && e.layer == layer
-                && e.key == key
-                && !scene.scene.moved_since(object, e.epoch)
-            {
-                if e.active != active {
-                    store.set_active(id, active);
-                }
-                continue;
-            }
             let model = scene.scene.world_matrix(object);
             let body = Body {
                 id,
@@ -2219,21 +2223,26 @@ impl WorldViews {
                 at: model.translation.into(),
                 model: Mat4::from(model),
             };
-            if simple {
+            if keepable(id, r.object) {
                 let entry = shared::Entry {
                     id,
+                    script: r.object,
                     object,
                     epoch,
                     active,
                     layer,
-                    key,
+                    key: key_of(id),
                 };
                 store.put(
                     entry,
                     self.instance(&body, &mirror_planes, skinned, 1.0, false),
                 );
             } else {
-                bodies.push(body);
+                store.remove(id);
+                store.set_outside(id, true);
+                if active {
+                    bodies.push(body);
+                }
             }
         }
         let shared_list = store.list();
@@ -3578,6 +3587,40 @@ mod tests {
         let v = views.views(&scene, (64, 64), &[]);
         assert_eq!(zs(&v[0]), [-8.0]);
         assert_eq!(v[0].shared.list.len(), 1);
+        let before = v[0].shared.list.clone();
+        drop(v);
+        // Switched off: not shown, but not remade either; back on: shown again.
+        scene
+            .apply("enabled", &[n(2.0), Value::Bool(false)])
+            .unwrap();
+        let v = views.views(&scene, (64, 64), &[]);
+        assert!(v[0].shared.shown.is_empty());
+        assert!(
+            std::sync::Arc::ptr_eq(&v[0].shared.list, &before),
+            "only a flag"
+        );
+        drop(v);
+        scene
+            .apply("enabled", &[n(2.0), Value::Bool(true)])
+            .unwrap();
+        assert_eq!(views.views(&scene, (64, 64), &[])[0].shared.shown.len(), 1);
+        // Put in a LOD group, it is built per frame instead (each camera picks a level).
+        views
+            .apply(
+                "lodGroup",
+                &[
+                    n(30.0),
+                    n(2.0),
+                    n(1.0),
+                    Value::Array(vec![n(0.01)]),
+                    Value::Array(vec![Value::Array(vec![n(20.0)])]),
+                    n(-1.0),
+                ],
+            )
+            .unwrap();
+        let v = views.views(&scene, (64, 64), &[]);
+        assert!(v[0].shared.list.is_empty());
+        assert_eq!(zs(&v[0]), [-8.0]);
     }
 
     // M5-LOD-06

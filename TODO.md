@@ -2311,9 +2311,10 @@ per-object CPU work, not the draw count, is what grows. Steps:
   frames with render textures, probes or mirrors (those passes edit copies of views) (`M11-GPU-01..02`). At 100k blocks
   the frame went 55.8 to 37.8 ms (40k: 22.4 to 15.2, 10k: 7.2 to 5.6); building the views' instances went from
   ~16 ms to ~1 ms
-- [ ] The walk that checks every renderer for changes is still ~9 ms at 100k (object lookup, active, layer, culling
-  key, a SipHash index lookup, `moved_since`): an FxHashMap index, the scene's moved list instead of asking every
-  object, and the walk on the pool
+- [x] The change check walks the shared entries, not every renderer (cached scene object, Fx maps), on the worker pool
+  past 4096 entries; renderers that can't be kept are listed apart and walked each frame. 9.0 to 1.7 ms at 100k; the
+  frame 37.8 to 31.6 ms (40k: 14.6). Asking every entry's object stays (`moved_since`): the scene's moved list is
+  consumed by others
 - [ ] Persistent records in the renderer: keep each shared entry's GPU record (and the batch keys) across frames and
   rebuild only changed ones, instead of culling and packing every shown mesh each frame
 - [ ] GPU instance buffer updated by dirty ranges; static renderers (`isStatic`, Unity's static flag) never re-sent
