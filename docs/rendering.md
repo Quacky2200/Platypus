@@ -118,6 +118,6 @@ of linking).
 
 Frame latency (`desired_maximum_frame_latency`) is 1 by default and 2 on DX12, where 1 made live
 resizing jitter. `PLATYPUS_PIPELINE_CACHE` names the folder of the driver pipeline cache (default: `pipeline-cache/` in the player's data
-folder; see `docs/world-rendering.md`). `PLATYPUS_FRAME_LATENCY` (1 or 2 only; more just adds input lag) overrides it. On
+folder; see `docs/world-rendering.md`). `PLATYPUS_COMPUTE_SKIN=1` turns on compute skinning of the world renderer (off by default; `docs/world-rendering.md`). `PLATYPUS_FRAME_LATENCY` (1 or 2 only; more just adds input lag) overrides it. On
 Windows the window class background is set to black (in `platypus_platform`), so any area exposed by a
 resize before the next frame is black, not white.

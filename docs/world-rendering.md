@@ -808,6 +808,21 @@ object with the matching mesh and collider.
   level. Shadow jobs pick by the camera, not the light. `PLATYPUS_MESH_LODS=0` turns the levels off (`M11-LOD-01..04`).
   `examples/mesh-lods` (`--rocks`, `--lods`, `--detail`): 3000 rocks of 25,600 triangles take 28.6 ms a frame without
   levels and 2.6 ms with them (12000: 98.2 and 6.7 ms; RTX 4050 Laptop, 1280x720, `--bench`).
+- **Compute skinning** (`world/skinning.rs` `ComputeSkin`, `world/skin.wgsl`; opt-in). By default each pass skins in its
+  vertex shader. With `PLATYPUS_COMPUTE_SKIN=1` or `WorldRenderer::set_compute_skinning(gpu, on)` (read back with
+  `compute_skinning()`), a skinned mesh is placed the first time a pass draws it (`skinned_vertices`, keyed by its mesh and
+  its bones' place in the frame's bone list, like `bone_pack`) and skinned by a compute pass at the start of that pass's
+  commands (`encode_skinning`: in the shadow encoder before the maps, and in its own submission after the views' bone
+  upload) into one shared vertex buffer of 48 bytes a vertex. Each job writes through a window bound with a dynamic offset
+  (under `max_storage_buffer_binding_size`), with one bind group per mesh. The buffer grows, copying what earlier passes
+  skinned, up to the device's `max_buffer_size`; past that, meshes skin in their vertex shader. Every pass then draws the
+  mesh as a rigid one from that buffer (`Run.vertices` / `ShadowRun.vertices`, records with an identity model and no bones
+  from `skinned_record`, `vertices_of`). Meshes no pass draws are never skinned (`M5-CUL-07` still holds); a mirror's copy
+  of a view skins in its vertex shader. Skinned meshes' vertex and skin buffers have STORAGE usage (`MeshBuffers.vertex_count`).
+  It is off because writing and reading 48 bytes a skinned vertex cost more than the repeated skinning saved: 2000
+  mannequins (`examples/crowd`) with four sun cascades took 40.0 / 39.7 ms a frame with it and 38.8 / 35.3 ms skinning in
+  each pass (RTX 4050 Laptop). It should pay where passes are many (point lights' six faces, mirrors). Pictures match
+  vertex skinning (`M11-SKN-01`).
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).
 - With no cameras it returns an empty list, so only screen UI is drawn.
 
@@ -1095,7 +1110,7 @@ then decodes the cooked texture and uses `set_texture`. How cooking makes them:
   (by its centre), with no blending between probes; the cube mips are a box blur, not a GGX
   prefilter. The sky is one fixed 128-texel map, and only specular reflections use probes.
 - There is no screen-space reflection.
-- Skinning is four bones per vertex, in the vertex shader. A moving skeleton's matrices are built every frame,
+- Skinning is four bones per vertex, in the vertex shader (or a compute pass, opt-in: see Compute skinning). A moving skeleton's matrices are built every frame,
   seen or not (the frustum test needs its bone box); only drawn ones are uploaded.
 - Frustum culling is conservative: meshes are tested by the bounding box of their mesh, quads by the unit
   quad, and nothing is occlusion culled. Cull distances are per layer, not per object.

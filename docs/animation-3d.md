@@ -102,6 +102,8 @@ matrices live in a storage buffer (the main pass keeps one list for all views, e
 the earlier ones; the shadow pass has its own). The instance data's `maps.w` holds the first bone plus
 one, so 0 means a rigid mesh. `skin_matrix` blends the four bone matrices by weight. Skinned meshes are
 never frustum culled, since they move away from their bounds, and skinned cut-outs cast solid shadows.
+Optionally (`PLATYPUS_COMPUTE_SKIN=1`) a compute pass skins each drawn mesh once per pass into a shared vertex
+buffer and every pass draws it as a rigid mesh; see "Compute skinning" in [world-rendering.md](world-rendering.md).
 
 ## glTF skins and animations
 
