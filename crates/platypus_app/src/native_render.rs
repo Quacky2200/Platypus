@@ -117,6 +117,8 @@ impl App {
             platypus_engine_api::animation::update_culled(dt, None, &mut sight);
             // `SplineAnimate` components put their objects on their paths.
             platypus_engine_api::spline::update(dt);
+            // IK components adjust the pose the animators left.
+            platypus_render_api::late_update_ik();
             platypus_render_api::late_update_camera_follows(dt);
             platypus_render_api::late_update_camera_orbits(dt);
         }

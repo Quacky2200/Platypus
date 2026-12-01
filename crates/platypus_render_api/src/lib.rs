@@ -46,6 +46,8 @@ mod effects;
 )]
 #[allow(clippy::possible_missing_else)] // the snippets are one-liners, not formatted
 mod generated;
+#[cfg(test)]
+mod ik_tests;
 mod light_meter;
 pub mod material_assets;
 mod models;

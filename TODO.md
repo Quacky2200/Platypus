@@ -2462,8 +2462,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
   blends, baked tangents for normal maps, bakes saved with scenes (an asset kind) and at cook time
 
 ### M11.i Features most games expect (not elsewhere in TODO)
-- [ ] Animation: IK (two-bone, look-at, FABRIK), ragdolls (builder, animation to physics blend), humanoid retargeting, sprite
-  flipbook animation
+- [x] Animation IK: solvers in `platypus_math/src/ik.rs` (two-bone with a hint, aim with a limit, FABRIK and its joint
+  rotations) and the components `TwoBoneIK`, `AimIK`, `ChainIK` (generated in `platypus_render_api`), run each frame after
+  the animators on the pose under them (a joint still holding last frame's IK goes back to that pose first, so weights
+  blend with it); `examples/ik` (`M11-IK-01..04`)
+- [ ] Animation, rest: ragdolls (builder, animation to physics blend), humanoid retargeting, sprite flipbook animation,
+  foot placement on uneven ground (IK targets from ground rays), joint limits for `ChainIK`
 - [ ] Rendering: SSAO, decals, terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights, light
   cookies
 - [ ] Gameplay: tweening, object pooling, behaviour trees, utility AI, perception (sight cones), coroutines / `setInterval`, a

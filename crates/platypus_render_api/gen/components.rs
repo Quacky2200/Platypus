@@ -2757,4 +2757,332 @@ pub struct ClothBox {
         attach_hook: None,
         kind_on_filter: None,
     },
+    Component {
+        name: r#"TwoBoneIK"#,
+        low: r#"two_bone_ik"#,
+        reference: r#"TwoBoneIKRef"#,
+        store: r#"TWO_BONE_IKS"#,
+        data: r#"TwoBoneIKData"#,
+        asset: false,
+        shared: false,
+        create_name: None,
+        fields: &[
+            Field {
+                ts: r#"root"#,
+                rs: r#"root"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The limb's first joint (upper arm, thigh)."#,
+            },
+            Field {
+                ts: r#"mid"#,
+                rs: r#"mid"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The joint that bends (elbow, knee)."#,
+            },
+            Field {
+                ts: r#"tip"#,
+                rs: r#"tip"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The end that reaches (hand, foot)."#,
+            },
+            Field {
+                ts: r#"target"#,
+                rs: r#"target"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"Where the tip reaches to."#,
+            },
+            Field {
+                ts: r#"hint"#,
+                rs: r#"hint"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The middle joint bends towards this (a pole: in front of the knee, behind the elbow)."#,
+            },
+            Field {
+                ts: r#"weight"#,
+                rs: r#"weight"#,
+                ty: r#"f64"#,
+                default: Dv::Float(1.0),
+                doc: r#"0 leaves the animated pose, 1 reaches fully."#,
+            },
+            Field {
+                ts: r#"matchTargetRotation"#,
+                rs: r#"match_target_rotation"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(false),
+                doc: r#"Turn the tip as the target is turned (a hand on a handle)."#,
+            },
+        ],
+        skip_save: &[],
+        save_if_changed: &[],
+        set_hook: &[],
+        extra_fields: &[],
+        extra_defaults: &[],
+        extra_save: None,
+        extra_load: None,
+        extra_handles: &[],
+        extra_records: &[],
+        extra_value_types: &[],
+        items: None,
+        api: None,
+        remove_hook: None,
+        awake_hook: None,
+        attach_hook: None,
+        kind_on_filter: None,
+    },
+    Component {
+        name: r#"AimIK"#,
+        low: r#"aim_ik"#,
+        reference: r#"AimIKRef"#,
+        store: r#"AIM_IKS"#,
+        data: r#"AimIKData"#,
+        asset: false,
+        shared: false,
+        create_name: None,
+        fields: &[
+            Field {
+                ts: r#"bone"#,
+                rs: r#"bone"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The bone to turn (a head, an eye, a turret); none: this object."#,
+            },
+            Field {
+                ts: r#"target"#,
+                rs: r#"target"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"What it looks at."#,
+            },
+            Field {
+                ts: r#"aimAxis"#,
+                rs: r#"aim_axis"#,
+                ty: r#"v3"#,
+                default: Dv::Tuple(&[0.0, 0.0, 1.0]),
+                doc: r#"The bone's own axis that points at the target (its forward unless set)."#,
+            },
+            Field {
+                ts: r#"weight"#,
+                rs: r#"weight"#,
+                ty: r#"f64"#,
+                default: Dv::Float(1.0),
+                doc: r#"0 leaves the animated pose, 1 aims fully."#,
+            },
+            Field {
+                ts: r#"maxAngle"#,
+                rs: r#"max_angle"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"Degrees it may turn from the animated pose (0: no limit)."#,
+            },
+        ],
+        skip_save: &[],
+        save_if_changed: &[],
+        set_hook: &[],
+        extra_fields: &[],
+        extra_defaults: &[],
+        extra_save: None,
+        extra_load: None,
+        extra_handles: &[],
+        extra_records: &[],
+        extra_value_types: &[],
+        items: None,
+        api: None,
+        remove_hook: None,
+        awake_hook: None,
+        attach_hook: None,
+        kind_on_filter: None,
+    },
+    Component {
+        name: r#"ChainIK"#,
+        low: r#"chain_ik"#,
+        reference: r#"ChainIKRef"#,
+        store: r#"CHAIN_IKS"#,
+        data: r#"ChainIKData"#,
+        asset: false,
+        shared: false,
+        create_name: None,
+        fields: &[
+            Field {
+                ts: r#"root"#,
+                rs: r#"root"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The chain's first joint; the joints are it, the tip and those between (the tip's parents up to it)."#,
+            },
+            Field {
+                ts: r#"tip"#,
+                rs: r#"tip"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The chain's end, which reaches."#,
+            },
+            Field {
+                ts: r#"target"#,
+                rs: r#"target"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"Where the tip reaches to."#,
+            },
+            Field {
+                ts: r#"iterations"#,
+                rs: r#"iterations"#,
+                ty: r#"f64"#,
+                default: Dv::Float(10.0),
+                doc: r#"Passes at most each frame."#,
+            },
+            Field {
+                ts: r#"tolerance"#,
+                rs: r#"tolerance"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.001),
+                doc: r#"Close enough, in metres."#,
+            },
+            Field {
+                ts: r#"weight"#,
+                rs: r#"weight"#,
+                ty: r#"f64"#,
+                default: Dv::Float(1.0),
+                doc: r#"0 leaves the animated pose, 1 reaches fully."#,
+            },
+        ],
+        skip_save: &[],
+        save_if_changed: &[],
+        set_hook: &[],
+        extra_fields: &[],
+        extra_defaults: &[],
+        extra_save: None,
+        extra_load: None,
+        extra_handles: &[],
+        extra_records: &[],
+        extra_value_types: &[],
+        items: Some(
+            r#"
+thread_local! {
+    /// Per joint an IK component turns: the pose under the IK and the rotation IK last wrote (local).
+    static IK_POSE: std::cell::RefCell<std::collections::HashMap<ObjectId, (platypus_math::Q, platypus_math::Q)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn same_rotation(a: platypus_math::Q, b: platypus_math::Q) -> bool {
+    // Stored as f32: what was written reads back a hair different.
+    (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w).abs() > 1.0 - 1e-6
+}
+
+/// Puts joints back to the pose under the IK before it solves again: a joint still holding what
+/// IK wrote last frame goes back to the pose it had before (no animator drives it), and one turned
+/// since (an animator) keeps that as its pose. So a weight below 1 blends with that pose, not with
+/// last frame's answer.
+fn ik_begin(joints: &[ObjectId]) {
+    use platypus_scene::api::scene_api as scene;
+    IK_POSE.with(|p| {
+        let mut p = p.borrow_mut();
+        for &j in joints {
+            let now = scene::local_rotation(j);
+            match p.get(&j) {
+                Some(&(base, written)) if same_rotation(now, written) => scene::set_local_rotation(j, base),
+                _ => {
+                    p.insert(j, (now, now));
+                }
+            }
+        }
+    });
+}
+
+/// Remembers what IK wrote on the joints this frame.
+fn ik_end(joints: &[ObjectId]) {
+    use platypus_scene::api::scene_api as scene;
+    IK_POSE.with(|p| {
+        let mut p = p.borrow_mut();
+        for &j in joints {
+            if let Some(e) = p.get_mut(&j) {
+                e.1 = scene::local_rotation(j);
+            }
+        }
+    });
+}
+
+/// Runs every IK component (`TwoBoneIK`, `AimIK`, `ChainIK`) on the pose the animators left: the
+/// host calls it once a frame after animation and before the cameras' late updates.
+pub fn late_update_ik() {
+    use platypus_math::ik;
+    use platypus_scene::api::scene_api as scene;
+    let live = |o: Option<ObjectId>| o.filter(|o| platypus_scene::api::with_scene(|s| s.contains(*o)).unwrap_or(false));
+    for (_, d) in two_bone_iks() {
+        let (Some(root), Some(mid), Some(tip), Some(target)) = (live(d.root), live(d.mid), live(d.tip), live(d.target)) else {
+            continue;
+        };
+        let joints = [root, mid, tip];
+        ik_begin(&joints);
+        if d.weight <= 0.0 {
+            ik_end(&joints);
+            continue;
+        }
+        let limb = ik::Limb {
+            root: scene::position(root),
+            mid: scene::position(mid),
+            tip: scene::position(tip),
+            root_rotation: scene::rotation(root),
+            mid_rotation: scene::rotation(mid),
+        };
+        let hint = live(d.hint).map(scene::position);
+        let (r, m) = ik::two_bone(limb, scene::position(target), hint, d.weight.min(1.0));
+        scene::set_rotation(root, r);
+        scene::set_rotation(mid, m);
+        if d.match_target_rotation {
+            let now = scene::rotation(tip);
+            scene::set_rotation(tip, now.slerp(scene::rotation(target), d.weight.min(1.0)));
+        }
+        ik_end(&joints);
+    }
+    for (_, d) in aim_iks() {
+        let (Some(bone), Some(target)) = (live(d.bone.or(Some(d.object))), live(d.target)) else {
+            continue;
+        };
+        ik_begin(&[bone]);
+        let q = ik::aim(scene::position(bone), scene::rotation(bone), d.aim_axis, scene::position(target), d.weight.min(1.0), d.max_angle);
+        scene::set_rotation(bone, q);
+        ik_end(&[bone]);
+    }
+    for (_, d) in chain_iks() {
+        let (Some(root), Some(tip), Some(target)) = (live(d.root), live(d.tip), live(d.target)) else {
+            continue;
+        };
+        // The joints: the tip's parents up to the root (none when the root isn't above it).
+        let mut joints = vec![tip];
+        let mut at = tip;
+        while at != root && joints.len() < 64 {
+            at = scene::parent(at);
+            if live(Some(at)).is_none() {
+                break;
+            }
+            joints.push(at);
+        }
+        if at != root || joints.len() < 2 {
+            continue;
+        }
+        joints.reverse();
+        ik_begin(&joints);
+        let from: Vec<V3> = joints.iter().map(|&j| scene::position(j)).collect();
+        let rotations: Vec<platypus_math::Q> = joints.iter().map(|&j| scene::rotation(j)).collect();
+        let to = ik::fabrik(&from, scene::position(target), d.iterations.max(1.0) as u32, d.tolerance.max(1e-6));
+        let new = ik::chain_rotations(&from, &rotations, &to, d.weight.min(1.0));
+        for (j, q) in joints.iter().zip(new) {
+            scene::set_rotation(*j, q);
+        }
+        ik_end(&joints);
+    }
+}
+"#,
+        ),
+        api: None,
+        remove_hook: None,
+        awake_hook: None,
+        attach_hook: None,
+        kind_on_filter: None,
+    },
 ];

@@ -1,0 +1,5 @@
+{
+  "name": "ik",
+  "title": "Platypus - Inverse kinematics",
+  "description": "A two-bone arm, an eight-joint tentacle and a watching head follow a ball (TwoBoneIK, ChainIK, AimIK)."
+}

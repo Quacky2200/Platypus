@@ -9,6 +9,7 @@
 // `add`, `sub` and `mul` are the script API's names, not operators.
 #![allow(clippy::should_implement_trait)]
 
+pub mod ik;
 pub mod jsnum;
 pub mod math;
 pub mod outlines;
