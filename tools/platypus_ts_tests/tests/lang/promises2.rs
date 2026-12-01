@@ -256,12 +256,7 @@ fn unsupported_promise_shapes_are_clear_compile_errors() {
         "pe3_",
     );
     assert!(e.contains("promise of a promise"), "{e}");
-    let e = bad(
-        "async function* gen(): AsyncGenerator<number> { yield 1; }\n\
-         async function t(): Promise<string> { return \"x\"; }",
-        "pe4_",
-    );
-    assert!(e.contains("async generators"), "{e}");
+    // (An async generator was the fourth shape here; it compiles since ts-lang cf77604.)
     let e = bad(
         "async function t(): Promise<string> { for await (const x of [1]) { } return \"x\"; }\n\
          function f(): void { for await (const x of [1]) { } }",

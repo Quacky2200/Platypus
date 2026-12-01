@@ -205,17 +205,12 @@ function t(): string {
     );
 }
 
-// M9-TS-3605: what calls through dynamic values do not do yet says so at compile time: spreading
-// arguments into a call of a dynamic value.
+// M9-TS-3605: spreading arguments into a call of a dynamic value, which was the one thing such
+// calls did not do, compiles since ts-lang a2c7f95.
 #[test]
-fn what_dynamic_calls_cannot_do_yet_is_said_plainly() {
-    let e = web_ui_ts::lower::lower_source(
+fn a_spread_into_a_call_of_a_dynamic_value_compiles() {
+    let ok = web_ui_ts::lower::lower_source(
         "export function f(g: any, xs: number[]): any { return g(...xs); }",
-    )
-    .err()
-    .unwrap();
-    assert!(
-        e.contains("spreading arguments into a call of a dynamic value is not supported yet"),
-        "{e}"
     );
+    assert!(ok.is_ok(), "{:?}", ok.err());
 }
