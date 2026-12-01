@@ -104,8 +104,8 @@ passes it (`GameObject.setParent(parent, keepWorld = true)` is declared this way
 `createScene`, `unloadScene`, `moveGameObjectToScene`, `mergeScenes`, `sceneOf`, `dontDestroyOnLoad`, `instantiate`), `Scene`
 (`name`, `path`, `isLoaded`, `rootCount` / `rootAt(i)`, `serialize()`) and `Prefab` (`fromObject`, `fromData`, `instantiate`,
 `toJSON`). The file format is `scenes.ts`'s `platypus.scene` version 1, read and written with `serde_json`.
-`DataAssets` (`load`, `get`, `fromJSON`, `isLoaded`, `unload`, `loaded`, `toJSON`) keeps typed data in prefab files; see
-[scene-and-objects.md](scene-and-objects.md#data-assets).
+`DataAssets` (`load`, `get`, `fromJSON`, `isLoaded`, `unload`, `loaded`, `toJSON`) keeps typed data in prefab files; files can name
+each other as `{ "$data": path }`, loaded first. See [scene-and-objects.md](scene-and-objects.md#data-assets).
 
 ### World streaming (`SceneStreaming`)
 

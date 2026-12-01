@@ -320,6 +320,7 @@ rest are tagged:
 |---|---|
 | `Vector2/3/4`, `Vector2Int/3Int`, `Quaternion`, `Color`, `Rect`, `RectInt` | `{ "$type": "Vector3", "value": [x, y, z] }` |
 | A `GameObject` or `Component` in the file | `{ "$ref": "GameObject" or "Component", "id": n }` |
+| A loaded data asset's component, or its object | `{ "$data": "data/hammer.json" }` (with `"object": true` for the GameObject; see [Data assets](#data-assets)) |
 | `Material`, `Sprite`, `Sound` | `{ "$type": ... }` with their fields (a `Material` loaded from a `.mat` file: `{"src": path}`) |
 | A `Mesh` from `Mesh.create`, a `Texture` loaded from a file or made with `Texture.create` | once in `assets`, used as `{ "$asset": "mesh1" }`, so users share one copy. A made texture keeps its `width`, `height` and `pixels` (sRGB bytes, top row first, as a hex string) with its options, so a point-filtered texture comes back point filtered |
 
@@ -464,9 +465,20 @@ const sword = (await DataAssets.load("data/sword.json")).getComponent(Weapon)!;
   object, so a later `load` reads the file again) and `fromJSON(path, json)` (makes one from file text, replacing a loaded one).
 - `manager::reset` forgets data assets too.
 
-Limits: no loading by GUID; a changed data file is not hot reloaded; references between data assets, and from scene files to
-them, are not resolved; a script hot reload brings the objects back but not the path cache. Tests `M11-DAT-01`, `M11-DAT-02`;
-`examples/data-assets` (weapons and enemies in `data/*.json`) is the manual check.
+Data assets can refer to each other by file. A property value `{ "$data": "data/hammer.json" }` (in a data asset, prefab or
+scene file) means the loaded data asset at that path: its first component, or its GameObject with `"object": true`.
+
+- `DataAssets.load` of a file that names others loads those first (each is read once, through the normal load), then places it.
+  A reference back to a file that is still loading (a cycle) is not waited for and stays `null`.
+- A scene file resolves `$data` from the data assets already loaded. One that is not loaded gives `null` and a warning;
+  scenes do not wait yet.
+- Saving a scene or prefab writes a reference to a loaded data asset's component or object back as `{ "$data": path }`.
+- In `examples/data-assets`, `EnemyKind` has `@property weakTo: Weapon | null`; the golem and slime files name the hammer and
+  sword by file, and a hit with that weapon does double damage (checked by identity: it is the same shared object).
+
+Limits: no loading by GUID; a changed data file is not hot reloaded; a script hot reload brings the objects back but not the
+path cache; `DataAssets.toJSON` of a loaded data asset gives `""` (its object is `HideAndDontSave`). Tests `M11-DAT-01`,
+`M11-DAT-02`; `examples/data-assets` (weapons and enemies in `data/*.json`) is the manual check.
 
 ## Save games
 
