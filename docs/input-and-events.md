@@ -202,7 +202,7 @@ the side. The lowest score wins; there is no wrap-around.
 
 `InputActions` (`platypus_engine_api/src/input_actions.rs`) is Unity's Input System in small: a game names what the player does
 ("Jump", "Move"), binds controls to it, and the player can rebind them. Example: `examples/input-actions` (a ball, and a menu on
-Tab where each binding is clicked and then rebound). Tests `M11-INP-01`..`09`.
+Tab where each binding is clicked and then rebound). Tests `M11-INP-01`..`10`.
 
 **Controls** are paths read by `input::control(path)`: `key:<Code>` (`key:Space`, `key:KeyW`; 1 held), `mouse:Left` / `Right` /
 `Middle`, `mouse:DeltaX` / `DeltaY` (pixels this frame, y down), `mouse:ScrollX` / `ScrollY` (lines), `pad:<Button>` (0..1, the most
