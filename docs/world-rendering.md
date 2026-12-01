@@ -716,7 +716,22 @@ object with the matching mesh and collider.
   index records directly: every mesh shader reads `meshes[mesh_index[instance_index]]` and passes the resolved slot to the
   fragment stage. `mesh_index` (binding 6) is a `u32` per drawn instance, uploaded each frame: a shared entry's place, or the
   number of shared records plus the place among the frame's own. The shadow casters' bind group gives an identity list
-  (`identity_index`, written once per growth), since their records are in draw order.
+  (`identity_index`, written once per growth), since their records are in draw order. The shared records and the GPU's
+  entry boxes go up at the start of `render_views`, before the shadow maps draw.
+- **GPU culling and indirect draws** (`world/gpu_cull.rs`, `gpu_cull.wgsl`). The renderer's copies group the shared opaque
+  entries into batches by key (mesh, textures, both faces, cut-out), regrouped only when a key, look or mesh changes (a
+  move doesn't). The GPU keeps each entry's world box, batch, layer and caster flag. A cull job tests a list of entries
+  in a compute pass and appends each one that passes to its batch's part of the job's list (an atomic count per batch);
+  a second pass writes each batch's `draw_indexed_indirect` arguments. A camera's job tests its shown entries against
+  its frustum and the fog's reach, into its part of `mesh_index` after the CPU's lists; the depth pre-pass and the opaque
+  pass then draw one indirect draw per batch, and the CPU passes those entries over. Each shadow map layer (a cascade, a
+  cube face) is a job over the main view's shown entries that keeps the casters on the light's layers and leaves the
+  near plane out (as the CPU's `aabb_past_near`), into its part of `shadow_index`, drawn from the shared records with
+  their own bind group (cut-out batches with their textures). Within a batch the instance order is whatever the atomics
+  give: opaque meshes don't depend on it. It needs `INDIRECT_FIRST_INSTANCE` (web-ui's device asks for it where
+  offered); without it, or with `PLATYPUS_GPU_CULL=0`, the CPU draws them as before (`WorldRenderer::gpu_culling`).
+  `RenderStats` counts a GPU-culled view's batched shown entries as drawn, since nothing is read back. Pictures match
+  the CPU's in and out of view, shadows included (`M11-GPU-03`).
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).
 - With no cameras it returns an empty list, so only screen UI is drawn.
 
