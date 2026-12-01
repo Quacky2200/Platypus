@@ -710,6 +710,13 @@ object with the matching mesh and collider.
   opaque pass and the shadow casters of a view whose list the copies were made from read them instead of transforming
   boxes, keying and building records each frame. A shared entry's record and key are the same for every view: shared
   meshes are rigid, and a frame with reflection probes flattens them. The pictures are the same either way (`M11-GPU-03`).
+- **Records on the GPU.** The record buffer (`meshes`, group 0 binding 2) holds the shared records first, then the frame's
+  own. The shared part is written only in runs of places that changed (`SharedCache::take_dirty`), or whole after the buffer
+  grows or a frame without shared meshes wrote its own records over it (`shared_on_gpu`, `upload_meshes`). Draws don't
+  index records directly: every mesh shader reads `meshes[mesh_index[instance_index]]` and passes the resolved slot to the
+  fragment stage. `mesh_index` (binding 6) is a `u32` per drawn instance, uploaded each frame: a shared entry's place, or the
+  number of shared records plus the place among the frame's own. The shadow casters' bind group gives an identity list
+  (`identity_index`, written once per growth), since their records are in draw order.
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).
 - With no cameras it returns an empty list, so only screen UI is drawn.
 
