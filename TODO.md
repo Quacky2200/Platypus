@@ -2396,7 +2396,17 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [ ] Shader graph (later, with the editor)
 
 ### M11.h Skinning at scale
-- [ ] Compute skinning (once per frame, shared by shadow passes)
+- [x] Compute skinning (once per frame, shared by shadow passes): `world/skinning.rs` + `skin.wgsl`. A skinned mesh is placed
+  the first time a pass draws it (found by its bones' place in the frame's bone list), skinned by a compute pass at the
+  start of that pass's commands into one vertex buffer (each job writing through a window bound by dynamic offset, under
+  the storage binding limit; one bind group per mesh), and drawn by every pass as a rigid mesh from there; meshes no pass
+  draws are never skinned; a mirror's copy of a view skins in its vertex shader. Same pictures as vertex skinning
+  (`M11-SKN-01`). **Off by default** (`PLATYPUS_COMPUTE_SKIN=1`, `WorldRenderer::set_compute_skinning`): `examples/crowd`
+  with 2000 mannequins and four sun cascades (RTX 4050, plugged in) took 40.0 / 39.7 ms a frame with it against 38.8 / 35.3
+  ms skinning in each pass's vertex shader: writing and reading back 48 bytes a skinned vertex cost more than the repeated
+  skinning saved
+- [ ] Compute skinning that pays: compact skinned vertices (positions alone for shadow passes, packed normals), and
+  turning it on by itself where passes are many (point lights' six faces, mirrors)
 - [ ] Animation instancing / baked vertex animation textures for crowds
 
 ### M11.i Features most games expect (not elsewhere in TODO)

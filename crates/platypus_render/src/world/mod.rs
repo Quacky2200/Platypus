@@ -29,6 +29,7 @@ mod post;
 pub mod shader;
 mod shadows;
 mod shared_cache;
+mod skinning;
 pub mod texture;
 mod tiles;
 mod upscale;
@@ -1246,6 +1247,8 @@ struct MeshBuffers {
     indices: wgpu::Buffer,
     /// Its levels of detail in `indices`: the full mesh first, then its generated LODs.
     levels: Vec<mesh_lod::LodRange>,
+    /// How many vertices it has (compute skinning skins them all).
+    vertex_count: u32,
     /// The local bounding box, for frustum culling.
     bounds: (Vec3, Vec3),
     /// Skinned meshes' bones and weights.
@@ -1421,6 +1424,9 @@ struct Run {
     cutout: bool,
     /// Drawn through its bones.
     skinned: bool,
+    /// Skinned on the GPU this frame: its first vertex in the skinned vertices (`skinning.rs`),
+    /// drawn from there as a rigid mesh.
+    vertices: Option<u32>,
     /// The reflection probe its meshes use (`None`: the sky).
     probe: Option<u32>,
     /// Additive or flat (sprite) quads: drawn without depth writes.
@@ -1465,6 +1471,8 @@ pub struct WorldRenderer {
     /// is in it.
     bones: wgpu::Buffer,
     bone_pack: std::cell::RefCell<bone_pack::BonePack>,
+    /// Skinned meshes skinned once a frame on the GPU, for every pass (`skinning.rs`).
+    skinning: Option<skinning::ComputeSkin>,
     /// The sun's cascades and the spot / point lights' maps.
     sun_shadows: ShadowArray,
     local_shadows: ShadowArray,
@@ -1886,6 +1894,7 @@ impl WorldRenderer {
             },
             bones: Self::storage::<[[f32; 4]; 4]>(gpu, "world bones", 16),
             bone_pack: Default::default(),
+            skinning: skinning::enabled().then(|| skinning::ComputeSkin::new(gpu)),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
             local_shadows: ShadowArray::new(gpu, "light shadows", 1, 1),
             shadow_plan: shadows::ShadowPlan::default(),
@@ -2123,13 +2132,19 @@ impl WorldRenderer {
         let bounds = cull::bounds(&data.positions).unwrap_or_default();
         let (indices, levels) =
             mesh_lod::pack_levels(&data.indices, &data.lods, (bounds.1 - bounds.0).length());
+        // Compute skinning reads a skinned mesh's vertices (`skinning.rs`).
+        let skinned_storage = if data.joints.is_empty() {
+            wgpu::BufferUsages::empty()
+        } else {
+            wgpu::BufferUsages::STORAGE
+        };
         self.meshes.insert(
             id,
             MeshBuffers {
                 vertices: make(
                     "mesh vertices",
                     bytemuck::cast_slice(&vertices),
-                    wgpu::BufferUsages::VERTEX,
+                    wgpu::BufferUsages::VERTEX | skinned_storage,
                 ),
                 indices: make(
                     "mesh indices",
@@ -2137,6 +2152,7 @@ impl WorldRenderer {
                     wgpu::BufferUsages::INDEX,
                 ),
                 levels,
+                vertex_count: vertices.len() as u32,
                 bounds,
                 skin: (!data.joints.is_empty()).then(|| {
                     let skin: Vec<SkinVertex> = data
@@ -2151,7 +2167,7 @@ impl WorldRenderer {
                     make(
                         "mesh skin",
                         bytemuck::cast_slice(&skin),
-                        wgpu::BufferUsages::VERTEX,
+                        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
                     )
                 }),
             },
@@ -2218,6 +2234,54 @@ impl WorldRenderer {
         self.pipeline_cache
             .as_ref()
             .is_some_and(|c| pipeline_cache::save(gpu, c))
+    }
+
+    /// Skins skinned meshes once a frame in a compute pass for every pass to draw, or (the default;
+    /// `PLATYPUS_COMPUTE_SKIN=1` starts it on) in each pass's vertex shader (`skinning.rs` says
+    /// when each pays).
+    pub fn set_compute_skinning(&mut self, gpu: &Gpu, on: bool) {
+        if on != self.skinning.is_some() {
+            self.skinning = on.then(|| skinning::ComputeSkin::new(gpu));
+        }
+    }
+
+    /// Whether skinned meshes are skinned in a compute pass ([`Self::set_compute_skinning`]).
+    pub fn compute_skinning(&self) -> bool {
+        self.skinning.is_some()
+    }
+
+    /// Skins on the GPU the meshes placed since the last pass, at the start of a pass's commands
+    /// (`skinning.rs`); the bones must be uploaded.
+    fn encode_skinning(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder) {
+        let (Some(skin), meshes) = (self.skinning.as_mut(), &self.meshes) else {
+            return;
+        };
+        skin.encode(gpu, encoder, &self.bones, |id| {
+            let m = meshes.get(&id)?;
+            Some((&m.vertices, m.skin.as_ref()?))
+        });
+    }
+
+    /// Where a skinned mesh a pass draws has its vertices once skinned on the GPU (placed the first
+    /// time a pass asks; none when compute skinning is off: it skins in its vertex shader).
+    fn skinned_vertices(&self, bones: &[Mat4], m: &MeshInstance) -> Option<u32> {
+        let skin = self.skinning.as_ref()?;
+        let run = m.bones?;
+        let mesh = self.meshes.get(&m.mesh).filter(|b| b.skin.is_some())?;
+        let bone = self.bone_pack.borrow_mut().place(bones, run);
+        skin.place(m.mesh, bone, mesh.vertex_count)
+    }
+
+    /// The vertices a draw of `mesh` reads: its own, or its part of the GPU-skinned vertices.
+    fn vertices_of<'a>(
+        &'a self,
+        mesh: &'a MeshBuffers,
+        skinned: Option<u32>,
+    ) -> wgpu::BufferSlice<'a> {
+        match (skinned, &self.skinning) {
+            (Some(first), Some(s)) => s.vertices(first),
+            _ => mesh.vertices.slice(..),
+        }
     }
 
     /// How many pipeline sets have been built (one per shader and target), for knowing when the
@@ -2767,6 +2831,8 @@ impl WorldRenderer {
             material: MaterialKey,
             cutout: bool,
             skinned: bool,
+            /// Skinned on the GPU this frame: its first skinned vertex.
+            vertices: Option<u32>,
             range: Range<u32>,
         }
         frame_times::mark("shadows: before");
@@ -2857,11 +2923,18 @@ impl WorldRenderer {
                         continue;
                     }
                     let i = instances.len() as u32;
+                    // Skinned on the GPU this frame: drawn as a rigid mesh where its vertices are.
+                    let vertices = self.skinned_vertices(&view.bones, m);
+                    let model = if vertices.is_some() {
+                        Mat4::IDENTITY
+                    } else {
+                        m.model
+                    };
                     instances.push(GpuMesh {
-                        model: m.model.to_cols_array_2d(),
+                        model: model.to_cols_array_2d(),
                         // Normals only for the casters whose vertex or surface may read them.
                         normal: if cutout(m) {
-                            m.model.inverse().transpose().to_cols_array_2d()
+                            model.inverse().transpose().to_cols_array_2d()
                         } else {
                             Zeroable::zeroed()
                         },
@@ -2873,12 +2946,16 @@ impl WorldRenderer {
                             0.0,
                             0.0,
                             m.alpha_cutoff,
-                            m.bones.map_or(0.0, |run| {
-                                (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
-                            }),
+                            match (m.bones, vertices) {
+                                (Some(run), None) => {
+                                    (self.bone_pack.borrow_mut().place(&view.bones, run) + 1) as f32
+                                }
+                                _ => 0.0,
+                            },
                         ],
                         ..Zeroable::zeroed()
                     });
+                    let skinned = m.bones.is_some() && vertices.is_none();
                     let key = if cutout(m) {
                         m.material_key()
                     } else {
@@ -2889,7 +2966,9 @@ impl WorldRenderer {
                             if r.mesh == m.mesh
                                 && r.lod == lod
                                 && r.cutout == cutout(m)
-                                && r.skinned == m.bones.is_some()
+                                && r.skinned == skinned
+                                && r.vertices.is_none()
+                                && vertices.is_none()
                                 && r.material == key
                                 && r.range.end == i =>
                         {
@@ -2900,7 +2979,8 @@ impl WorldRenderer {
                             lod,
                             material: key,
                             cutout: cutout(m),
-                            skinned: m.bones.is_some(),
+                            skinned,
+                            vertices,
                             range: i..i + 1,
                         }),
                     }
@@ -2997,6 +3077,8 @@ impl WorldRenderer {
             ],
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        // The casters skinned on the GPU, before the maps draw them.
+        self.encode_skinning(gpu, &mut encoder);
         // The shared casters: each layer culls the main view's shown ones on the GPU into its
         // part of `shadow_index` and draws them one indirect draw a batch, from the shared
         // records (`gpu_cull.rs`).
@@ -3142,7 +3224,7 @@ impl WorldRenderer {
                         pass.set_pipeline(&self.shadows.plain);
                     }
                     if let Some(mesh) = self.meshes.get(&run.mesh) {
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_vertex_buffer(0, self.vertices_of(mesh, run.vertices));
                         if let (true, Some(skin)) = (run.skinned, &mesh.skin) {
                             pass.set_vertex_buffer(1, skin.slice(..));
                         }
@@ -3597,6 +3679,9 @@ impl WorldRenderer {
         self.post_frame = self.post_frame.wrapping_add(1);
         self.skin_boxes.get_mut().clear();
         self.bone_pack.get_mut().clear();
+        if let Some(s) = &mut self.skinning {
+            s.clear();
+        }
         // Shadow maps once, from the biggest screen view, for every view this frame.
         let main = views
             .iter()
@@ -4226,15 +4311,37 @@ impl WorldRenderer {
             } else {
                 view.all_meshes().enumerate().filter_map(rigid).collect()
             };
-            opaque.extend(
-                view.all_meshes()
-                    .enumerate()
-                    .filter(|(_, m)| m.bones.is_some() && !m.blended() && known(m) && sees(m))
-                    .map(|(i, m)| {
-                        let lod = lod_of(m.mesh, self.world_box(view, m));
-                        (key_of(m), lod, i as u32)
-                    }),
-            );
+            // Skinned meshes, and where the ones skinned on the GPU this frame have their vertices.
+            let mut gpu_skinned: HashMap<u32, u32> = HashMap::new();
+            for (i, m) in view
+                .all_meshes()
+                .enumerate()
+                .filter(|(_, m)| m.bones.is_some() && !m.blended() && known(m) && sees(m))
+            {
+                let lod = lod_of(m.mesh, self.world_box(view, m));
+                if let Some(v) = self.skinned_vertices(&view.bones, m) {
+                    gpu_skinned.insert(i as u32, v);
+                }
+                opaque.push((key_of(m), lod, i as u32));
+            }
+            // A mesh skinned on the GPU is drawn as a rigid one where its vertices already are.
+            let skinned_record = |m: &MeshInstance| {
+                let placed = MeshInstance {
+                    model: Mat4::IDENTITY,
+                    bones: None,
+                    ..*m
+                };
+                let probe =
+                    probe_for(m).map(|p| (p, probe_maps.get(&p.id).map_or(0, |map| map.mips)));
+                gpu_mesh_record(&placed, probe, 0.0)
+            };
+            let record_at = |i: usize, bones: f32| {
+                if gpu_skinned.contains_key(&(i as u32)) {
+                    skinned_record(view.mesh_at(i))
+                } else {
+                    record(view.mesh_at(i), bones)
+                }
+            };
             fog_hid.set(fog_hid.get() + fog_hid_rigid.into_inner());
             frame_times::mark("pack: opaque cull");
             // Sorted as indices, comparing the keys in place (an entry is ~100 bytes: moving
@@ -4270,9 +4377,9 @@ impl WorldRenderer {
             let mut next = (shared_len + meshes.len()) as u32;
             if fresh.len() >= PARALLEL_INSTANCES {
                 use platypus_jobs::rayon::prelude::*;
-                meshes.par_extend(fresh.par_iter().map(|&(i, b)| record(view.mesh_at(i), b)));
+                meshes.par_extend(fresh.par_iter().map(|&(i, b)| record_at(i, b)));
             } else {
-                meshes.extend(fresh.iter().map(|&(i, b)| record(view.mesh_at(i), b)));
+                meshes.extend(fresh.iter().map(|&(i, b)| record_at(i, b)));
             }
             let first = mesh_index.len() as u32;
             mesh_index.extend(slotted.iter().map(|&(i, _)| {
@@ -4287,8 +4394,10 @@ impl WorldRenderer {
             let mut opaque_runs: Vec<Run> = Vec::new();
             for (n, &o) in order.iter().enumerate() {
                 let i = first + n as u32;
-                let ((mesh, material, double_sided, cutout, skinned, probe), lod, _) =
+                let ((mesh, material, double_sided, cutout, skinned, probe), lod, at) =
                     opaque[o as usize];
+                let vertices = gpu_skinned.get(&at).copied();
+                let skinned = skinned && vertices.is_none();
                 match opaque_runs.last_mut() {
                     Some(r)
                         if r.mesh == Some(mesh)
@@ -4297,6 +4406,8 @@ impl WorldRenderer {
                             && r.double_sided == double_sided
                             && r.cutout == cutout
                             && r.skinned == skinned
+                            && r.vertices.is_none()
+                            && vertices.is_none()
                             && r.probe == probe
                             && r.range.end == i =>
                     {
@@ -4309,6 +4420,7 @@ impl WorldRenderer {
                         double_sided,
                         cutout,
                         skinned,
+                        vertices,
                         probe,
                         glow: false,
                         range: i..i + 1,
@@ -4345,7 +4457,11 @@ impl WorldRenderer {
                     Item::Mesh(m) => {
                         let i = mesh_index.len() as u32;
                         mesh_index.push((shared_len + meshes.len()) as u32);
-                        meshes.push(gpu_mesh(m));
+                        let vertices = self.skinned_vertices(&view.bones, m);
+                        meshes.push(match vertices {
+                            Some(_) => skinned_record(m),
+                            None => gpu_mesh(m),
+                        });
                         blended.push((
                             true,
                             Run {
@@ -4354,7 +4470,8 @@ impl WorldRenderer {
                                 material: m.material_key(),
                                 double_sided: m.double_sided,
                                 cutout: false,
-                                skinned: m.bones.is_some(),
+                                skinned: m.bones.is_some() && vertices.is_none(),
+                                vertices,
                                 probe: probe_for(m).map(|p| p.id),
                                 glow: m.glow != MeshGlow::None,
                                 range: i..i + 1,
@@ -4397,6 +4514,7 @@ impl WorldRenderer {
                                     double_sided: true,
                                     cutout: false,
                                     skinned: false,
+                                    vertices: None,
                                     probe: None,
                                     glow: q.additive || q.flat,
                                     range: i..i + 1,
@@ -4619,6 +4737,16 @@ impl WorldRenderer {
         let cpu_index_len = mesh_index.len() as u32;
         frame_times::mark("upload");
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
+        // The skinned meshes this pass placed first, skinned once for every pass after it too.
+        if self
+            .skinning
+            .as_ref()
+            .is_some_and(skinning::ComputeSkin::pending)
+        {
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            self.encode_skinning(gpu, &mut encoder);
+            gpu.queue.submit([encoder.finish()]);
+        }
         self.stats.bones = self.bone_pack.get_mut().len();
         if self.globals.size() < self.stride * views.len().max(1) as u64 {
             self.globals = Self::buffer(
@@ -5070,7 +5198,7 @@ impl WorldRenderer {
                                 (false, false, false) => &pipelines.mesh,
                                 (false, false, true) => &pipelines.mesh_double,
                             });
-                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                            pass.set_vertex_buffer(0, self.vertices_of(mesh, run.vertices));
                             if let (true, Some(skin)) = (run.skinned, &mesh.skin) {
                                 pass.set_vertex_buffer(1, skin.slice(..));
                             }
@@ -5100,7 +5228,7 @@ impl WorldRenderer {
                         pass.set_pipeline(
                             &pipelines_for(&run.material).mesh_depth[usize::from(run.double_sided)],
                         );
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_vertex_buffer(0, self.vertices_of(mesh, run.vertices));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
                     }

@@ -5910,3 +5910,104 @@ fn warm_up_builds_pipelines_and_the_cache_is_kept_between_renderers() {
     pipeline_cache::set_folder(None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// M11-SKN-01
+#[test]
+fn compute_skinning_draws_what_vertex_skinning_draws_shadows_included() {
+    use platypus_render::{Light, LightKind, MeshInstance, Shadows, primitive, primitive_id};
+    let gpu = shared_gpu();
+    let size = (160, 100);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    // A capsule bending at its middle: its lower half on bone 0, its upper half on bone 1,
+    // blended across the middle.
+    let mut capsule = primitive("capsule").unwrap();
+    for p in &capsule.positions {
+        let w = ((p[1] + 0.3) / 0.6).clamp(0.0, 1.0);
+        capsule.joints.push([0, 1, 0, 0]);
+        capsule.weights.push([1.0 - w, w, 0.0, 0.0]);
+    }
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 2.0, 7.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.02, 0.02, 0.03),
+    );
+    let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    let bend = |x: f32, angle: f32| {
+        let base = Mat4::from_translation(Vec3::new(x, 1.0, 0.0));
+        [base, base * Mat4::from_rotation_z(angle)]
+    };
+    let [a0, a1] = bend(-1.2, 0.6);
+    let [b0, b1] = bend(1.2, -0.8);
+    v.bones = std::sync::Arc::new(vec![a0, a1, b0, b1]);
+    let figure = |first: u32, color: [f32; 4]| MeshInstance {
+        mesh: 11,
+        bones: Some((first, 2)),
+        color,
+        smoothness: 0.5,
+        cast_shadows: true,
+        ..Default::default()
+    };
+    v.meshes = vec![
+        MeshInstance {
+            mesh: primitive_id("plane").unwrap(),
+            color: [0.5, 0.5, 0.5, 1.0],
+            ..Default::default()
+        },
+        figure(0, [0.9, 0.4, 0.2, 1.0]),
+        figure(2, [0.2, 0.6, 0.9, 1.0]),
+    ];
+    v.lights = vec![Light {
+        kind: LightKind::Directional,
+        color: [1.0, 0.95, 0.9],
+        position: Vec3::ZERO,
+        direction: Vec3::new(-0.6, -1.0, -0.4).normalize(),
+        range: 0.0,
+        shadows: Some(Shadows::default()),
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+    }];
+    let draw = |compute: bool| {
+        let mut r = WorldRenderer::new(&gpu);
+        assert!(r.set_mesh(&gpu, 11, &capsule));
+        r.set_compute_skinning(&gpu, compute);
+        assert_eq!(r.compute_skinning(), compute);
+        r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+        let first = target.read_pixels(&gpu).unwrap();
+        // A second frame skins again (its places start over).
+        r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+        assert!(
+            target.read_pixels(&gpu).unwrap() == first,
+            "the same each frame"
+        );
+        first
+    };
+    let by_vertex = draw(false);
+    let by_compute = draw(true);
+    let lit = by_vertex
+        .chunks(4)
+        .filter(|p| p[0] > 120 && p[1] < 120)
+        .count();
+    assert!(lit > 100, "the orange figure shows ({lit} pixels)");
+    let differ = by_compute
+        .chunks(4)
+        .zip(by_vertex.chunks(4))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2))
+        .count();
+    assert!(differ <= 4, "{differ} pixels differ");
+}
