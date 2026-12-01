@@ -16,9 +16,12 @@ interface Point { x: number }
 function findPoint(n: number): Point | null {
   return n > 1000 ? { x: n } : null;
 }
-// A null dereference: the program faults here (`!` asserts what is not so).
+// A null dereference: the program faults here. `findPoint(n)!.x` is a caught `TypeError` since
+// ts-lang 54b9e9f (a dereference of a value whose type has null is checked); a `!` alone passes
+// null on into a variable whose type has no null, and reads of that are not checked.
 function crashHere(n: number): number {
-  return findPoint(n)!.x;
+  const p: Point = findPoint(n)!;
+  return p.x;
 }
 class Crasher extends Component {
   frames = 0;
