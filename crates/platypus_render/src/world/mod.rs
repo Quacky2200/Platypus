@@ -1481,6 +1481,8 @@ pub struct WorldRenderer {
     mesh_index: wgpu::Buffer,
     /// 0, 1, 2, ..: the index list of passes whose records are in draw order (shadow casters).
     identity_index: wgpu::Buffer,
+    /// Each shadow map layer's GPU-culled list of shared casters (`gpu_cull.rs`).
+    shadow_index: wgpu::Buffer,
     /// How many of `identity_index`'s entries are written (the buffer may be larger).
     identity_len: usize,
     /// Every view's gizmo lines (instances of the line pipelines).
@@ -1976,6 +1978,7 @@ impl WorldRenderer {
             shared_on_gpu: false,
             mesh_index: Self::storage::<u32>(gpu, "world mesh index", 64),
             identity_index: Self::storage::<u32>(gpu, "identity index", 0),
+            shadow_index: Self::storage::<u32>(gpu, "shadow index", 0),
             identity_len: 0,
             lines: Self::buffer(gpu, "world gizmo lines", 4096, wgpu::BufferUsages::VERTEX),
             strokes: Self::buffer(gpu, "world strokes", 4096, wgpu::BufferUsages::VERTEX),
@@ -2042,37 +2045,24 @@ impl WorldRenderer {
     /// Puts the frame's records in `mesh_instances`: the first `shared_len` are the shared
     /// copies, written only where they changed (all of them after the buffer grew or was
     /// written over), then the frame's own.
-    fn upload_meshes(
-        &mut self,
-        gpu: &Gpu,
-        shared_len: usize,
-        own: &[GpuMesh],
-        changed: &[Range<usize>],
-    ) {
+    fn upload_meshes(&mut self, gpu: &Gpu, shared_len: usize, own: &[GpuMesh]) {
         let size = std::mem::size_of::<GpuMesh>();
         let total = shared_len + own.len();
         if (self.mesh_instances.size() as usize) < total * size {
             self.mesh_instances =
                 Self::storage::<GpuMesh>(gpu, "world meshes", total.next_power_of_two());
             self.shared_on_gpu = false;
-        }
-        if shared_len > 0 {
-            let records = &self.shared_cache.records;
-            if self.shared_on_gpu {
-                for range in changed {
-                    gpu.queue.write_buffer(
-                        &self.mesh_instances,
-                        (range.start * size) as u64,
-                        bytemuck::cast_slice(&records[range.clone()]),
-                    );
-                }
-            } else {
+            if shared_len > 0 {
+                let records = &self.shared_cache.records;
                 gpu.queue
                     .write_buffer(&self.mesh_instances, 0, bytemuck::cast_slice(records));
+                self.shared_on_gpu = true;
             }
         }
         // Own records written at the start cover the shared ones: they go up again next time.
-        self.shared_on_gpu = shared_len > 0 || (self.shared_on_gpu && own.is_empty());
+        if shared_len == 0 && !own.is_empty() {
+            self.shared_on_gpu = false;
+        }
         if !own.is_empty() {
             gpu.queue.write_buffer(
                 &self.mesh_instances,
@@ -2080,6 +2070,34 @@ impl WorldRenderer {
                 bytemuck::cast_slice(own),
             );
         }
+    }
+
+    /// Brings the shared records at the start of `mesh_instances` up to date: the runs of places
+    /// that changed, or all of them when the buffer grew or was written over.
+    fn upload_shared(&mut self, gpu: &Gpu, changed: &[Range<usize>]) {
+        let size = std::mem::size_of::<GpuMesh>();
+        let records = &self.shared_cache.records;
+        if records.is_empty() {
+            return;
+        }
+        if (self.mesh_instances.size() as usize) < records.len() * size {
+            self.mesh_instances =
+                Self::storage::<GpuMesh>(gpu, "world meshes", records.len().next_power_of_two());
+            self.shared_on_gpu = false;
+        }
+        if self.shared_on_gpu {
+            for range in changed {
+                gpu.queue.write_buffer(
+                    &self.mesh_instances,
+                    (range.start * size) as u64,
+                    bytemuck::cast_slice(&records[range.clone()]),
+                );
+            }
+        } else {
+            gpu.queue
+                .write_buffer(&self.mesh_instances, 0, bytemuck::cast_slice(records));
+        }
+        self.shared_on_gpu = true;
     }
 
     /// Makes the identity index list (0, 1, 2, ..) at least `n` long: written once per growth.
@@ -2669,11 +2687,15 @@ impl WorldRenderer {
             .shared_cache
             .serves(&view.shared)
             .then_some(&self.shared_cache);
+        // Shared casters in batches are culled per layer on the GPU (below); the CPU takes the rest.
+        let gpu_shadows =
+            self.gpu_cull.is_some() && cache.is_some() && !self.shared_cache.batches.is_empty();
         let mut casters_by_mask: Vec<(u32, Vec<Caster>)> = Vec::new();
         for &mask in &masks {
             let mut casters: Vec<Caster> = view
                 .all_meshes()
                 .enumerate()
+                .filter(|(i, _)| !(gpu_shadows && *i >= own))
                 .filter(|(_, m)| self.meshes.contains_key(&m.mesh))
                 .filter(|(_, m)| m.cast_shadows && !m.blended() && in_mask(mask, m.layer))
                 .map(|(i, m)| {
@@ -2772,10 +2794,21 @@ impl WorldRenderer {
         self.bone_pack.get_mut().upload(gpu, &mut self.bones);
         // Cut-out casters need their textures.
         let mut groups: HashMap<MaterialKey, wgpu::BindGroup> = HashMap::new();
+        let cutout_batches: Vec<MaterialKey> = if gpu_shadows {
+            self.shared_cache
+                .batches
+                .iter()
+                .filter(|b| b.key.3)
+                .map(|b| b.key.1)
+                .collect()
+        } else {
+            Vec::new()
+        };
         for key in runs_by_layer
             .iter()
             .flat_map(|(_, runs)| runs.iter().map(|r| r.material))
             .chain(std::iter::once(MaterialKey::default()))
+            .chain(cutout_batches)
         {
             if let std::collections::hash_map::Entry::Vacant(e) = groups.entry(key) {
                 e.insert(self.material_group(gpu, key, textures, &[]));
@@ -2841,6 +2874,101 @@ impl WorldRenderer {
             ],
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        // The shared casters: each layer culls the main view's shown ones on the GPU into its
+        // part of `shadow_index` and draws them one indirect draw a batch, from the shared
+        // records (`gpu_cull.rs`).
+        let slot_matrices = |slot: &shadows::ShadowSlot| -> Vec<u32> {
+            if slot.first < shadows::MAX_CASCADES {
+                (0..plan.cascades).collect()
+            } else {
+                let count = if slot.light.kind == LightKind::Point {
+                    6
+                } else {
+                    1
+                };
+                (slot.first..slot.first + count).collect()
+            }
+        };
+        let layer_jobs: Vec<(u32, u32)> = if gpu_shadows {
+            plan.slots
+                .iter()
+                .flat_map(|s| {
+                    slot_matrices(s)
+                        .into_iter()
+                        .map(move |m| (m, s.light.culling_mask))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let jobs: Vec<gpu_cull::CullJob> = layer_jobs
+            .iter()
+            .map(|&(m, mask)| gpu_cull::CullJob::shadow(view, plan.matrices[m as usize], mask))
+            .collect();
+        let need = jobs.len() * self.shared_cache.batched() as usize;
+        if (self.shadow_index.size() as usize) < need * 4 {
+            self.shadow_index = Self::storage::<u32>(gpu, "shadow index", need.next_power_of_two());
+        }
+        let index_counts: Vec<u32> = self
+            .shared_cache
+            .batches
+            .iter()
+            .map(|b| self.meshes.get(&b.key.0).map_or(0, |m| m.count))
+            .collect();
+        let job_slots = match &mut self.gpu_cull {
+            Some(c) if !jobs.is_empty() => c.encode(
+                gpu,
+                &mut encoder,
+                gpu_cull::CullFrame {
+                    jobs: &jobs,
+                    cache: &self.shared_cache,
+                    index_counts: &index_counts,
+                    out: &self.shadow_index,
+                    out_base: 0,
+                },
+            ),
+            _ => None,
+        };
+        let shared_group = job_slots.as_ref().map(|_| {
+            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shared shadow casters"),
+                layout: &self.globals_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.shadow_globals,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(std::mem::size_of::<GpuGlobals>() as u64),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.quads.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.mesh_instances.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.shadow_casters.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: self.bones.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: self.dummy_storage.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: self.shadow_index.as_entire_binding(),
+                    },
+                ],
+            })
+        });
         for slot in &plan.slots {
             let layers: Vec<(u32, &wgpu::TextureView)> = if slot.first < shadows::MAX_CASCADES {
                 (0..plan.cascades)
@@ -2899,6 +3027,32 @@ impl WorldRenderer {
                         }
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.count, 0, run.range.clone());
+                    }
+                }
+                // The layer's GPU-culled shared casters.
+                let job = layer_jobs.iter().position(|&(m, _)| m == matrix);
+                if let (Some(k), Some(slots), Some(shared_group), Some(c)) =
+                    (job, &job_slots, &shared_group, &self.gpu_cull)
+                {
+                    pass.set_bind_group(
+                        0,
+                        shared_group,
+                        &[(self.stride * u64::from(matrix)) as u32],
+                    );
+                    for (b, batch) in self.shared_cache.batches.iter().enumerate() {
+                        let Some(mesh) = self.meshes.get(&batch.key.0) else {
+                            continue;
+                        };
+                        if batch.key.3 {
+                            pass.set_pipeline(&self.shadow_cutout_pipeline);
+                            pass.set_bind_group(1, &groups[&batch.key.1], &[]);
+                        } else {
+                            pass.set_pipeline(&self.shadow_pipeline);
+                        }
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        let at = (u64::from(slots[k]) + b as u64) * gpu_cull::ARGS_SIZE;
+                        pass.draw_indexed_indirect(&c.indirect, at);
                     }
                 }
             }
@@ -3290,7 +3444,16 @@ impl WorldRenderer {
             views
         };
         match views.iter().find(|v| !v.shared.shown.is_empty()) {
-            Some(v) => self.shared_cache.refresh(&v.shared, &self.meshes),
+            Some(v) => {
+                self.shared_cache.refresh(&v.shared, &self.meshes);
+                // The shared records and the GPU's entry boxes go up before anything draws:
+                // the shadow maps draw them too.
+                let changed = self.shared_cache.take_dirty();
+                self.upload_shared(gpu, &changed);
+                if let Some(c) = &mut self.gpu_cull {
+                    c.update_places(gpu, &mut self.shared_cache, &changed);
+                }
+            }
             None => self.shared_cache.forget(),
         }
         self.stats = WorldStats::default();
@@ -4279,13 +4442,7 @@ impl WorldRenderer {
             gpu.queue
                 .write_buffer(&self.strokes, 0, bytemuck::cast_slice(&all_strokes));
         }
-        let changed = self.shared_cache.take_dirty();
-        self.upload_meshes(gpu, shared_len, &meshes, &changed);
-        if let Some(c) = &mut self.gpu_cull
-            && shared_len > 0
-        {
-            c.update_places(gpu, &mut self.shared_cache, &changed);
-        }
+        self.upload_meshes(gpu, shared_len, &meshes);
         // The CPU's lists, then room for each GPU-culled view's (the cull pass writes them).
         let culled_views = gpu_culled.iter().filter(|c| **c).count();
         let room = culled_views * self.shared_cache.batched() as usize;
@@ -4581,21 +4738,29 @@ impl WorldRenderer {
             .iter()
             .map(|b| self.meshes.get(&b.key.0).map_or(0, |m| m.count))
             .collect();
-        let first_slots = match &mut self.gpu_cull {
-            Some(c) if gpu_culled.contains(&true) => c.encode(
+        let culled_at: Vec<usize> = (0..views.len()).filter(|&v| gpu_culled[v]).collect();
+        let jobs: Vec<gpu_cull::CullJob> = culled_at
+            .iter()
+            .map(|&v| gpu_cull::CullJob::view(&views[v]))
+            .collect();
+        let job_slots = match &mut self.gpu_cull {
+            Some(c) if !jobs.is_empty() => c.encode(
                 gpu,
                 &mut encoder,
                 gpu_cull::CullFrame {
-                    views,
-                    culled: &gpu_culled,
+                    jobs: &jobs,
                     cache: &self.shared_cache,
                     index_counts: &index_counts,
-                    mesh_index: &self.mesh_index,
+                    out: &self.mesh_index,
                     out_base: cpu_index_len,
                 },
             ),
-            _ => vec![None; views.len()],
+            _ => None,
         };
+        let mut first_slots: Vec<Option<u32>> = vec![None; views.len()];
+        for (k, &v) in culled_at.iter().enumerate() {
+            first_slots[v] = job_slots.as_ref().map(|s| s[k]);
+        }
         // Views with light shafts fill their fog volumes first.
         let shafts = self.pipeline.volumetric_fog;
         let volume_groups: Vec<Option<wgpu::BindGroup>> = views

@@ -10,16 +10,21 @@
 //! then issues one indirect draw per batch and view, whatever the number of entries, and does
 //! no culling, sorting or index building for them.
 //!
+//! Shadow maps cull the same way: each layer (a cascade, a cube face) is a job over the main
+//! view's shown entries, keeping the casters on the light's layers, with its own list in
+//! `shadow_index`.
+//!
 //! It needs `INDIRECT_FIRST_INSTANCE` (a batch's draw starts at its part of the list); without
 //! it the CPU path draws everything, as before.
 
 use super::shared_cache::{NO_BATCH, SharedCache};
 use super::{WorldView, cull};
 use bytemuck::{Pod, Zeroable};
+use platypus_core::glam::{Mat4, Vec3, Vec4};
 use std::ops::Range;
 use web_ui_render::Gpu;
 
-/// The uniform block of one view's culling, padded to the offset alignment.
+/// The uniform block of one job, padded to the offset alignment.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuCullView {
@@ -28,7 +33,60 @@ struct GpuCullView {
     forward: [f32; 4],
     cand: [u32; 4],
     batches: [u32; 4],
-    pad: [[f32; 4]; 6],
+    extra: [u32; 4],
+    pad: [[f32; 4]; 5],
+}
+
+/// One culling: a camera's view, or a shadow map layer.
+pub(super) struct CullJob<'a> {
+    planes: [Vec4; 6],
+    eye: Vec3,
+    forward: Vec3,
+    orthographic: bool,
+    /// The fog's reach (negative: none).
+    reach: f32,
+    /// The places it tests (the view's shown entries: a shadow map's casters are what the
+    /// camera shows, as on the CPU).
+    candidates: &'a [u32],
+    /// The layers kept, a bit each.
+    layers: u32,
+    /// Only shadow casters, and the near plane left out.
+    shadow: bool,
+}
+
+impl<'a> CullJob<'a> {
+    /// A camera's view: its shown entries, its frustum, its fog's reach.
+    pub fn view(view: &'a WorldView) -> Self {
+        Self {
+            planes: cull::Frustum::from_view_proj(view.camera.view_proj).planes(),
+            eye: view.camera.position,
+            forward: view.camera.forward,
+            orthographic: view.camera.orthographic,
+            reach: view
+                .fog
+                .filter(|f| f.cull)
+                .and_then(|f| f.cull_distance())
+                .unwrap_or(-1.0),
+            candidates: &view.shared.shown,
+            layers: u32::MAX,
+            shadow: false,
+        }
+    }
+
+    /// A shadow map layer: the casters among `view`'s shown entries on `layers` in the volume
+    /// of `matrix` (the near plane left out: what lies between the light and it still casts).
+    pub fn shadow(view: &'a WorldView, matrix: Mat4, layers: u32) -> Self {
+        Self {
+            planes: cull::Frustum::from_view_proj(matrix).planes(),
+            eye: Vec3::ZERO,
+            forward: Vec3::Z,
+            orthographic: false,
+            reach: -1.0,
+            candidates: &view.shared.shown,
+            layers,
+            shadow: true,
+        }
+    }
 }
 
 const VIEW_STRIDE: u64 = 256;
@@ -187,7 +245,12 @@ impl GpuCull {
             let (lo, hi) = cache.boxes[i].unwrap_or_default();
             GpuPlace {
                 lo: [lo.x, lo.y, lo.z, f32::from_bits(batch)],
-                hi: [hi.x, hi.y, hi.z, 0.0],
+                hi: [
+                    hi.x,
+                    hi.y,
+                    hi.z,
+                    f32::from_bits(cache.flags.get(i).copied().unwrap_or(0)),
+                ],
             }
         };
         let write = |range: Range<usize>| {
@@ -209,21 +272,20 @@ impl GpuCull {
         }
     }
 
-    /// Encodes the culling of each culled view's shown shared entries (`culled[v]`): its list
-    /// starts at `out_base + v * batched` in `mesh_index`. Gives each culled view's first batch
-    /// slot (its batches' indirect arguments follow from there).
+    /// Encodes the jobs: job `k`'s list starts at `out_base + k * batched` in `out`, which must
+    /// hold that many. Gives each job's first batch slot (its batches' indirect arguments follow
+    /// from there), or nothing when there are no batches.
     pub fn encode(
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         frame: CullFrame<'_>,
-    ) -> Vec<Option<u32>> {
+    ) -> Option<Vec<u32>> {
         let CullFrame {
-            views,
-            culled,
+            jobs,
             cache,
             index_counts,
-            mesh_index,
+            out,
             out_base,
         } = frame;
         let batches = cache.batches.len() as u32;
@@ -231,37 +293,23 @@ impl GpuCull {
         let mut candidates: Vec<u32> = Vec::new();
         let mut uniforms: Vec<GpuCullView> = Vec::new();
         let mut slots: Vec<GpuSlot> = Vec::new();
-        let mut first_slots = vec![None; views.len()];
-        for (v, view) in views.iter().enumerate() {
-            if !culled[v] {
-                continue;
-            }
-            let frustum = cull::Frustum::from_view_proj(view.camera.view_proj);
-            let reach = view
-                .fog
-                .filter(|f| f.cull)
-                .and_then(|f| f.cull_distance())
-                .unwrap_or(-1.0);
+        let mut first_slots = Vec::with_capacity(jobs.len());
+        for (k, job) in jobs.iter().enumerate() {
             let first_slot = slots.len() as u32;
-            first_slots[v] = Some(first_slot);
+            first_slots.push(first_slot);
             let first = candidates.len() as u32;
-            candidates.extend_from_slice(&view.shared.shown);
-            let k = uniforms.len() as u32;
+            candidates.extend_from_slice(job.candidates);
+            let count = job.candidates.len() as u32;
             uniforms.push(GpuCullView {
-                planes: frustum.planes().map(|p| p.to_array()),
-                eye: view.camera.position.extend(reach).to_array(),
-                forward: view
-                    .camera
+                planes: job.planes.map(|p| p.to_array()),
+                eye: job.eye.extend(job.reach).to_array(),
+                forward: job
                     .forward
-                    .extend(f32::from(u8::from(view.camera.orthographic)))
+                    .extend(f32::from(u8::from(job.orthographic)))
                     .to_array(),
-                cand: [
-                    first,
-                    view.shared.shown.len() as u32,
-                    out_base + k * batched,
-                    first_slot,
-                ],
+                cand: [first, count, out_base + k as u32 * batched, first_slot],
                 batches: [batches, 0, 0, 0],
+                extra: [0, job.layers, u32::from(job.shadow), u32::from(job.shadow)],
                 pad: Zeroable::zeroed(),
             });
             slots.extend(
@@ -278,7 +326,7 @@ impl GpuCull {
             );
         }
         if uniforms.is_empty() || batches == 0 {
-            return vec![None; views.len()];
+            return None;
         }
         let storage = wgpu::BufferUsages::STORAGE;
         let bytes = |n: usize, each: usize| (n * each) as u64;
@@ -345,7 +393,7 @@ impl GpuCull {
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: mesh_index.as_entire_binding(),
+                    resource: out.as_entire_binding(),
                 },
             ],
         });
@@ -389,19 +437,18 @@ impl GpuCull {
             pass.set_bind_group(0, &args_group, &[offset]);
             pass.dispatch_workgroups(batches.div_ceil(64), 1, 1);
         }
-        first_slots
+        Some(first_slots)
     }
 }
 
-/// What one frame's culling works from.
+/// What one encoding of culling jobs works from.
 pub(super) struct CullFrame<'a> {
-    pub views: &'a [WorldView],
-    /// Per view: whether its shared meshes are culled here.
-    pub culled: &'a [bool],
+    pub jobs: &'a [CullJob<'a>],
     pub cache: &'a SharedCache,
     /// Per batch: its mesh's index count.
     pub index_counts: &'a [u32],
-    pub mesh_index: &'a wgpu::Buffer,
-    /// Where the first culled view's list starts in `mesh_index` (after the CPU's lists).
+    /// The index list the jobs' lists go into (`mesh_index`, or `shadow_index`).
+    pub out: &'a wgpu::Buffer,
+    /// Where the first job's list starts in `out` (after the CPU's lists).
     pub out_base: u32,
 }

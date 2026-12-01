@@ -33,6 +33,8 @@ pub(super) struct SharedCache {
     pub records: Vec<GpuMesh>,
     /// Per place: see-through (drawn back to front by the CPU, never in a batch).
     blended: Vec<bool>,
+    /// Per place: its layer, plus `CASTER` when it casts shadows (what shadow-map culling keeps).
+    pub flags: Vec<u32>,
     /// Places whose record changed since the GPU copy was last brought up to date.
     dirty: Vec<usize>,
     /// Per place: its batch (`NO_BATCH`: see-through, or its mesh isn't uploaded yet).
@@ -45,6 +47,9 @@ pub(super) struct SharedCache {
 
 /// `SharedCache::batch_of` of an entry no batch draws.
 pub(super) const NO_BATCH: u32 = u32::MAX;
+
+/// `SharedCache::flags` of a shadow caster (the low bits are the layer).
+pub(super) const CASTER: u32 = 256;
 
 /// Shared opaque entries with one key: one indirect draw per view.
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +67,7 @@ struct Made {
     key: OpaqueKey,
     record: GpuMesh,
     blended: bool,
+    flags: u32,
 }
 
 /// One entry's copies.
@@ -82,6 +88,7 @@ fn work_out(m: &MeshInstance, meshes: &rustc_hash::FxHashMap<u32, MeshBuffers>) 
         key,
         record: gpu_mesh_record(m, None, 0.0),
         blended: m.blended(),
+        flags: u32::from(m.layer & 31) | if m.cast_shadows { CASTER } else { 0 },
     }
 }
 
@@ -101,6 +108,7 @@ impl SharedCache {
         self.keys.resize(n, Default::default());
         self.records.resize(n, bytemuck::Zeroable::zeroed());
         self.blended.resize(n, false);
+        self.flags.resize(n, 0);
         let stale: Vec<usize> = (0..n)
             .filter(|&i| {
                 self.stamps[i] != stamps[i]
@@ -119,6 +127,7 @@ impl SharedCache {
             self.keys[i] = m.key;
             self.records[i] = m.record;
             self.blended[i] = m.blended;
+            self.flags[i] = m.flags;
         }
         self.dirty.extend_from_slice(&stale);
         if regroup {

@@ -5,7 +5,8 @@
 // pass 2.
 
 struct Place {
-    // The world box; `lo.w` is the batch (a u32's bits), all ones for no batch.
+    // The world box; `lo.w` is the batch (a u32's bits), all ones for no batch; `hi.w`'s bits
+    // are the layer (0 to 31) plus 256 for a shadow caster.
     lo: vec4<f32>,
     hi: vec4<f32>,
 };
@@ -21,6 +22,10 @@ struct View {
     cand: vec4<u32>,
     // x: how many batches.
     batches: vec4<u32>,
+    // x: unused; y: the layers kept (a bit each); z: 1 to keep only shadow casters; w: 1 to
+    // leave the near plane out (a shadow map's casters between the light and its near plane
+    // still cast).
+    extra: vec4<u32>,
 };
 
 struct Slot {
@@ -49,10 +54,21 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     if (batch == 0xffffffffu) {
         return;
     }
+    let flags = bitcast<u32>(place.hi.w);
+    if (((view.extra.y >> (flags & 31u)) & 1u) == 0u) {
+        return;
+    }
+    if (view.extra.z == 1u && (flags & 256u) == 0u) {
+        return;
+    }
     let lo = place.lo.xyz;
     let hi = place.hi.xyz;
-    // Any of the box inside every plane (its corner farthest along each normal).
+    // Any of the box inside every plane (its corner farthest along each normal); plane 4 is
+    // the near one.
     for (var i = 0u; i < 6u; i++) {
+        if (i == 4u && view.extra.w == 1u) {
+            continue;
+        }
         let n = view.planes[i];
         let far = select(lo, hi, n.xyz >= vec3<f32>(0.0));
         if (dot(n.xyz, far) + n.w < 0.0) {

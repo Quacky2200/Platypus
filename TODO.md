@@ -2336,7 +2336,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
   without it, or with `PLATYPUS_GPU_CULL=0`, the CPU path draws them. `RenderStats` counts the GPU's shown entries as
   drawn (no read-back). Same pictures, in and out of view (`M11-GPU-03`). At 100k blocks 20.5 to 15.9 ms (CPU path in
   this build 21.3; 40k: 9.8 to 6.4, 10k: 3.6 to 2.3)
-- [ ] Shadow passes cull and draw through the same buffers with each light's frusta
+- [x] Shadow maps cull and draw shared casters on the GPU: each layer (cascade, cube face) is a cull job over the main
+  view's shown entries (casters on the light's layers, near plane left out, as the CPU's `aabb_past_near`) into its part
+  of `shadow_index`, drawn one indirect draw a batch from the shared records (cut-out batches with their textures); the
+  shared records and entry boxes now go up at the start of the frame, before the shadow maps. Same pictures
+  (`M11-GPU-03`'s sun shadows). At 100k blocks 15.9 to 12.8 ms, shadow culling 3.6 to 0.1 ms (40k: 6.4 to 5.4,
+  10k: 2.3 to 1.9). From the day's start (62.5 ms) about 5x
+- [ ] Left on the CPU per frame at 100k: the shared-entry change check (~1.6 ms), each camera's shown list in
+  `views()` (~1.3 ms; the GPU could do layer masks and cull distances too), the rest of the opaque pass over own
+  meshes (~1.3 ms), shadow-map encoding (~0.8 ms, one indirect draw per batch and layer: multi-draw-indirect would
+  batch them)
 - [ ] Builds on the planned Hi-Z occlusion culling (M5.c)
 
 ### M11.f Generated LODs
