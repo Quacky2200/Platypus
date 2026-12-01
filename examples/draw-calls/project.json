@@ -1,0 +1,5 @@
+{
+  "name": "draw-calls",
+  "title": "Platypus - Draw calls: a city of static blocks",
+  "description": "40,000 static blocks, 2,000 movers and 16 materials: the per-object cost of the renderer, the baseline for GPU-driven rendering."
+}

@@ -2283,11 +2283,22 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
 - [x] `examples/input-actions`: a ball rolled and jumped through actions, a rebinding menu kept in PlayerPrefs
 
 ### M11.e GPU-driven rendering
-- [ ] Static objects marked (`isStatic`) and batched once
-- [ ] Indirect draws: instance data in storage buffers, one draw per mesh and material
-- [ ] GPU frustum culling in a compute pass writing the indirect arguments
+Today (read 2026-12-01): every frame `WorldViews::views` rebuilds a `MeshInstance` per renderer per view, and
+`render_views` filters, frustum-culls, sorts by (mesh, material, ...) and builds a ~200-byte instance record for every
+visible mesh on the CPU, then uploads them all; consecutive equal instances become one instanced `draw_indexed`. The
+per-object CPU work, not the draw count, is what grows. Steps:
+- [x] `examples/draw-calls`: 40,000 static blocks, 2,000 movers, 16 materials (`-- --blocks N --movers N`), frame time on screen
+- [ ] Measure it (`--bench`, `PLATYPUS_PROFILE=1`, `PLATYPUS_WORLD_TIMES=1`): where a frame goes at 10k / 40k / 100k
+- [ ] Interim CPU win: cull and build instance records on the worker pool (`par_map` over the sorted list; skinned
+  meshes stay in turn: the bone pack is not shared)
+- [ ] Persistent instances: the renderer keeps instance records by renderer id across frames (`render_sync` already
+  sends only changes); `WorldView` carries changes, not every instance; a record splits into the transform (often
+  changing) and the material part (rarely)
+- [ ] GPU instance buffer updated by dirty ranges; static renderers (`isStatic`, Unity's static flag) never re-sent
+- [ ] Compute frustum culling per view writing a compacted visible list and `draw_indexed_indirect` arguments per
+  (mesh, material) batch (wgpu `INDIRECT_FIRST_INSTANCE`, or the batch base in a storage offset where it is missing)
+- [ ] Shadow passes cull and draw through the same buffers with each light's frusta
 - [ ] Builds on the planned Hi-Z occlusion culling (M5.c)
-- [ ] `examples/draw-calls`: tens of thousands of objects, draw count and frame time
 
 ### M11.f Generated LODs
 - [ ] Mesh simplification at cook time (meshopt), LOD levels written with the cooked model, used by `LODGroup` without hand-made
