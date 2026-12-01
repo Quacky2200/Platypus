@@ -27,6 +27,11 @@ v.parameters;                                  // ["intensity", "smoothness", "r
 | `effect`, `enabled`, `order`, `camera`, `isValid`, `parameters` | Properties. `camera` is `Camera \| null`. |
 | `setFloat` / `getFloat`, `setColor` / `getColor`, `setVector(name, x, y?, z?, w?)` | Parameters by name; a name the pass lacks is logged. A float uses the first component, a `vec2` / `vec3` the first two / three. |
 | `passes`, `usesDepth` | For custom shaders: how many times it runs (1 to 4) and whether it reads depth. |
+| `hdr` | Off by default. On, the pass runs on the HDR picture before bloom, exposure and tonemapping (see below). |
+
+**HDR passes.** A pass with `hdr` set sees linear light that can exceed 1 (times the pre-exposure in the HD
+pipeline), so a glow it adds blooms and a grade it makes is tonemapped with the rest. HDR passes run before
+bloom; the others run as described next.
 
 Passes run after bloom, exposure, tonemapping and FXAA, so on the colours the screen shows, and before any UI
 is drawn over the world. A camera's passes are its own and those aimed at every camera; each runs over that
@@ -88,6 +93,12 @@ left out; the other passes still run.
   `WorldView::post`, the frame goes through the post path (the HDR texture, as with bloom or grading), the
   graded (and FXAA'd) picture lands in `PostChain::input`'s texture (target format), `PostChain::encode` runs
   the passes and the last one draws into the target.
+- **HDR stage.** `render_views` keeps two chains: `chain` (the tonemapped passes) and `hdr_chain` (passes whose
+  `PostShader::hdr` is set, `with_hdr`). `PostChain::encode_hdr` copies the HDR texture into the chain's
+  ping-pong textures with a first blit pass, runs the HDR passes, and the last one writes back into the HDR
+  texture; the bloom pass is encoded after it. `encode` runs the others as before; both go through
+  `encode_stage`. Depth and normals are resolved once a frame for both stages (`geo_frame`). Test `M11-HDR-01`;
+  `examples/postfx` moves the ripple to the HDR stage with H.
 - **Ping-pong.** Two textures of the target's size and format. A step reads one and draws into the other; a
   view that is only part of the target first copies the picture across and draws into its rectangle (scissor).
   The last step draws into the target itself when it covers all of it, else a copy follows. Uniforms (parameters,
@@ -104,7 +115,7 @@ left out; the other passes still run.
 
 ## Limits
 
-- Effects see the screen-referred picture (after tonemapping), not HDR: no bloom-style effect over HDR yet.
+- Effects see the screen-referred picture (after tonemapping) unless `hdr` is set.
 - Depth is the opaque (and see-through) meshes' depth buffer: see-through surfaces write none, so the glass
   and fog volumes are not in `scene_depth`.
 - Outlines have no per-object opt-out (layers) yet, and there is no toon material.

@@ -117,6 +117,7 @@ window composes), a glyph mask page that grows from 512 px (~3-5 MB), program bi
 of linking).
 
 Frame latency (`desired_maximum_frame_latency`) is 1 by default and 2 on DX12, where 1 made live
-resizing jitter. `PLATYPUS_FRAME_LATENCY` (1 or 2 only; more just adds input lag) overrides it. On
+resizing jitter. `PLATYPUS_PIPELINE_CACHE` names the folder of the driver pipeline cache (default: `pipeline-cache/` in the player's data
+folder; see `docs/world-rendering.md`). `PLATYPUS_FRAME_LATENCY` (1 or 2 only; more just adds input lag) overrides it. On
 Windows the window class background is set to black (in `platypus_platform`), so any area exposed by a
 resize before the next frame is black, not white.

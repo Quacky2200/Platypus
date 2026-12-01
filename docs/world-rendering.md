@@ -123,8 +123,8 @@ Two optional parts of a view, for the editor's Scene view. Both are left out of 
   to the near plane first. Two pipelines draw the same lines: depth `LessEqual` at full alpha, and
   `Greater` at 0.25 of the alpha, so a line behind a mesh shows faintly. Neither writes depth.
 
-Only the screen's last pass is the **final pass** (`render_views_with(..., final_pass)`): bloom, exposure,
-tonemapping and FXAA run there. Mirror, probe and render texture renders are ungraded and unsmoothed.
+Only the screen's last pass is the **final pass** (`render_views_with(..., final_pass)`): HDR post passes,
+bloom, exposure, tonemapping, FXAA and the other post passes run there, in that order. Mirror, probe and render texture renders are ungraded and unsmoothed.
 
 One quad storage buffer and one mesh-instance buffer hold every view's data. A uniform buffer holds a
 `GpuGlobals` per view (`view_proj`, background, shadow matrix and settings), picked with a dynamic
@@ -262,7 +262,21 @@ A shader file may define three things, and the ones it leaves out get defaults:
 The renderer API is `WorldRenderer::set_shader(gpu, id, source, path)` (returns the properties or the
 error text), `remove_shader`, `set_material(gpu, id, shader, bytes)` and `remove_material`. A
 `MeshInstance` names its material with `material` (0 is the standard shader), and `MaterialKey.custom`
-keeps the bind groups apart. Pipelines are keyed by (shader, format, samples) and made on first use.
+keeps the bind groups apart. Pipelines are keyed by (shader, format, samples). `set_shader` builds the new
+shader's pipelines for every target already in use, so they are not made when it first shows.
+
+**Pipeline cache and warm-up.** [pipeline_cache.rs](../crates/platypus_render/src/world/pipeline_cache.rs)
+(`set_folder`, `open`, `save`) keeps the driver's pipeline cache (Vulkan, where the device offers
+`PIPELINE_CACHE`) in a file per GPU, named by `wgpu::util::pipeline_cache_key` and written by temp file and
+rename. `WorldRenderer::new` opens it; the mesh pipelines and `ShadowPipelines` are built through it.
+`save_pipeline_cache` writes it back, `built_pipelines` counts what was built, and `warm_up(gpu, format,
+samples)` builds the standard shader's set and every custom shader's. The app sets the folder to the player's
+data folder `pipeline-cache/` or `PLATYPUS_PIPELINE_CACHE` (screenshot and bench runs have no prefs folder, so
+only the variable gives them one). `lazy_world.rs` warms up the HDR format when it builds the renderer, and
+`frame_drawn` writes the cache at frame 60 and every 300 frames when more pipelines were built. It is not made at
+cook time: a cache belongs to one GPU and driver. On `examples/shaders` (RTX 4050, Vulkan) the first frame took
+8.6 s cold and 0.42 s with the file; with the driver's own shader cache warm it is the same either way. Test
+`M11-PSO-01`.
 Shadow casters of a custom shader always take the cut-out way (bind group 1), on the CPU-culled and
 GPU-culled paths, so `vertex` and the surface's alpha shape the shadow too.
 
@@ -490,7 +504,7 @@ has it, `FxaaPass` runs over the finished, tonemapped image: it finds edges by g
 and blends along them. It is cheaper than MSAA and smooths texture and shading edges too, a little
 blurrier. Its textures are cached per size.
 
-**Post-process passes.** After FXAA, a view's `WorldView::post` (scripts' `PostProcess` passes: built-in effects
+**Post-process passes.** Passes marked `hdr` run on the HDR picture before bloom. After FXAA, a view's `WorldView::post` (scripts' `PostProcess` passes: built-in effects
 or their own WGSL) run over its part of the picture, with depth and normals available; see
 [postprocessing.md](postprocessing.md). With any pass present the frame takes the HDR path like bloom, the world
 pass keeps its depth buffer when a pass reads it, and the chain ping-pongs between two target-format textures
