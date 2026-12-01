@@ -439,6 +439,13 @@ Limits: no loading by GUID; a changed data file is not hot reloaded; references 
 them, are not resolved; a script hot reload brings the objects back but not the path cache. Tests `M11-DAT-01`, `M11-DAT-02`;
 `examples/data-assets` (weapons and enemies in `data/*.json`) is the manual check.
 
+## Save games
+
+`SaveGame` writes the loaded scenes (as `Scene.toJSON` gives them) and a data string of the game's into a slot file, and loads
+them back. Loading a save with scenes is like a single-mode scene load: the saved scenes replace the loaded ones, and objects
+kept with `dontDestroyOnLoad` stay. `SaveGame.saveData` keeps only the data and leaves scenes alone when loaded. See
+[platypus-api.md](platypus-api.md#save-games-savegame).
+
 ## Limits
 
 - Hot reload saves every scene before the swap and rebuilds them in the new runtime

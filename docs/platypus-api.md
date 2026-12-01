@@ -107,6 +107,48 @@ passes it (`GameObject.setParent(parent, keepWorld = true)` is declared this way
 `DataAssets` (`load`, `get`, `fromJSON`, `isLoaded`, `unload`, `loaded`, `toJSON`) keeps typed data in prefab files; see
 [scene-and-objects.md](scene-and-objects.md#data-assets).
 
+### Save games (`SaveGame`)
+
+`SaveGame` (`platypus_scenes::save_game`) keeps save slots. A save is one JSON document:
+`{"format":"platypus.save","version":2,"saved":1764612345.6,"data":"..","scenes":[..]}`. `version` is the game's save version
+(`SaveGame.version`, 1 unless the game sets it), `saved` is seconds since 1970, `data` is a string the game chooses (JSON, say)
+and `scenes` holds each loaded scene as `Scene.toJSON` gives it, the active one first.
+
+Slots are files, `saves/<slot>.json`, in the player's data folder beside `prefs.json` (`platypus_app` sets the folder at start).
+A file is written to a temporary name and renamed, so a crash leaves the old save. A slot name keeps letters, digits, `-` and
+`_`; other characters become `_`. Without a folder (screenshot and bench runs, tests) slots are kept in memory.
+
+- `save(slot, data)` saves the scenes and `data`; `saveData(slot, data)` saves `data` only, for a game that rebuilds its world
+  from its own data. Both return false (with a log line) when the slot can't be written.
+- `load(slot)` returns false when there is no save or it isn't one. Its scenes, if it has any, replace the loaded ones like a
+  single-mode scene load (the first becomes active; objects kept with `dontDestroyOnLoad` stay). A save from `saveData` has no
+  scenes, so loading it leaves the scenes alone. Either way `SaveGame.data` is the loaded `data`.
+- `loadText(text)` loads a save's text instead of a slot. `read(slot)` gives a slot's text ("" for none).
+- `versionOf(slot)` and `savedAt(slot)` (0 for none), `exists(slot)`, `slots()` and `delete(slot)` (whether there was one).
+- `version` (and its setter) is the version written into new saves. `data` is the data of the save last loaded ("" before any).
+
+`load` does not migrate: a save older than `SaveGame.version` loads as it is. To migrate, read the text, check
+`versionOf(slot)`, change the document in the game, and pass the result to `loadText`.
+
+```ts
+SaveGame.version = 2;
+SaveGame.saveData("slot1", JSON.stringify({ wave, weapon }));   // F5
+if (SaveGame.exists("slot1")) {
+  let text = SaveGame.read("slot1");
+  if (SaveGame.versionOf("slot1") < 2) {
+    const doc = JSON.parse(text);
+    const old = JSON.parse(doc.data);
+    doc.data = JSON.stringify({ ...old, weapon: old.weapon ?? 0 });
+    doc.version = 2;
+    text = JSON.stringify(doc);
+  }
+  SaveGame.loadText(text);
+  const { wave, weapon } = JSON.parse(SaveGame.data);          // F9
+}
+```
+
+Tests `M11-SAV-*`; `examples/data-assets` saves on F5 and loads on F9.
+
 The loader does not know component classes. `platypus_kinds` is a per-thread registry of *kinds* (`create`, `on`, `save`, `load`,
 `awake`, `object`, `destroy` over raw `u64` handles). A kind may also say what its fields are for the editor's Inspector:
 `register_fields(kind, Vec<FieldDoc>)` (`FieldDoc`: `name`, `ty` such as `f64`, `bool`, `string`, `enum:a|b|c`, `color`, `v3`,
