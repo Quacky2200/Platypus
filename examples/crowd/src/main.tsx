@@ -9,7 +9,8 @@
 // `cullingMode`) and frustum culling (what the cameras see of the blocks): view 4 looks at
 // block B only, so block A is entirely off screen, its shadows included.
 // Keys: 1-4 views (street level on A, over A, both blocks, over B), 5-9 figures per block
-// (50, 100, 250, 500, 1000), M the animators' culling mode.
+// (50, 100, 250, 500, 1000), M the animators' culling mode, B figures playing a baked walk instead
+// (`VertexAnimation`: no bones or Animators, animated in their vertex shaders).
 
 /** Figures per block, on keys 5-9. */
 const COUNTS = [50, 100, 250, 500, 1000];
@@ -40,7 +41,7 @@ const THINK_EVERY = 6;
 const WALK_SPEED = 1.35;
 const JOG_SPEED = 4;
 
-const state = { view: 0, count: START_COUNT, mode: 0 };
+const state = { view: 0, count: START_COUNT, mode: 0, baked: false };
 let refreshHud = () => {};
 /** The running scene, for the HUD. */
 let crowd: Crowd | null = null;
@@ -111,7 +112,8 @@ function wrapHalf(v: number): number {
 
 interface Walker {
   go: GameObject;
-  animator: Animator;
+  /** Its Animator, or none for a figure playing the baked walk (key B). */
+  animator: Animator | null;
   /** The body (the figure has two skinned parts): its `isVisible` stands for the figure. */
   body: SkinnedMeshRenderer | null;
   /** How far round the ring, 0..1, and which way: +1 anticlockwise, -1 clockwise. */
@@ -319,7 +321,38 @@ class Crowd extends Component {
         { motion: clip("Jog_Fwd_Loop"), threshold: JOG_SPEED, timeScale: JOG_SPEED / 5.36 },
       ],
     });
+    // The walk baked into every vertex of each part, for the figures of key B: played in their
+    // vertex shaders, with no bones or Animator. Baked from a copy kept out of sight.
+    const source = model.instantiate({ position: new Vector3(0, -50, 0) });
+    source.getComponent(Animation)?.destroy();
+    const parts: SkinnedMeshRenderer[] = [];
+    skinned(source, parts);
+    this.baked = parts.map((p) => ({
+      mesh: p.mesh,
+      material: p.material,
+      walk: VertexAnimation.bake(source, p, clip("Walk_Loop"), 30),
+    }));
     this.model = model;
+  }
+
+  private baked: { mesh: Mesh; material: Material; walk: VertexAnimation }[] = [];
+
+  /** A figure playing the baked walk (key B): a mesh renderer per part, each at the figure's own pace and step. */
+  private spawnBaked(go: GameObject, cruise: number, myMain: Material, myJoints: Material) {
+    const [main, joints] = this.model!.materials;
+    const step = Random.value;
+    for (const b of this.baked) {
+      const part = new GameObject("Part");
+      part.transform.setParent(go.transform, false);
+      part.addComponent(MeshRenderer, {
+        mesh: b.mesh,
+        material: b.material === joints ? myJoints : b.material === main ? myMain : b.material,
+        vertexAnimation: b.walk,
+        // The walk clip's stride matches 0.97 m/s.
+        vertexAnimationSpeed: cruise / 0.97,
+        vertexAnimationOffset: step * Math.max(b.walk.length, 0.1),
+      });
+    }
   }
 
   /** A figure on block `b` at a random place, lane and pace. */
@@ -330,19 +363,28 @@ class Crowd extends Component {
     const lane = (dir > 0 ? 0 : LANES / 2) + Math.floor(Random.value * (LANES / 2));
     const jogger = Random.value < 0.1;
     const cruise = jogger ? Random.range(3.6, 4.4) : Random.range(1.05, 1.65);
-    const go = model.instantiate({ position: b.centre });
-    go.getComponent(Animation)?.destroy();
-    const [main, joints] = model.materials;
     const myMain = this.mains[Math.floor(Random.value * this.mains.length)]!;
     const myJoints = this.joints[Math.floor(Random.value * this.joints.length)]!;
-    const parts: SkinnedMeshRenderer[] = [];
-    skinned(go, parts);
-    for (const p of parts) p.material = p.material === joints ? myJoints : p.material === main ? myMain : p.material;
-    const animator = go.addComponent(Animator, { controller: this.controller! });
-    animator.cullingMode = MODES[state.mode]!;
-    animator.setFloat("speed", cruise);
-    animator.play("Locomotion", Random.value);
-    const w: Walker = { go, animator, body: parts[0] ?? null, u: Random.value, dir, d: laneOffset(lane), lane, cruise, want: cruise, speed: cruise, pause: 0, a: 0 };
+    let go: GameObject;
+    let animator: Animator | null = null;
+    let body: SkinnedMeshRenderer | null = null;
+    if (state.baked) {
+      go = new GameObject("Baked walker", { position: b.centre });
+      this.spawnBaked(go, cruise, myMain, myJoints);
+    } else {
+      go = model.instantiate({ position: b.centre });
+      go.getComponent(Animation)?.destroy();
+      const [main, joints] = model.materials;
+      const parts: SkinnedMeshRenderer[] = [];
+      skinned(go, parts);
+      for (const p of parts) p.material = p.material === joints ? myJoints : p.material === main ? myMain : p.material;
+      animator = go.addComponent(Animator, { controller: this.controller! });
+      animator.cullingMode = MODES[state.mode]!;
+      animator.setFloat("speed", cruise);
+      animator.play("Locomotion", Random.value);
+      body = parts[0] ?? null;
+    }
+    const w: Walker = { go, animator, body, u: Random.value, dir, d: laneOffset(lane), lane, cruise, want: cruise, speed: cruise, pause: 0, a: 0 };
     // A touch of height variety, so the crowd isn't all one size.
     go.transform.localScale = Vector3.one.scale(Random.range(0.92, 1.08));
     this.move(b, w, 0);
@@ -374,9 +416,15 @@ class Crowd extends Component {
         refreshHud();
       }
     }
+    // B: the figures play the baked walk (or go back to Animators); they are made again.
+    if (input.getKeyDown("KeyB") && this.baked.every((p) => p.walk.isBaked)) {
+      state.baked = !state.baked;
+      for (const b of this.blocks) while (b.walkers.length > 0) b.walkers.pop()!.go.destroy();
+      refreshHud();
+    }
     if (input.getKeyDown("KeyM")) {
       state.mode = (state.mode + 1) % MODES.length;
-      for (const b of this.blocks) for (const w of b.walkers) w.animator.cullingMode = MODES[state.mode]!;
+      for (const b of this.blocks) for (const w of b.walkers) if (w.animator) w.animator.cullingMode = MODES[state.mode]!;
       refreshHud();
     }
     this.populate();
@@ -498,7 +546,7 @@ class Crowd extends Component {
     const t = w.go.transform;
     t.position = new Vector3(b.centre.x + at.x, PAVE, b.centre.z + at.z);
     t.rotation = Quaternion.euler(0, (Math.atan2(hx, hz) * 180) / Math.PI, 0);
-    w.animator.setFloat("speed", w.speed);
+    w.animator?.setFloat("speed", w.speed);
   }
 
   /** Frame times from the real clock; every quarter second the HUD counts what was seen. */
@@ -565,6 +613,7 @@ function Hud() {
         <Row label="View" value={VIEWS[state.view]!.name} keyName="1-4" />
         <Row label="Per block" value={`${COUNTS[state.count]} figures`} keyName="5-9" />
         <Row label="Animator culling" value={MODE_NAMES[state.mode]!} keyName="M" />
+        <Row label="Animation" value={state.baked ? "Baked walk (vertex animation)" : "Animators"} keyName="B" />
         <box style={{ flexDirection: "row", marginTop: 4 }}>
           <Cell text="Block" head width={60} />
           <Cell text="Figures" head width={70} />
@@ -576,15 +625,15 @@ function Hud() {
           <box key={r.name} style={{ flexDirection: "row" }}>
             <Cell text={r.name} width={60} />
             <Cell text={`${r.total}`} width={70} />
-            <Cell text={`${r.seen}`} width={70} />
-            <Cell text={`${r.animated}`} width={80} />
-            <Cell text={`${r.total - r.seen}`} width={70} />
+            <Cell text={state.baked ? "-" : `${r.seen}`} width={70} />
+            <Cell text={state.baked ? "on GPU" : `${r.animated}`} width={80} />
+            <Cell text={state.baked ? "-" : `${r.total - r.seen}`} width={70} />
           </box>
         ))}
         <Row label="Meshes" value={`${RenderStats.meshes} drawn, ${RenderStats.culledMeshes} culled`} keyName="" />
         <Row label="Shadows" value={`${RenderStats.shadowCasters} casters, ${RenderStats.shadowMaps} maps`} keyName="" />
         <text style={{ color: "#6f7a8c", fontSize: 12, marginTop: 4 }}>
-          1-4 views · 5-9: 50 / 100 / 250 / 500 / 1000 per block · M culling mode
+          1-4 views · 5-9: 50 / 100 / 250 / 500 / 1000 per block · M culling mode · B baked walk
         </text>
       </box>
     </box>

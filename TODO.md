@@ -2407,7 +2407,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
   skinning saved
 - [ ] Compute skinning that pays: compact skinned vertices (positions alone for shadow passes, packed normals), and
   turning it on by itself where passes are many (point lights' six faces, mirrors)
-- [ ] Animation instancing / baked vertex animation textures for crowds
+- [x] Animation instancing / baked vertex animation textures for crowds: `VertexAnimation.bake(root, skinnedRenderer, clip,
+  fps)` (the host poses `root` with the clip frame by frame and skins the renderer's mesh on the CPU, relative to `root`:
+  `platypus_app/src/vertex_bake.rs`; it waits for a model still loading); the frames go into one float texture all bakes
+  share (`platypus_render/src/world/vertex_animation.rs`, group 0 binding 7), and a `MeshRenderer` with `vertexAnimation`,
+  `vertexAnimationSpeed`, `vertexAnimationOffset` plays one in its mesh, depth and shadow vertex shaders (two frames
+  blended by game time): no bones, no Animator, nothing per frame on the CPU, in the shared list and the GPU cull.
+  `examples/crowd` key B: 2000 walkers took 4.4 to 4.6 ms a frame baked against 34 to 40 ms with Animators (script and
+  sync 0.07 against 13 to 14 ms; RTX 4050, plugged in) (`M11-VAT-01`)
+- [ ] Baked animation follow-ups: speed changes that keep the phase (now fixed at spawn), several clips per bake with
+  blends, baked tangents for normal maps, bakes saved with scenes (an asset kind) and at cook time
 
 ### M11.i Features most games expect (not elsewhere in TODO)
 - [ ] Animation: IK (two-bone, look-at, FABRIK), ragdolls (builder, animation to physics blend), humanoid retargeting, sprite

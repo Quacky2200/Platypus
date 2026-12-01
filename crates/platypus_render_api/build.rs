@@ -198,6 +198,16 @@ fn type_of(key: &str) -> Ty {
             r#"asset_handle(v, "Texture").map(|h| h as u32)"#,
             "TextureRef(0)",
         ),
+        "vertex_animation" => ty(
+            "u32",
+            "VertexAnimationRef",
+            "VertexAnimationRef(d.F)",
+            "VertexAnimationRef",
+            "d.F = v.0",
+            r#"asset_ref("VertexAnimation", u64::from(d.F))"#,
+            r#"asset_handle(v, "VertexAnimation").map(|h| h as u32)"#,
+            "VertexAnimationRef(0)",
+        ),
         "mesh" => ty(
             "u32",
             "MeshRef",
@@ -272,6 +282,7 @@ fn handle_decl(k: &str) -> Option<&'static str> {
         "mesh" => "Mesh = MeshRef",
         "material" => "Material = MaterialRef",
         "sprite" => "Sprite = SpriteRef",
+        "vertex_animation" => "VertexAnimation = VertexAnimationRef",
         _ => return None,
     })
 }
@@ -324,7 +335,7 @@ fn default_lit(t: &str, d: &Dv) -> String {
             let n = nums(d);
             format!("V3 {{ x: {}, y: {}, z: {} }}", n[0], n[1], n[2])
         }
-        "texture" | "mesh" | "material" | "sprite" => "0".into(),
+        "texture" | "mesh" | "material" | "sprite" | "vertex_animation" => "0".into(),
         "object" => "None".into(),
         "bool" => match d {
             Dv::Bool(b) => b.to_string(),

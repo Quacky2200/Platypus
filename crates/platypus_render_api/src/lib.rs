@@ -52,6 +52,7 @@ mod models;
 mod postfx;
 mod render_settings;
 mod resources;
+mod vertex_animation;
 mod visibility;
 
 pub use effects::*;
@@ -60,6 +61,7 @@ pub use models::*;
 pub use postfx::*;
 pub use render_settings::*;
 pub use resources::*;
+pub use vertex_animation::*;
 pub(crate) use visibility::is_visible;
 pub use visibility::{RendererId, set_seen_renderers, watched_renderers};
 
@@ -164,6 +166,7 @@ pub fn reset() {
     models::reset_models();
     visibility::reset_visibility();
     material_assets::reset();
+    vertex_animation::reset_vertex_animations();
 }
 
 /// The manifests of this crate's script API, for the compiler.
@@ -176,6 +179,7 @@ pub fn manifests() -> Vec<String> {
     all.extend(effects::effect_manifests());
     all.extend(models::model_manifests());
     all.extend(postfx::postfx_manifests());
+    all.push(vertex_animation::vertex_animation_api::MANIFEST.to_json());
     all
 }
 

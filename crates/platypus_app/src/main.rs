@@ -68,6 +68,7 @@ mod stop_signal;
 pub(crate) mod sync_profile;
 mod ui_frame;
 mod ui_inspector;
+mod vertex_bake;
 mod video_prompt;
 mod voice_host;
 mod web_host;
@@ -886,6 +887,12 @@ fn apply_world_view(
                 world.set_mesh(gpu, id, &data);
             }
             None => world.remove_mesh(id),
+        }
+    }
+    // Baked vertex animations after the meshes they belong to.
+    for (id, mesh, data) in view.vertex_animation_uploads.drain(..) {
+        if !world.set_vertex_animation(gpu, id, mesh, &data) {
+            tracing::warn!("vertex animation {id}: it doesn't fit, or it isn't valid");
         }
     }
     for upload in view.shaders.uploads.drain(..) {

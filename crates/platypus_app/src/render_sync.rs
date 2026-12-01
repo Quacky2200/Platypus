@@ -72,6 +72,11 @@ struct Cache {
     cloths: HashMap<u32, f64>,
     /// Inverse bind poses of model meshes (flat, 16 per bone), by mesh id.
     bindposes: HashMap<u32, Vec<f64>>,
+    /// Vertex animations asked for whose model isn't there yet (`vertex_bake.rs`).
+    bakes: Vec<(
+        platypus_render_api::VertexAnimationRef,
+        platypus_render_api::VertexAnimationInfo,
+    )>,
     settings_version: Option<u64>,
     /// The `PostProcess` registry's version as last sent.
     post_version: Option<u64>,
@@ -670,7 +675,7 @@ fn components(
                     || (d.clone(), m.clone()),
                     |views| {
                         let custom = custom_material(views, root, d.material, m);
-                        let renderer = renderer(
+                        let mut renderer = renderer(
                             object,
                             d.mesh,
                             m,
@@ -678,6 +683,14 @@ fn components(
                             &d.shadow_casting_mode,
                             d.contribute_gi,
                         )?;
+                        // A baked vertex animation it plays (`VertexAnimation`).
+                        renderer.extras.vertex_animation = (d.vertex_animation != 0).then(|| {
+                            platypus_render::VertexAnimationPlay {
+                                id: d.vertex_animation,
+                                speed: fin(d.vertex_animation_speed, 1.0),
+                                offset: fin(d.vertex_animation_offset, 0.0),
+                            }
+                        });
                         views.set_renderer(r.0, renderer, None);
                         Ok(())
                     },
@@ -1543,6 +1556,35 @@ fn resources(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) {
                     Ok(None) => {}
                     Err(e) => model_ready(scene, m, &src, Err(e)),
                 }
+            }
+        }
+    }
+    // Vertex animations asked for (and ones waiting for their model): baked now.
+    let mut waiting = cache(|c| std::mem::take(&mut c.bakes));
+    waiting.extend(platypus_render_api::take_bakes());
+    for (r, info) in waiting {
+        let made = crate::vertex_bake::bake(
+            &info,
+            scene,
+            |mesh| views.mesh_data.get(&mesh).cloned(),
+            |mesh| {
+                if mesh >= ENGINE_IDS {
+                    cache(|c| c.bindposes.get(&mesh).cloned()).unwrap_or_default()
+                } else {
+                    platypus_render_api::read_mesh_info(MeshRef(mesh), |i| i.bindposes.clone())
+                        .unwrap_or_default()
+                }
+            },
+        );
+        match made {
+            Ok(Some((mesh, data))) => {
+                platypus_render_api::baked(r, data.frames, "");
+                views.vertex_animation_uploads.push((r.0, mesh, data));
+            }
+            Ok(None) => cache(|c| c.bakes.push((r, info))),
+            Err(e) => {
+                tracing::warn!("VertexAnimation.bake: {e}");
+                platypus_render_api::baked(r, 0, &e);
             }
         }
     }

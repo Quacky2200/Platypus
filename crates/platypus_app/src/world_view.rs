@@ -516,6 +516,8 @@ pub struct WorldViews {
     group_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::GroupBox>>,
     /// Script meshes to upload (`None`: remove), applied by the app before drawing.
     pub mesh_uploads: Vec<(u32, Option<MeshData>)>,
+    /// Baked vertex animations for the renderer: id, mesh, frames (`vertex_bake.rs`).
+    pub vertex_animation_uploads: Vec<(u32, u32, platypus_render::VertexAnimationData)>,
     /// Every script and model mesh's data, for mesh colliders (`MeshCollider.sharedMesh`).
     pub mesh_data: HashMap<u32, MeshData>,
     /// Model meshes and textures get engine ids from here.
@@ -608,6 +610,7 @@ impl Default for WorldViews {
             mesh_boxes: Default::default(),
             group_boxes: Default::default(),
             mesh_uploads: Vec::new(),
+            vertex_animation_uploads: Vec::new(),
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
             loads: loads::Loads::default(),
