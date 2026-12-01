@@ -353,10 +353,15 @@ unreadable or outside the folder) rejects the promise. Bundled data
 (`import level from "./level.scene.json"`) needs no read.
 
 In compiled games `loadSceneAsync(path, mode)` and `Prefab.load(path)` are promises too: the program asks
-(`platypus_scenes::request_load` / `request_prefab`), the host reads the file from the game folder in the same
-tick (`Native::load_requested_scenes`), the scene loads (its `path` is set before `onSceneLoaded` runs) and
-the promise resolves; any failure (missing file, bad JSON, path outside the folder) rejects with an `Error`
-(`onSceneLoadFailed` natively). Code after the `await` runs in that tick.
+(`platypus_scenes::request_load` / `request_prefab`), the host reads the file from the game folder on the worker pool
+(`platypus_jobs::Background`, `scene_files.rs`; `Native::load_requested_scenes`). The frame that finds a file read
+builds the scene or prefab on the game thread (`finish_load` / `finish_prefab`): its `path` is set before
+`onSceneLoaded` runs and the promise resolves. Scenes finish in the order they were asked for (two `single` loads
+end on the later one); prefabs finish as they are read. A request is read once. The JSON parse and the building of
+objects still run on the game thread. Any failure (missing file, bad JSON, path outside the folder) rejects with an
+`Error` (`onSceneLoadFailed` natively). In a window the `await` may therefore settle a frame or more later. In
+screenshot, bench and headless runs every read is waited for (`world_view::loads::blocking()`), so code after the
+`await` runs in the tick that asked. The `startScene` of `project.json` goes through the same request.
 
 **DontDestroyOnLoad.** `GameObject.dontDestroyOnLoad(go)` moves the root of `go` to a scene of that
 name. A `single` load leaves it alone, and it isn't counted in `sceneCount`.

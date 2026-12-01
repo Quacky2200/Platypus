@@ -203,7 +203,7 @@ kinds (`{"$ref":"GameObject","object":raw}`, `{"$ref":"Component","kind","handle
 rotation, parent })` and `prefab.instantiate({..})` onto the numeric `SceneManager.instantiate` / `Prefab.instantiate`.
 
 Differences: the components of one object are saved kind by kind, not in the order they were added; `loadSceneAsync` is a host
-request (`request_load` / `take_load_requests` / `finish_load`); scene events are read with `take_events()` until closure APIs
+request (`request_load` / `take_load_requests` / `finish_load`), its file read on the worker pool; scene events are read with `take_events()` until closure APIs
 exist; compiled programs do not keep state across a hot reload (they restart); `$asset`, `Material` and `Texture` values are not
 loaded yet.
 
@@ -453,7 +453,7 @@ bundle (`build/game.js`) is refused.
   - *Physics.* `fixed_tick` calls `platypus_physics_api::step()` (it writes body poses into the scene) and `dispatch_physics`.
   - *Audio.* `AudioCommand`s go to the mixer through `audio_op` (`Load` reads the file, the others `to_op()`); the mixer's finished sounds go back as `audio::ended` (`onEnded`, `AudioSource` state); `AudioSource` / `AudioListener` follow their objects in `pre_render`.
   - *Window and settings.* The window, `Screen`, quality levels and cursor are `native_render.rs`. `Application` requests (target frame rate, run in background, quit) and focus / pause (`onApplicationFocus` / `Pause`, `Application.onFocusChanged`) are applied. `PlayerPrefs` start from the saved prefs and their changes are written back. The manifest's `Application` info, layer names, quality levels and asset GUIDs are set by `native_pump::configure_engine`, before the program's top level, again after a reload.
-  - *Scenes and assets.* `SceneManager.loadSceneAsync` requests are read from the game folder (`Native::set_root`), scene events are dispatched after every call into the program, `platypus.startScene` loads at start, `Assets.onChanged` runs when the asset watcher reloads files. `register(.., { spawn: false })` is read from the source text (the compiler erases `register`).
+  - *Scenes and assets.* `SceneManager.loadSceneAsync` requests are read from the game folder (`Native::set_root`) on the worker pool and built on the game thread once read (in order for scenes), scene events are dispatched after every call into the program, `platypus.startScene` loads at start, `Assets.onChanged` runs when the asset watcher reloads files. `register(.., { spawn: false })` is read from the source text (the compiler erases `register`).
   - *Exit.* `App::drop` clears the panel reconcilers (`native_render::clear_state`) and runs `Native::shutdown` (drops the program's closures and resets the engine state) while the program's heap is alive; thread-local destructors run in no fixed order and used to panic at exit.
   - *Still missing:* `onReload`, component references between components across a reload, model completion callbacks.
 
