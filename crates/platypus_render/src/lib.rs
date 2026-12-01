@@ -14,8 +14,8 @@ pub use world::{
     FogVolume, GizmoLine, Grading, HeightFog, Light, LightKind, MAX_CURVE_POINTS, MAX_FOG_VOLUMES,
     MISSING_TEXTURE, MaterialMaps, MeshData, MeshGlow, MeshInstance, Metering, Mirror, POST_PARAMS,
     PRIMITIVE_BASE, PRIMITIVES, PipelineAsset, PostEffect, PostParamType, PostShader, Projection,
-    RENDER_TEXTURE_FORMAT, ReflectionProbe, RenderMode, ShadowQuality, Shadows, ShapeRun, Sky,
-    Stroke, TexelFormat, TextureData, TextureFilter, TextureWrap, Tonemapping, VolumetricFog,
-    WorldCamera, WorldQuad, WorldRenderer, WorldStats, WorldTexture, WorldView, in_mask, mip_chain,
-    primitive, primitive_id, tessellate_fill, viewport_size,
+    RENDER_TEXTURE_FORMAT, ReflectionProbe, RenderMode, ShadowQuality, Shadows, ShapeRun,
+    SharedMeshes, Sky, Stroke, TexelFormat, TextureData, TextureFilter, TextureWrap, Tonemapping,
+    VolumetricFog, WorldCamera, WorldQuad, WorldRenderer, WorldStats, WorldTexture, WorldView,
+    in_mask, mip_chain, primitive, primitive_id, tessellate_fill, viewport_size,
 };

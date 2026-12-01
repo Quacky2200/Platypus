@@ -613,6 +613,19 @@ pub struct WorldView {
     /// A deck of cloud drawn with the background (HDRP's cloud layer): behind everything, so
     /// distance fog doesn't hide it (`None`: none).
     pub clouds: Option<CloudLayer>,
+    /// Meshes the host keeps from frame to frame and shares between views (the ones it
+    /// shows are listed by place), drawn as if they were at the end of [`Self::meshes`].
+    pub shared: SharedMeshes,
+}
+
+/// Meshes kept across frames: the host changes only the entries whose renderer or object
+/// changed, and each view lists the ones it shows, instead of every view copying every mesh
+/// every frame.
+#[derive(Clone, Debug, Default)]
+pub struct SharedMeshes {
+    pub list: std::sync::Arc<Vec<MeshInstance>>,
+    /// The places in `list` this view shows, in drawing order.
+    pub shown: Vec<u32>,
 }
 
 /// A deck of cloud at an altitude, drawn with the background (HDRP's cloud layer): each pixel
@@ -896,6 +909,36 @@ const STROKE_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32, 3 => Float32x4];
 
 impl WorldView {
+    /// Every mesh of the view: its own, then the shared ones it shows.
+    pub fn all_meshes(&self) -> impl Iterator<Item = &MeshInstance> + Clone {
+        let list = &self.shared.list;
+        self.meshes
+            .iter()
+            .chain(self.shared.shown.iter().map(move |&i| &list[i as usize]))
+    }
+
+    /// How many meshes [`Self::all_meshes`] gives.
+    pub fn mesh_count(&self) -> usize {
+        self.meshes.len() + self.shared.shown.len()
+    }
+
+    /// The `i`th of [`Self::all_meshes`].
+    pub fn mesh_at(&self, i: usize) -> &MeshInstance {
+        match self.meshes.get(i) {
+            Some(m) => m,
+            None => &self.shared.list[self.shared.shown[i - self.meshes.len()] as usize],
+        }
+    }
+
+    /// The view with its shared meshes copied into [`Self::meshes`]: for the passes that
+    /// change a view's meshes (render textures, probes, mirrors).
+    pub fn flattened(&self) -> WorldView {
+        let mut v = self.clone();
+        v.meshes = self.all_meshes().cloned().collect();
+        v.shared = SharedMeshes::default();
+        v
+    }
+
     /// A view of nothing yet (add quads, meshes and lights).
     pub fn new(camera: WorldCamera, viewport: [f32; 4]) -> Self {
         Self {
@@ -922,6 +965,7 @@ impl WorldView {
             exposure_key: 0,
             precull: 0,
             clouds: None,
+            shared: SharedMeshes::default(),
         }
     }
 }
@@ -2058,7 +2102,7 @@ impl WorldRenderer {
         self.seen.clear();
         if views
             .iter()
-            .all(|v| v.meshes.iter().all(|m| m.visibility_key == 0))
+            .all(|v| v.all_meshes().all(|m| m.visibility_key == 0))
         {
             return;
         }
@@ -2071,7 +2115,7 @@ impl WorldRenderer {
                 .filter(|f| f.cull)
                 .and_then(|f| f.cull_distance())
                 .map(|d| cull::FogReach::new(&view.camera, d));
-            for m in view.meshes.iter().filter(|m| m.visibility_key != 0) {
+            for m in view.all_meshes().filter(|m| m.visibility_key != 0) {
                 let Some((lo, hi)) = self.world_box(view, m) else {
                     continue;
                 };
@@ -2508,8 +2552,7 @@ impl WorldRenderer {
         let mut casters_by_mask: Vec<(u32, Vec<Caster>)> = Vec::new();
         for &mask in &masks {
             let mut casters: Vec<Caster> = view
-                .meshes
-                .iter()
+                .all_meshes()
                 .filter(|m| self.meshes.contains_key(&m.mesh))
                 .filter(|m| m.cast_shadows && !m.blended() && in_mask(mask, m.layer))
                 .map(|m| (m, self.world_box(view, m)))
@@ -3101,6 +3144,20 @@ impl WorldRenderer {
         views: &[WorldView],
         textures: &[&wgpu::TextureView],
     ) {
+        // Render textures, probes and mirrors draw from changed copies of views: those frames
+        // copy the shared meshes into each view first.
+        let flat: Vec<WorldView>;
+        let views = if views.iter().any(|v| !v.shared.shown.is_empty())
+            && views.iter().any(|v| {
+                v.target_texture.is_some()
+                    || !v.probes.is_empty()
+                    || v.meshes.iter().any(|m| m.mirror.is_some())
+            }) {
+            flat = views.iter().map(WorldView::flattened).collect();
+            &flat[..]
+        } else {
+            views
+        };
         self.stats = WorldStats::default();
         self.post_time += self.grading.delta_time;
         self.post_frame = self.post_frame.wrapping_add(1);
@@ -3678,19 +3735,17 @@ impl WorldRenderer {
                 let b = mesh_table.get(&m.mesh)?;
                 sees_rigid(b, m).then(|| (key_of(m), i as u32))
             };
-            let mut opaque: Vec<(OpaqueKey, u32)> = if view.meshes.len() >= PARALLEL_INSTANCES {
+            let mut opaque: Vec<(OpaqueKey, u32)> = if view.mesh_count() >= PARALLEL_INSTANCES {
                 use platypus_jobs::rayon::prelude::*;
-                view.meshes
-                    .par_iter()
-                    .enumerate()
-                    .filter_map(rigid)
+                (0..view.mesh_count())
+                    .into_par_iter()
+                    .filter_map(|i| rigid((i, view.mesh_at(i))))
                     .collect()
             } else {
-                view.meshes.iter().enumerate().filter_map(rigid).collect()
+                view.all_meshes().enumerate().filter_map(rigid).collect()
             };
             opaque.extend(
-                view.meshes
-                    .iter()
+                view.all_meshes()
                     .enumerate()
                     .filter(|(_, m)| m.bones.is_some() && !m.blended() && known(m) && sees(m))
                     .map(|(i, m)| (key_of(m), i as u32)),
@@ -3716,7 +3771,7 @@ impl WorldRenderer {
             let slotted: Vec<(&MeshInstance, f32)> = order
                 .iter()
                 .map(|&o| {
-                    let m = &view.meshes[opaque[o as usize].1 as usize];
+                    let m = view.mesh_at(opaque[o as usize].1 as usize);
                     (m, bone_slot(m))
                 })
                 .collect();
@@ -3762,8 +3817,7 @@ impl WorldRenderer {
                 Quad(&'a WorldQuad),
             }
             let mut items: Vec<(i32, f32, Item)> = view
-                .meshes
-                .iter()
+                .all_meshes()
                 .filter(known)
                 .filter(|m| m.blended())
                 .filter(|m| sees(m))
@@ -3890,7 +3944,7 @@ impl WorldRenderer {
                 .chain(blended.iter().filter(|(mesh, _)| *mesh).map(|(_, r)| r))
                 .map(|r| r.range.len())
                 .sum::<usize>();
-            let all_meshes = view.meshes.iter().filter(known).count();
+            let all_meshes = view.all_meshes().filter(known).count();
             let drawn_quads = blended
                 .iter()
                 .filter(|(mesh, _)| !*mesh)

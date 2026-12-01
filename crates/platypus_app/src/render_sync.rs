@@ -1738,8 +1738,8 @@ mod tests {
         scene.scene.update_world();
         let v = views.views(&scene, (200, 100), &[]);
         assert_eq!(v.len(), 1, "one camera");
-        assert_eq!(v[0].meshes.len(), 1);
-        assert_eq!(v[0].meshes[0].color, [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(v[0].mesh_count(), 1);
+        assert_eq!(v[0].mesh_at(0).color, [1.0, 0.0, 0.0, 1.0]);
         assert_eq!(v[0].lights.len(), 1);
     }
 

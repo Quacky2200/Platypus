@@ -28,6 +28,7 @@ use crate::particles::{self, ParticleSystem};
 mod bake;
 pub mod loads;
 mod lod_bounds;
+mod shared;
 
 #[derive(Clone, Debug)]
 struct Camera {
@@ -512,6 +513,8 @@ pub struct WorldViews {
     model_ids: crate::models::EngineIds,
     /// Textures and models loading on the worker pool.
     loads: loads::Loads,
+    /// Simple mesh renderers' instances, kept across frames (`world_view/shared.rs`).
+    shared: std::cell::RefCell<shared::SharedStore>,
     /// Models by file (asset key): the path scripts gave and the engine ids they got.
     model_files: HashMap<String, (String, Vec<u32>)>,
     /// Textures loaded from files: their file (asset key) and op arguments, by id.
@@ -598,6 +601,7 @@ impl Default for WorldViews {
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
             loads: loads::Loads::default(),
+            shared: Default::default(),
             model_files: HashMap::new(),
             texture_files: HashMap::new(),
             texture_uploads: Vec::new(),
@@ -1148,6 +1152,7 @@ impl WorldViews {
             }
             Kind::Renderer => {
                 self.renderers.remove(&id);
+                self.shared.get_mut().mark_changed(id);
                 self.skins.remove(&id);
             }
             Kind::Sprite => {
@@ -1181,6 +1186,7 @@ impl WorldViews {
         self.lights.clear();
         self.fog_volumes.clear();
         self.renderers.clear();
+        self.shared.get_mut().clear();
         self.skins.clear();
         self.sprites.clear();
         self.strokes.clear();
@@ -1234,6 +1240,7 @@ impl WorldViews {
             None => self.skins.remove(&id),
         };
         self.renderers.insert(id, renderer);
+        self.shared.get_mut().mark_changed(id);
     }
 
     /// A 2D line or shape (`stroke`): unchanged points keep their fill's triangles.
@@ -1939,6 +1946,7 @@ impl WorldViews {
                 self.fog_volumes.remove(&id);
                 self.planes.remove(&id);
                 self.renderers.remove(&id);
+                self.shared.get_mut().mark_changed(id);
                 self.skins.remove(&id);
                 self.lights.remove(&id);
                 self.sprites.remove(&id);
@@ -2154,26 +2162,81 @@ impl WorldViews {
         // Skinned renderers' bone matrices, one list for every view (`bone_cache.rs`).
         let mut cache = self.bone_cache.borrow_mut();
         let (bones, skinned) = cache.update(&self.skins, scene);
-        // Where each active renderer is: one object lookup gives its active state, world matrix and
-        // layer. A camera builds the full `MeshInstance` only for the ones it keeps.
-        let bodies: Vec<Body> = self
-            .renderers
-            .iter()
-            .filter_map(|(&id, r)| {
-                let object = scene.object(r.object)?;
-                if !scene.scene.active(object) {
-                    return None;
-                }
-                let model = scene.scene.world_matrix(object);
-                Some(Body {
-                    id,
-                    r,
-                    layer: scene.scene.layer(object),
-                    at: model.translation.into(),
-                    model: Mat4::from(model),
-                })
-            })
+        // Renderers in LOD groups: each camera picks their level, so they are made per frame.
+        let lod_members: rustc_hash::FxHashSet<u32> = self
+            .lod_groups
+            .values()
+            .flat_map(|g| g.renderers.iter().flatten().copied())
             .collect();
+        // Where each active renderer is: one object lookup gives its active state, world matrix and
+        // layer. Simple ones (rigid, outside LOD groups, not mirrors) keep their instance in the
+        // shared list, remade only when out of date; for the rest a camera builds the full
+        // `MeshInstance` when it keeps them.
+        let mut store = self.shared.borrow_mut();
+        let changed = store.take_changed();
+        for id in &changed {
+            if !self.renderers.contains_key(id) {
+                store.remove(*id);
+            }
+        }
+        let epoch = scene.scene.epoch();
+        let mut bodies: Vec<Body> = Vec::new();
+        for (&id, r) in &self.renderers {
+            let Some(object) = scene.object(r.object) else {
+                store.remove(id);
+                continue;
+            };
+            let active = scene.scene.active(object);
+            let simple = !skinned.contains_key(&id)
+                && !lod_members.contains(&id)
+                && !mirror_planes.contains_key(&r.object);
+            if !simple {
+                store.remove(id);
+                if !active {
+                    continue;
+                }
+            }
+            let layer = scene.scene.layer(object);
+            let key = self.culling.key(id);
+            if simple
+                && let Some(e) = store.entry(id)
+                && !changed.contains(&id)
+                && e.object == object
+                && e.layer == layer
+                && e.key == key
+                && !scene.scene.moved_since(object, e.epoch)
+            {
+                if e.active != active {
+                    store.set_active(id, active);
+                }
+                continue;
+            }
+            let model = scene.scene.world_matrix(object);
+            let body = Body {
+                id,
+                r,
+                layer,
+                at: model.translation.into(),
+                model: Mat4::from(model),
+            };
+            if simple {
+                let entry = shared::Entry {
+                    id,
+                    object,
+                    epoch,
+                    active,
+                    layer,
+                    key,
+                };
+                store.put(
+                    entry,
+                    self.instance(&body, &mirror_planes, skinned, 1.0, false),
+                );
+            } else {
+                bodies.push(body);
+            }
+        }
+        let shared_list = store.list();
         // Spot beams and the like, ready-made.
         let mut meshes: Vec<Tagged<MeshInstance>> = Vec::new();
         platypus_render::world::frame_times::mark("v: meshes");
@@ -2478,8 +2541,29 @@ impl WorldViews {
                         ..m.item
                     }
                 }));
+                // The shared entries this camera shows, by place in the list.
+                let mut shown: Vec<u32> = Vec::with_capacity(store.len());
+                for (i, e) in store.entries().iter().enumerate() {
+                    let m = &shared_list[i];
+                    if !e.active || !shows(e.layer, m.model.w_axis.truncate()) {
+                        continue;
+                    }
+                    if let Some(f) = &frustum
+                        && self
+                            .mesh_box(m.mesh)
+                            .is_some_and(|bx| !f.transformed(bx, m.model))
+                    {
+                        dropped += 1;
+                        continue;
+                    }
+                    shown.push(i as u32);
+                }
                 Some(WorldView {
                     meshes: kept,
+                    shared: platypus_render::SharedMeshes {
+                        list: shared_list.clone(),
+                        shown,
+                    },
                     precull: dropped,
                     lights: lights.clone(),
                     ambient: self.ambient,
@@ -2972,7 +3056,7 @@ mod tests {
                 .views(&scene, (64, 64), &[])
                 .iter()
                 .map(|v| {
-                    let mut x: Vec<f32> = v.meshes.iter().map(|m| m.model.w_axis.z).collect();
+                    let mut x: Vec<f32> = v.all_meshes().map(|m| m.model.w_axis.z).collect();
                     x.sort_by(f32::total_cmp);
                     x
                 })
@@ -3417,7 +3501,7 @@ mod tests {
         let first = |views: &WorldViews| views.views(&scene, (64, 64), &[]).remove(0);
         let v = first(&views);
         assert_eq!(
-            (v.meshes.len(), v.precull),
+            (v.mesh_count(), v.precull),
             (1, 1),
             "the one to the side is dropped"
         );
@@ -3438,13 +3522,62 @@ mod tests {
         views.apply("light", &light("hard")).unwrap();
         let v = first(&views);
         assert_eq!(
-            (v.meshes.len(), v.precull),
+            (v.mesh_count(), v.precull),
             (2, 0),
             "kept for the shadow maps"
         );
         views.apply("light", &light("none")).unwrap();
         let v = first(&views);
-        assert_eq!((v.meshes.len(), v.precull), (1, 1), "unshadowed again");
+        assert_eq!((v.mesh_count(), v.precull), (1, 1), "unshadowed again");
+    }
+
+    // M11-GPU-02
+    #[test]
+    fn simple_renderers_stay_in_the_shared_list_and_follow_their_objects() {
+        let n = Value::from;
+        let mut scene = ScriptScene::new();
+        let mut views = WorldViews::default();
+        for (id, name) in [(1.0, "camera"), (2.0, "box"), (3.0, "other")] {
+            scene
+                .apply("create", &[n(id), name.into(), Value::Null])
+                .unwrap();
+        }
+        let at = |x: f64, z: f64| Value::Array(vec![n(x), n(0.0), n(z)]);
+        scene.apply("local", &[n(2.0), at(0.0, -5.0)]).unwrap();
+        scene.apply("local", &[n(3.0), at(1.0, -6.0)]).unwrap();
+        scene.scene.update_world();
+        views
+            .apply("camera", &[n(10.0), n(1.0), n(60.0), n(0.1), n(1000.0)])
+            .unwrap();
+        for (renderer, object) in [(20.0, 2.0), (21.0, 3.0)] {
+            views
+                .apply("meshRenderer", &[n(renderer), n(object), "cube".into()])
+                .unwrap();
+        }
+        let zs = |v: &WorldView| -> Vec<f32> { v.all_meshes().map(|m| m.model.w_axis.z).collect() };
+        let v = views.views(&scene, (64, 64), &[]);
+        assert!(
+            v[0].meshes.is_empty(),
+            "simple renderers are not copied per view"
+        );
+        assert_eq!(v[0].shared.shown.len(), 2);
+        assert_eq!(zs(&v[0]), [-5.0, -6.0]);
+        let before = v[0].shared.list.clone();
+        drop(v);
+        // Nothing changed: the same entries, in the same places.
+        let v = views.views(&scene, (64, 64), &[]);
+        assert!(
+            std::sync::Arc::ptr_eq(&v[0].shared.list, &before),
+            "nothing rewritten"
+        );
+        drop(v);
+        // A moved object's entry follows it; a removed renderer's entry goes.
+        scene.apply("local", &[n(2.0), at(0.0, -8.0)]).unwrap();
+        scene.scene.update_world();
+        views.remove_component(Kind::Renderer, 21);
+        let v = views.views(&scene, (64, 64), &[]);
+        assert_eq!(zs(&v[0]), [-8.0]);
+        assert_eq!(v[0].shared.list.len(), 1);
     }
 
     // M5-LOD-06

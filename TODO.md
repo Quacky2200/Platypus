@@ -2304,11 +2304,18 @@ per-object CPU work, not the draw count, is what grows. Steps:
   and the frame 62.5 to 55.8 ms at 100k blocks (40k: 6.4 to 4.8, 23.9 to 22.4). A first try that moved whole entries
   through the sort and copied records twice was slower than in turn. `pack:` sub-phases now show in
   `PLATYPUS_WORLD_TIMES`
-- [ ] The same for `views()` (16 ms at 100k): `WorldViews::views_inner` walks every renderer and builds every
-  `MeshInstance` in turn; its mesh boxes and bone cache are `RefCell`s, so they need splitting out first
-- [ ] Persistent instances: the renderer keeps instance records by renderer id across frames (`render_sync` already
-  sends only changes); `WorldView` carries changes, not every instance; a record splits into the transform (often
-  changing) and the material part (rarely)
+- [x] Persistent instances, first part (`world_view/shared.rs`, `WorldView::shared`): simple renderers (rigid, outside
+  LOD groups, not mirrors) keep one `MeshInstance` in a shared `Arc` list, remade only when their component changes or
+  their object moves (`Scene::moved_since`), changes layer or animation-culling key; each camera lists the entries it
+  shows; the renderer reads a view's own meshes then its shared ones (`all_meshes`, `mesh_at`) and flattens them in
+  frames with render textures, probes or mirrors (those passes edit copies of views) (`M11-GPU-01..02`). At 100k blocks
+  the frame went 55.8 to 37.8 ms (40k: 22.4 to 15.2, 10k: 7.2 to 5.6); building the views' instances went from
+  ~16 ms to ~1 ms
+- [ ] The walk that checks every renderer for changes is still ~9 ms at 100k (object lookup, active, layer, culling
+  key, a SipHash index lookup, `moved_since`): an FxHashMap index, the scene's moved list instead of asking every
+  object, and the walk on the pool
+- [ ] Persistent records in the renderer: keep each shared entry's GPU record (and the batch keys) across frames and
+  rebuild only changed ones, instead of culling and packing every shown mesh each frame
 - [ ] GPU instance buffer updated by dirty ranges; static renderers (`isStatic`, Unity's static flag) never re-sent
 - [ ] Compute frustum culling per view writing a compacted visible list and `draw_indexed_indirect` arguments per
   (mesh, material) batch (wgpu `INDIRECT_FIRST_INSTANCE`, or the batch base in a storage offset where it is missing)
