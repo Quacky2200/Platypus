@@ -81,11 +81,10 @@ fn top_imported_matches_javascript() {
 
 // M9-TS-2853
 //
-// A top-level `return` is rejected with its line (the parser says so); a statement kind the
-// compiler cannot lower (here a namespace) is a compile error naming it and its line, never
-// dropped silently.
+// A top-level `return` is rejected with its line (the parser says so). A namespace, which was
+// the statement kind the compiler could not lower, compiles since ts-lang 07ec27e.
 #[test]
-fn an_unsupported_top_level_statement_is_a_compile_error_with_a_line() {
+fn a_top_level_return_is_a_compile_error_with_a_line_and_a_namespace_compiles() {
     let e = web_ui_ts::compile_source(
         "export const a = 1;
 if (a > 0) {}
@@ -96,15 +95,12 @@ return;
     .err()
     .expect("must not compile");
     assert!(e.contains("return") && e.contains("line 3"), "{e}");
-    let e = web_ui_ts::compile_source(
+    let ok = web_ui_ts::compile_source(
         "export const a = 1;
 
 namespace N {}
 ",
         "speed",
-    )
-    .err()
-    .expect("must not compile");
-    assert!(e.contains("unsupported top-level statement"), "{e}");
-    assert!(e.contains("line 3"), "{e}");
+    );
+    assert!(ok.is_ok(), "{:?}", ok.err());
 }
