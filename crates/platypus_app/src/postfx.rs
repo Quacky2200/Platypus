@@ -50,12 +50,13 @@ impl PostSet {
                             .iter()
                             .map(|(n, t)| (n.clone(), param_type(*t)))
                             .collect();
-                        let shader = PostShader::new(&d.name, &d.source, params, d.passes, d.depth);
+                        let shader = PostShader::new(&d.name, &d.source, params, d.passes, d.depth)
+                            .with_hdr(d.hdr);
                         (p.shader.clone(), Arc::new(shader))
                     })
                 });
-                // `set_passes` and `set_uses_depth` replace the API's shader with a new one, so
-                // the renderer's is made again for it.
+                // `set_passes`, `set_uses_depth` and `set_hdr` replace the API's shader with a new
+                // one, so the renderer's is made again for it.
                 let mut effect = PostEffect::new(shader.clone());
                 effect.params = p.values;
                 (p.camera, effect)

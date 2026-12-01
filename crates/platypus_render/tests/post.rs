@@ -462,3 +462,51 @@ fn depth_effects_work_with_msaa_and_after_tonemapping() {
     let graded = rig.with(&gpu, outline());
     assert!(inked(&graded) > 100);
 }
+
+// M11-HDR-01
+#[test]
+fn hdr_effects_run_before_tonemapping() {
+    use platypus_render::{Grading, Tonemapping};
+    let gpu = shared_gpu();
+    let mut rig = Rig::new(&gpu);
+    rig.world.grading = Grading {
+        exposure: 1.0,
+        tonemapping: Tonemapping::Aces,
+        ..Default::default()
+    };
+    let hdr = |e: PostEffect| {
+        let shader = Arc::try_unwrap(e.shader).expect("only here");
+        PostEffect::new(Arc::new(shader.with_hdr(true)))
+    };
+    const KEEP: &str = "fn effect(uv: vec2<f32>, c: vec4<f32>) -> vec4<f32> { return c; }";
+    const BRIGHT: &str = "fn effect(uv: vec2<f32>, c: vec4<f32>) -> vec4<f32> { return vec4<f32>(c.rgb * 8.0, c.a); }";
+    let plain = rig.with(&gpu, Vec::new());
+    // Copied through the HDR stage and back, the picture is the same.
+    let kept = rig.with(&gpu, vec![hdr(custom(KEEP))]);
+    assert_eq!(
+        differing(&kept, &plain, 0),
+        0,
+        "an HDR pass that keeps the colour"
+    );
+    // Eight times the light before tonemapping rolls off in its highlights; after it, it clips.
+    let before = rig.with(&gpu, vec![hdr(custom(BRIGHT))]);
+    let after = rig.with(&gpu, vec![custom(BRIGHT)]);
+    let white = |p: &[u8]| {
+        p.chunks(4)
+            .filter(|q| q[..3].iter().all(|&c| c >= 254))
+            .count()
+    };
+    assert!(
+        white(&after) > white(&before) * 2 + 500,
+        "clipped after: {} white pixels, before: {}",
+        white(&after),
+        white(&before)
+    );
+    assert!(luma(at(&before, 80, 100)) > luma(at(&plain, 80, 100)) + 10.0);
+    // Both stages in one view: the HDR pass, then the tonemapped one.
+    let grey = builtin("colorGrading", &[("saturation", [0.0; 4])]);
+    let both = rig.with(&gpu, vec![hdr(custom(BRIGHT)), grey.clone()]);
+    let grey_after_bright = rig.with(&gpu, vec![hdr(custom(BRIGHT)), grey]);
+    assert_eq!(differing(&both, &grey_after_bright, 0), 0);
+    assert!(both.chunks(4).all(|p| p[0].abs_diff(p[1]) <= 2), "greyed");
+}

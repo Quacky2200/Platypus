@@ -2379,7 +2379,10 @@ per-object CPU work, not the draw count, is what grows. Steps:
   surface's alpha (cut-outs), shared meshes too (GPU cull). `.wgsl` files are assets (`.meta` type `shader`), reloaded
   when they change. `examples/shaders` (dissolve, wind, hologram, waves, stripes); `M11-SHD-01..03`
 - [ ] Custom lighting functions (toon ramps) and custom textures for shaders beyond the material's maps
-- [ ] Post effects in HDR (before tonemapping) as an option
+- [x] Post effects in HDR (before tonemapping) as an option: `PostProcess.hdr` (`PostShader::hdr`) runs a pass on the HDR
+  picture before bloom, exposure and tonemapping (`PostChain::encode_hdr`: a copy into the chain's textures, the passes,
+  the last back into the HDR texture); depth and normals resolved once a frame for both stages. `examples/postfx`: H moves
+  the ripple there (`M11-HDR-01`)
 - [ ] Pipeline cache built at cook time, shaders warmed up on load (the Watch list's compile stutter)
 - [ ] Shader graph (later, with the editor)
 

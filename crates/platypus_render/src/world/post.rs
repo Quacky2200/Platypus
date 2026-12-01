@@ -4,7 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Post-process passes: fragment shaders run in order over a view's finished picture (after
-//! bloom, exposure, tonemapping and FXAA, so on the colours the screen shows).
+//! bloom, exposure, tonemapping and FXAA, so on the colours the screen shows), or, for a shader
+//! marked [`PostShader::hdr`], over the HDR picture before bloom and tonemapping
+//! ([`PostChain::encode_hdr`]).
 //!
 //! A [`PostShader`] is WGSL that defines `fn effect(uv: vec2<f32>, color: vec4<f32>) -> vec4<f32>`;
 //! the renderer adds the vertex stage, the bindings, a few helpers (`scene`, `scene_depth`,
@@ -75,9 +77,19 @@ pub struct PostShader {
     pub passes: u32,
     /// Reads `scene_depth` / `scene_normal`.
     pub depth: bool,
+    /// Runs on the HDR picture, before bloom, exposure and tonemapping: linear light that can
+    /// exceed 1 (times the camera's pre-exposure in the HD pipeline), so a glow it adds blooms and
+    /// a grade it makes is tonemapped with the rest.
+    pub hdr: bool,
 }
 
 impl PostShader {
+    /// The same shader, run on the HDR picture or not ([`PostShader::hdr`]).
+    pub fn with_hdr(mut self, hdr: bool) -> Self {
+        self.hdr = hdr;
+        self
+    }
+
     pub fn new(
         name: &str,
         source: &str,
@@ -98,6 +110,7 @@ impl PostShader {
             params,
             passes: passes.clamp(1, 4),
             depth,
+            hdr: false,
         }
     }
 }
@@ -345,6 +358,8 @@ pub(crate) struct PostChain {
     blit: Arc<PostShader>,
     pings: HashMap<((u32, u32), wgpu::TextureFormat), Ping>,
     geo: Option<Geo>,
+    /// The frame `geo` was last resolved for.
+    geo_frame: Option<u32>,
     geo_layouts: [wgpu::BindGroupLayout; 2],
     geo_pipelines: [Option<wgpu::RenderPipeline>; 2],
     uniforms: wgpu::Buffer,
@@ -492,6 +507,7 @@ impl PostChain {
             blit: Arc::new(PostShader::new("blit", BLIT, Vec::new(), 1, false)),
             pings: HashMap::new(),
             geo: None,
+            geo_frame: None,
             geo_layouts: [geo_layout(false), geo_layout(true)],
             geo_pipelines: [None, None],
             uniforms: buffer(gpu, 16),
@@ -765,9 +781,34 @@ impl PostChain {
         }
     }
 
-    /// Runs every view's effects over the picture in [`input`](Self::input)'s texture and leaves
-    /// the result in the frame's target.
+    /// Runs every view's effects (those not on the HDR picture) over the picture in
+    /// [`input`](Self::input)'s texture and leaves the result in the frame's target.
     pub fn encode(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, frame: &PostFrame<'_>) {
+        self.encode_stage(gpu, encoder, frame, false, None);
+    }
+
+    /// Runs every view's HDR effects ([`PostShader::hdr`]) over the frame's target, the HDR
+    /// picture, in place (it is copied into the chain's textures first). Nothing when there are
+    /// none.
+    pub fn encode_hdr(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &PostFrame<'_>,
+    ) {
+        self.encode_stage(gpu, encoder, frame, true, Some(frame.target));
+    }
+
+    /// The effects of one stage (HDR or not) over the picture: from `source` when given (copied in
+    /// by a first pass), else from [`input`](Self::input)'s texture.
+    fn encode_stage(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &PostFrame<'_>,
+        hdr: bool,
+        source: Option<&wgpu::TextureView>,
+    ) {
         let PostFrame {
             views,
             target,
@@ -790,7 +831,7 @@ impl PostChain {
             let Some(rect) = viewport_px(view.viewport, size) else {
                 continue;
             };
-            for effect in &view.post {
+            for effect in view.post.iter().filter(|e| e.shader.hdr == hdr) {
                 if self.pipeline(gpu, &effect.shader, format).is_none() {
                     continue;
                 }
@@ -799,17 +840,24 @@ impl PostChain {
                 }
             }
         }
+        if hdr && steps.is_empty() {
+            return;
+        }
         let blit_effect = PostEffect::new(blit.clone());
         if self.pipeline(gpu, &blit, format).is_none() {
             return;
         }
         let full = [0, 0, size.0, size.1];
-        if views.iter().any(|v| v.post.iter().any(|e| e.shader.depth)) {
+        // The scene's depth and normals, resolved once a frame for either stage.
+        if steps.iter().any(|s| s.effect.shader.depth) && self.geo_frame != Some(frame_index) {
             self.resolve_geometry(gpu, encoder, frame);
+            self.geo_frame = Some(frame_index);
         }
-        // A last pass over the whole target draws into it; otherwise a copy follows.
+        // A last pass over the whole target draws into it; otherwise a copy follows. A source is
+        // copied in by a first pass.
         let drawn_to_target = steps.last().is_some_and(|s| s.rect == full);
-        let total = steps.len() + usize::from(!drawn_to_target);
+        let lead = usize::from(source.is_some());
+        let total = lead + steps.len() + usize::from(!drawn_to_target);
         if (self.uniforms.size() / STRIDE) < total as u64 {
             self.uniforms = buffer(gpu, (total as u64).next_power_of_two());
         }
@@ -820,12 +868,17 @@ impl PostChain {
         let mut cur = 0usize;
         let geo = self.geo.as_ref();
         for slot in 0..total {
-            let (effect, rect, pass, count) = match steps.get(slot) {
-                Some(s) => (s.effect, s.rect, s.pass, s.effect.shader.passes),
-                None => (&blit_effect, full, 0, 1),
+            let copying_in = slot < lead;
+            let (effect, rect, pass, count) = match steps.get(slot.wrapping_sub(lead)) {
+                Some(s) if !copying_in => (s.effect, s.rect, s.pass, s.effect.shader.passes),
+                _ => (&blit_effect, full, 0, 1),
             };
             let covers = rect == full;
             let into_target = slot + 1 == total;
+            let input = match source {
+                Some(s) if copying_in => s,
+                _ => &ping.views[cur],
+            };
             let uniform = FxUniform {
                 p: effect.params,
                 rect: [
@@ -860,7 +913,7 @@ impl PostChain {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&ping.views[cur]),
+                        resource: wgpu::BindingResource::TextureView(input),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
@@ -883,7 +936,9 @@ impl PostChain {
             else {
                 continue;
             };
-            let to = if into_target {
+            let to = if copying_in {
+                &ping.views[0]
+            } else if into_target {
                 target
             } else {
                 // Outside the view's part the next picture is the last one.
@@ -918,7 +973,10 @@ impl PostChain {
             render.set_scissor_rect(rect[0], rect[1], rect[2], rect[3]);
             render.draw(0..3, 0..1);
             drop(render);
-            cur = 1 - cur;
+            // The copy in leaves the picture in the first texture.
+            if !copying_in {
+                cur = 1 - cur;
+            }
         }
     }
 }

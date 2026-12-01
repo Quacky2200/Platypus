@@ -335,6 +335,9 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         let mut n = 0;
         for entry in std::fs::read_dir(&dir).expect("examples/shaders") {
             let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "wgsl") {
+                continue;
+            }
             let source = std::fs::read_to_string(&path).unwrap();
             let name = path.display().to_string();
             if let Err(e) = shader_info(&source, &name) {

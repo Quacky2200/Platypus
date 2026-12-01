@@ -6,7 +6,8 @@
 // Post-processing: a sunlit colonnade seen down its avenue, with every built-in `PostProcess`
 // effect switchable at run time (the menu, or the keys 1 to 9, 0, - and =), and one effect
 // written in WGSL by the game itself (the ripple). Tab moves the depth of field's focus between
-// the three balls; A turns everything off; T tours the effects one at a time.
+// the three balls; A turns everything off; T tours the effects one at a time; H runs the ripple
+// on the HDR picture, before bloom and tonemapping (`PostProcess.hdr`), instead of after.
 //
 // `platypus-app examples/postfx -- outline vignette` starts with those effects on (for screenshots).
 
@@ -208,6 +209,11 @@ class Colonnade extends Component {
     this.t += dt;
     for (const fx of EFFECTS) if (input.getKeyDown(fx.code)) toggle(fx);
     if (input.getKeyDown("KeyA")) allOff();
+    if (input.getKeyDown("KeyH")) {
+      const ripple = pass(EFFECTS[EFFECTS.length - 1]!);
+      ripple.hdr = !ripple.hdr;
+      refreshMenu();
+    }
     if (input.getKeyDown("KeyT")) {
       tour = !tour;
       this.toured = 0;

@@ -249,6 +249,8 @@ pub struct ShaderDef {
     pub params: Vec<(String, ParamType)>,
     pub passes: u32,
     pub depth: bool,
+    /// Runs on the HDR picture, before bloom and tonemapping (`PostProcess.hdr`).
+    pub hdr: bool,
 }
 
 /// An enabled pass for the renderer.
@@ -385,6 +387,7 @@ fn builtin_shader(index: usize) -> Arc<ShaderDef> {
                         .collect(),
                     passes: e.passes,
                     depth: e.depth,
+                    hdr: false,
                 })
             })
             .clone()
@@ -441,6 +444,7 @@ fn create_custom(source: &str, parameters: &[String]) -> PostProcessRef {
         params,
         passes: 1,
         depth,
+        hdr: false,
     });
     add(shader, [[0.0; 4]; MAX_PARAMS])
 }
@@ -588,6 +592,7 @@ pub mod post_process_api {
                         params: p.shader.params.clone(),
                         passes: (passes as u32).clamp(1, 4),
                         depth: p.shader.depth,
+                        hdr: p.shader.hdr,
                     });
                 }
             });
@@ -609,6 +614,30 @@ pub mod post_process_api {
                         params: p.shader.params.clone(),
                         passes: p.shader.passes,
                         depth: on,
+                        hdr: p.shader.hdr,
+                    });
+                }
+            });
+        }
+
+        /// Runs on the HDR picture, before bloom, exposure and tonemapping (linear light that can
+        /// exceed 1), instead of on the finished one: a glow it adds blooms, a grade it makes is
+        /// tonemapped with the rest. Off by default.
+        #[property]
+        pub fn hdr(self) -> bool {
+            super::read_pass(self, |p| p.shader.hdr).unwrap_or(false)
+        }
+
+        pub fn set_hdr(self, on: bool) {
+            super::with_pass(self, |p| {
+                if p.shader.hdr != on {
+                    p.shader = Arc::new(ShaderDef {
+                        name: p.shader.name.clone(),
+                        source: p.shader.source.clone(),
+                        params: p.shader.params.clone(),
+                        passes: p.shader.passes,
+                        depth: p.shader.depth,
+                        hdr: on,
                     });
                 }
             });

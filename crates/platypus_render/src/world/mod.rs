@@ -3979,11 +3979,14 @@ impl WorldRenderer {
         }
         // Auto exposure fading out keeps the pass going until it has.
         let fading = self.bloom_pass.as_ref().is_some_and(|b| b.fading());
-        let chain = final_pass && views.iter().any(|v| !v.post.is_empty());
+        // Effects on the tonemapped picture, and effects on the HDR one before bloom.
+        let chain = final_pass && views.iter().any(|v| v.post.iter().any(|e| !e.shader.hdr));
+        let hdr_chain = final_pass && views.iter().any(|v| v.post.iter().any(|e| e.shader.hdr));
         // Whether any pass reads depth, which the world pass then keeps.
-        let keep_depth = chain && views.iter().any(|v| v.post.iter().any(|e| e.shader.depth));
-        let post =
-            final_pass && (bloom.is_some() || fxaa || fading || chain || !grading.is_identity());
+        let keep_depth =
+            (chain || hdr_chain) && views.iter().any(|v| v.post.iter().any(|e| e.shader.depth));
+        let post = final_pass
+            && (bloom.is_some() || fxaa || fading || chain || hdr_chain || !grading.is_identity());
         let hdr = post.then(|| {
             self.bloom_pass
                 .get_or_insert_with(|| bloom::BloomPass::new(gpu))
@@ -5165,6 +5168,25 @@ impl WorldRenderer {
                     pass.draw(0..6, range);
                 }
             }
+        }
+        // HDR effects change the HDR picture in place, before bloom and tonemapping read it.
+        if hdr_chain && let Some(hdr_view) = &hdr {
+            self.post_chain
+                .get_or_insert_with(|| post::PostChain::new(gpu))
+                .encode_hdr(
+                    gpu,
+                    &mut encoder,
+                    &post::PostFrame {
+                        views,
+                        target: hdr_view,
+                        format: bloom::HDR_FORMAT,
+                        size,
+                        depth: &depth,
+                        multisampled: samples > 1,
+                        time: self.post_time,
+                        frame: self.post_frame,
+                    },
+                );
         }
         if post && let Some(pass) = self.bloom_pass.as_mut() {
             let out = fxaa_input
