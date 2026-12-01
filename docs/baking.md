@@ -102,8 +102,9 @@ app: a bake to a grid, baked lights leaving the live list).
 - **Instances per camera:** simple renderers keep one `MeshInstance` across frames in the shared list (remade only on a
   component change, a move, a layer or animation-culling change); each camera lists the places it shows. The others
   (skinned, LOD members, mirrored, spot beams) still get a small `Body` per frame and each camera builds the `MeshInstance`
-  only for the bodies it keeps (layer, LOD, frustum). At 100k blocks the remaining per-renderer change check is about 9 ms
-  (TODO.md "M11.e").
+  only for the bodies it keeps (layer, LOD, frustum). The change check walks the shared entries (their scene object
+  cached), on the worker pool past 4096 entries; the others are listed apart and walked each frame. About 1.7 ms at 100k
+  blocks (TODO.md "M11.e").
 - **Shadow casters per layer:** each cascade of the sun and each face of a point light draws only the casters whose box reaches
   its own volume (`aabb_past_near`), not every caster of the light.
 - **Near fade:** `Material.nearFadeDistance` (metres, 0 off) dithers a surface away close to the camera (perspective views; bits 9 to
