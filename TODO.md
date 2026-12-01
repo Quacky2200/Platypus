@@ -2216,6 +2216,85 @@ Design: `docs/research/multiplayer.md` (Fusion / Fish-Net / Lightyear inspired, 
 - [ ] **M9.c** Release packaging for macOS, Linux, Android and iOS (iOS: no JIT, so the game must be AOT-compiled and linked in
   (the QuickJS backend this once relied on was removed); Xcode wrapper)
 
+## M11 — Engine core gaps (2026-12-01)
+
+From a gap review against Unity and Unreal (items TODO.md already had are left where they are). Order agreed with the
+user: threading (physics too), async assets, data assets, input actions first; then GPU-driven rendering, generated LODs,
+materials and shaders; skinning last. Each group gets an example that benchmarks or tests it. Resources are tight: code
+and tests only, one build job (`-j 1`), no window runs unless asked.
+
+### M11.a Threading
+- [ ] Engine job pool (`platypus_jobs`): one worker pool per process, sized from the core count (`PLATYPUS_JOBS`), `scope`,
+  `par_for` over chunks, `spawn` for fire-and-forget work; replaces the scoped threads of animation (`M11-JOB-*`)
+- [ ] Animation, skinning prep and frustum culling on the pool
+- [ ] Physics on its own thread: the fixed step runs while scripts run, results swapped in at the next tick (one tick behind,
+  like Unreal's async physics); queries read the last finished state; opt out per game (`physics.async: false`)
+- [ ] `Time.timeScale` scales physics (fixed ticks follow scaled time)
+- [ ] Particles simulated on the pool
+- [ ] Render commands built on a render thread (later: needs the registries split from the game thread)
+- [ ] `examples/threads`: thousands of bodies, animators and particles with a frame-time readout (bench mode)
+
+### M11.b Async asset loading
+- [ ] Background loader: files read and decoded (images, glTF, audio) on the pool, GPU upload on the game thread in a
+  per-frame budget; `Assets.loadAsync` returns a handle with `progress`, `isDone` and a promise
+- [ ] Scenes and prefabs load their assets asynchronously (`loadSceneAsync` stops blocking the frame)
+- [ ] Placeholder while loading (grey texture, empty mesh), swapped in when ready
+- [ ] Texture streaming: mips streamed by screen size and a memory budget
+- [ ] World streaming: cells loaded and unloaded around a focus point (scene cells, additive loads)
+- [ ] `examples/streaming`: a large field of loaded models and textures, frame time held while loading
+
+### M11.c Data assets
+- [ ] Typed data assets (Unity `ScriptableObject`, Unreal `DataAsset`): a class with `@property` fields saved as a
+  `.asset` JSON file with a GUID, loaded by path or GUID, shared by reference, hot reloaded
+- [ ] References to other assets (textures, prefabs, other data assets) inside data assets
+- [ ] Save games: slots, versioned format with migrations, chosen objects persisted through scene serialization
+- [ ] `examples/data-assets`: items and enemies defined as data, a save and load
+
+### M11.d Input actions and rebinding
+- [ ] Action maps (Unity Input System style): actions (button, value, vector2) bound to keys, mouse, gamepad; composites (WASD),
+  modifiers, contexts switched on and off, `performed` / `started` / `canceled` events
+- [ ] Rebinding at run time, saved to prefs; conflicts reported
+- [ ] An input actions asset (JSON) the editor can edit later
+- [ ] Device glyph names for prompts (keyboard / Xbox / PlayStation)
+- [ ] `examples/input-actions`: a rebinding menu and a character driven by actions
+
+### M11.e GPU-driven rendering
+- [ ] Static objects marked (`isStatic`) and batched once
+- [ ] Indirect draws: instance data in storage buffers, one draw per mesh and material
+- [ ] GPU frustum culling in a compute pass writing the indirect arguments
+- [ ] Builds on the planned Hi-Z occlusion culling (M5.c)
+- [ ] `examples/draw-calls`: tens of thousands of objects, draw count and frame time
+
+### M11.f Generated LODs
+- [ ] Mesh simplification at cook time (meshopt), LOD levels written with the cooked model, used by `LODGroup` without hand-made
+  meshes
+- [ ] Vertex cache and overdraw optimisation of cooked meshes
+
+### M11.g Materials and shaders
+- [ ] Material assets: a shader plus parameter values saved as an asset (the editor's material inspector edits these)
+- [ ] Custom surface shaders in WGSL (lighting from the engine, the surface function from the game), vertex offsets (wind)
+- [ ] Post effects in HDR (before tonemapping) as an option
+- [ ] Pipeline cache built at cook time, shaders warmed up on load (the Watch list's compile stutter)
+- [ ] Shader graph (later, with the editor)
+
+### M11.h Skinning at scale
+- [ ] Compute skinning (once per frame, shared by shadow passes)
+- [ ] Animation instancing / baked vertex animation textures for crowds
+
+### M11.i Features most games expect (not elsewhere in TODO)
+- [ ] Animation: IK (two-bone, look-at, FABRIK), ragdolls (builder, animation to physics blend), humanoid retargeting, sprite
+  flipbook animation
+- [ ] Rendering: SSAO, decals, terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights, light
+  cookies
+- [ ] Gameplay: tweening, object pooling, behaviour trees, utility AI, perception (sight cones), coroutines / `setInterval`, a
+  global event bus
+- [ ] Cameras: virtual cameras (blends, priorities, shake, confiners, dolly tracks)
+- [ ] Cinematics: a timeline / sequencer (animation, audio, cameras, events)
+- [ ] Localization: string tables, locale switching, font fallback per language
+- [ ] Physics: vehicles (wheel collider / raycast vehicle), convex decomposition for dynamic concave colliders
+- [ ] Audio: compressor / limiter, a music system (stems, transitions on the beat)
+- [ ] Shipping: crash report upload, a mod story (script mods, sandbox), Steam Workshop, leaderboards, Steam Cloud
+
 ## M10 — Optional extras
 
 - [ ] OpenXR: Quest VR, PC VR
