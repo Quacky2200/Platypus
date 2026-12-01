@@ -106,6 +106,49 @@ fn playing_a_sound_produces_output_then_reports_it_ended() {
     assert_eq!(a.playing(), 0);
 }
 
+// M11-ASY-10
+#[test]
+fn a_clip_decodes_in_the_background_and_ops_on_it_wait_in_order() {
+    let mut a = audio();
+    let bytes = wav(0.5);
+    a.load_background(1, Box::new(move || Ok(bytes)));
+    a.load_background(2, Box::new(|| Ok(b"not audio".to_vec())));
+    a.load_background(3, Box::new(|| Err("missing file".into())));
+    // Played at once: the play and the volume change wait for the clip.
+    op(&mut a, "play", vec![num(10.0), num(1.0), Value::Null]);
+    op(
+        &mut a,
+        "set",
+        vec![num(10.0), Value::String("volume".into()), num(0.5)],
+    );
+    op(&mut a, "play", vec![num(11.0), num(2.0), Value::Null]);
+    op(&mut a, "play", vec![num(12.0), num(3.0), Value::Null]);
+    assert_eq!(a.playing(), 0, "nothing plays before the clip is there");
+    a.finish_decodes(true);
+    assert_eq!(a.decoding(), 0);
+    let mut loaded = a.take_loaded();
+    loaded.sort_by_key(|l| l.0);
+    assert_eq!(loaded[0], (1, Ok(())));
+    assert!(loaded[1].1.is_err() && loaded[2].1.as_ref().is_err_and(|e| e.contains("missing")));
+    assert_eq!(a.playing(), 1, "the held play ran");
+    let [l, _] = level(&a.backend_mut().render(800));
+    assert!(
+        l > 0.1 && l < 0.25,
+        "the held volume change ran after it: {l}"
+    );
+    // The playbacks of the clips that failed end without playing.
+    assert_eq!(a.poll(), vec![11, 12]);
+
+    // Unloading a clip still decoding drops it and ends its playbacks.
+    let bytes = wav(0.5);
+    a.load_background(4, Box::new(move || Ok(bytes)));
+    op(&mut a, "play", vec![num(13.0), num(4.0), Value::Null]);
+    op(&mut a, "unload", vec![num(4.0)]);
+    a.finish_decodes(true);
+    assert!(a.take_loaded().is_empty(), "a dropped decode never arrives");
+    assert!(a.poll().contains(&13));
+}
+
 // M4-AUD-03
 #[test]
 fn volume_pan_buses_and_stop() {

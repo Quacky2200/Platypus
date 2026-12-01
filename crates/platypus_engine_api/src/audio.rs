@@ -385,7 +385,7 @@ pub fn load_sound(src: &str, stream: Option<bool>) -> SoundRef {
             .and_then(|v| v.get("stream").and_then(Value::as_bool))
             .unwrap_or(false)
     });
-    st(|s| {
+    let sound = st(|s| {
         s.sounds.push(SoundData { path: path.clone() });
         let sound = SoundRef(s.sounds.len() as u32);
         s.commands.push(AudioCommand::Load {
@@ -394,7 +394,19 @@ pub fn load_sound(src: &str, stream: Option<bool>) -> SoundRef {
             stream,
         });
         sound
-    })
+    });
+    crate::loading::begin(sound_key(sound.0));
+    sound
+}
+
+/// A sound's key in `Assets.pending`; the host ends it when the clip is ready ([`sound_loaded`]).
+fn sound_key(sound: u32) -> String {
+    format!("sound:{sound}")
+}
+
+/// The host has sound `sound` ready to play (decoded, or opened for streaming), or it failed.
+pub fn sound_loaded(sound: u32, ok: bool) {
+    crate::loading::end(&sound_key(sound), ok);
 }
 
 fn assets_importer(path: &str) -> String {

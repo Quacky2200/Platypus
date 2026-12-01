@@ -1444,6 +1444,12 @@ impl App {
         let (level, running, error) = mixer.mic_status();
         platypus_engine_api::audio::set_mic_status(f64::from(level), running, &error);
         let ended = mixer.poll();
+        for (id, result) in mixer.take_loaded() {
+            if let Err(e) = &result {
+                tracing::warn!("audio.load: {e}");
+            }
+            platypus_engine_api::audio::sound_loaded(id, result.is_ok());
+        }
         if !ended.is_empty() {
             self.native_audio_ended(&ended);
         }
@@ -1469,7 +1475,14 @@ impl App {
             list.push(args.to_vec());
         }
         let result = if name == "load" {
-            load_sound(mixer.as_mut(), &self.asset_root, args)
+            let loaded = load_sound(mixer.as_mut(), &self.asset_root, args, true);
+            // Ready now (or failed now): `Assets.pending` hears it; a background clip later.
+            if !matches!(loaded, Ok(false))
+                && let Some(id) = args.first().and_then(platypus_core::Value::as_f64)
+            {
+                platypus_engine_api::audio::sound_loaded(id as u32, loaded.is_ok());
+            }
+            loaded.map(|_| ())
         } else {
             mixer.apply(name, args)
         };
@@ -1515,7 +1528,7 @@ impl App {
             sizes.extend(s);
             for args in self.sound_files.get(key).cloned().unwrap_or_default() {
                 if let Some(mixer) = self.audio.as_mut()
-                    && let Err(e) = load_sound(mixer.as_mut(), &self.asset_root, &args)
+                    && let Err(e) = load_sound(mixer.as_mut(), &self.asset_root, &args, false)
                 {
                     tracing::warn!("reloading sound `{key}`: {e}");
                 }
@@ -2868,12 +2881,15 @@ fn load_font(
 
 /// Adds a stylesheet, logging its warnings and loading its `@font-face` fonts.
 /// `base` is the stylesheet's folder inside the game folder (for its `url()`s).
-/// `audio.load id src stream`: reads the file (or `data:` URL) from the game folder.
+/// `audio.load id src stream`: reads the file (or `data:` URL) from the game folder; with
+/// `background`, a clip that doesn't stream is read and decoded on the pool. Whether the sound
+/// is ready now (false: the mixer reports it later through `take_loaded`).
 fn load_sound(
     mixer: &mut dyn platypus_audio::Mixer,
     root: &Path,
     args: &[platypus_core::Value],
-) -> Result<(), String> {
+    background: bool,
+) -> Result<bool, String> {
     let (Some(id), Some(src)) = (
         args.first().and_then(platypus_core::Value::as_f64),
         args.get(1).and_then(platypus_core::Value::as_str),
@@ -2889,11 +2905,31 @@ fn load_sound(
         let reader = fs.open_range(src).map_err(|e| e.to_string())?;
         return mixer
             .load_stream(id as u32, reader)
+            .map(|()| true)
             .map_err(|e| format!("`{src}`: {e}"));
+    }
+    // A clip is read and decoded on the pool, unless the run loads in turn (the same sound
+    // every time) or it streams (opening one only reads its header).
+    if background && !stream && !world_view::loads::blocking() {
+        let (root, src, fs) = (
+            root.to_path_buf(),
+            src.to_owned(),
+            platypus_core::asset_fs(),
+        );
+        mixer.load_background(
+            id as u32,
+            Box::new(move || {
+                let read = || platypus_core::read_asset(&root, &src);
+                fs.map_or_else(read, |fs| platypus_core::with_asset_fs(fs, read))
+                    .map_err(|e| format!("`{src}`: {e}"))
+            }),
+        );
+        return Ok(false);
     }
     let bytes = platypus_core::read_asset(root, src).map_err(|e| e.to_string())?;
     mixer
         .load(id as u32, bytes, stream)
+        .map(|()| true)
         .map_err(|e| format!("`{src}`: {e}"))
 }
 
@@ -3117,7 +3153,7 @@ mod tests {
                 Value::Bool(stream),
             ];
             platypus_core::with_asset_fs(std::sync::Arc::new(vfs.clone()), || {
-                load_sound(mixer, root, &args)
+                load_sound(mixer, root, &args, false)
             })
         };
         let mut mixer = platypus_audio::open_mixer(true);

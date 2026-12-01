@@ -10,6 +10,7 @@ license.workspace = true
 
 [dependencies]
 platypus_core = { path = "../platypus_core" }
+platypus_jobs = { path = "../platypus_jobs" }
 kira = "0.12.5"
 symphonia = { version = "0.6.1", default-features = false }
 mint = "0.5.9"

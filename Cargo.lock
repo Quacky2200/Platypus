@@ -4883,6 +4883,7 @@ dependencies = [
  "kira",
  "mint",
  "platypus_core",
+ "platypus_jobs",
  "symphonia",
  "tracing",
 ]

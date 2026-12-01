@@ -148,4 +148,17 @@ mod tests {
         assert_eq!((progress(), failed()), (0.0, 0));
         reset();
     }
+
+    // M11-ASY-10
+    #[test]
+    fn a_sound_is_pending_until_the_host_has_it_ready() {
+        reset();
+        crate::audio::reset();
+        let s = crate::audio::load_sound("sfx/hit.wav", Some(false));
+        assert_eq!(pending(), 1);
+        crate::audio::sound_loaded(s.0, true);
+        assert_eq!((pending(), failed()), (0, 0));
+        crate::audio::reset();
+        reset();
+    }
 }

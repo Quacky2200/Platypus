@@ -2247,11 +2247,13 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   budget and only copies them up; stale loads (removed or re-asked ids) dropped; `Texture.whenLoaded` / `Model.whenLoaded`
   resolve then, as before. Screenshot, bench and headless runs load in turn (same picture every time); hot reloads too
   (`M11-ASY-03..07`)
-- [ ] Audio clips decoded in the background (kira's decode still blocks; streamed sounds already don't)
+- [x] Audio clips read and decoded on the worker pool (`platypus_audio/src/decode.rs`): a `play` of a clip still decoding
+  waits, with the ops on that playback, and runs in order when it arrives; a clip that fails or is unloaded ends its
+  waiting playbacks; streamed sounds, hot reloads and screenshot / bench runs load in turn (`M11-ASY-10`)
 - [x] A loading progress API for load screens (`platypus_engine_api::loading`): `Assets.pending`, `Assets.progress` over
   the current batch, `Assets.failedLoads`, `Assets.whenAllLoaded()`; texture files (freed ones drop out), models, scene
   and prefab files (data assets too) report to it; `examples/classics` shows a load bar (`M11-ASY-08..09`)
-- [ ] Audio clips in the load counter (with their background decode, next item)
+- [x] Audio clips in the load counter (`sound:<id>`, ended when the host has the clip ready)
 - [ ] Scenes and prefabs: read their files in the background (`loadSceneAsync` still reads the file on the host)
 - [x] Placeholder while loading: a flat texel (grey for colours, a flat normal for data), not over a texture already loaded
 - [ ] Texture streaming: mips streamed by screen size and a memory budget

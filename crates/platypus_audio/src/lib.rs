@@ -12,10 +12,12 @@
 //!
 //! [`Audio::poll`] reports instances that finished, so scripts can drop them.
 
+mod decode;
 mod fx;
 mod live;
 mod offline;
 
+pub use decode::{Loaded, ReadBytes};
 pub use fx::FxLevel;
 use fx::{Fx, add_fx};
 pub use live::{Capture, LiveFeed};
@@ -197,6 +199,10 @@ pub struct Audio<B: Backend = DefaultBackend> {
     muted: bool,
     /// The highest filter cutoff (Hz): a filter set past the sample rate's limit blows up.
     max_cutoff: f64,
+    /// Clips decoding on the pool, and the ops waiting for them.
+    decodes: decode::Decodes,
+    /// Clips that arrived since the host last asked ([`Audio::take_loaded`]).
+    loaded: Vec<Loaded>,
 }
 
 impl Audio<DefaultBackend> {
@@ -226,6 +232,8 @@ where
             master: Decibels::IDENTITY,
             muted: false,
             max_cutoff: 19_500.0,
+            decodes: decode::Decodes::default(),
+            loaded: Vec::new(),
         })
     }
 
@@ -254,6 +262,41 @@ where
         };
         self.sounds.insert(id, sound);
         Ok(())
+    }
+
+    /// Reads and decodes clip `id` on the worker pool (see `decode.rs`): ops that need it wait
+    /// until it arrives, in [`Audio::poll`]; [`Audio::take_loaded`] says when.
+    pub fn load_background(&mut self, id: ScriptId, read: ReadBytes) {
+        self.decodes.start(id, read);
+    }
+
+    /// Clips that arrived (or failed) since the last call.
+    pub fn take_loaded(&mut self) -> Vec<Loaded> {
+        std::mem::take(&mut self.loaded)
+    }
+
+    /// Clips still decoding.
+    pub fn decoding(&self) -> usize {
+        self.decodes.pending()
+    }
+
+    /// Takes the clips that finished decoding (every one, with `wait`) and runs the ops that
+    /// waited for them.
+    pub fn finish_decodes(&mut self, wait: bool) {
+        for (id, sound, held) in self.decodes.finished(wait) {
+            match sound {
+                Ok(data) => {
+                    self.sounds.insert(id, Sound::Static(Box::new(data)));
+                    for (name, args) in held {
+                        if let Err(e) = self.apply(&name, &args) {
+                            tracing::warn!(target: "audio", "audio.{name}: {e}");
+                        }
+                    }
+                    self.loaded.push((id, Ok(())));
+                }
+                Err(e) => self.loaded.push((id, Err(e))),
+            }
+        }
     }
 
     /// Registers a streamed sound read in pieces from `src` (a pack entry, a file).
@@ -385,6 +428,13 @@ where
     /// Runs one `audio.*` op (the name without the prefix). `load` needs the file's
     /// bytes, so the app handles it and calls [`Self::load`].
     pub fn apply(&mut self, name: &str, args: &[Value]) -> Result<(), String> {
+        let sounds = &self.sounds;
+        if self
+            .decodes
+            .hold(name, args, |clip| sounds.contains_key(&clip))
+        {
+            return Ok(());
+        }
         let a = Args(args);
         match name {
             // `play id sound track|null [volume rate pan loop fadeIn start]`
@@ -642,6 +692,8 @@ where
     /// Instances that finished since the last call (played out or stopped), which are
     /// forgotten here; scripts get them as `ended` events.
     pub fn poll(&mut self) -> Vec<ScriptId> {
+        self.finish_decodes(false);
+        let never_played = self.decodes.take_ended();
         let mut ended: Vec<ScriptId> = self
             .instances
             .iter()
@@ -652,10 +704,11 @@ where
             })
             .map(|(&id, _)| id)
             .collect();
-        ended.sort_unstable();
         for id in &ended {
             self.instances.remove(id);
         }
+        ended.extend(never_played);
+        ended.sort_unstable();
         ended
     }
 
@@ -754,6 +807,10 @@ pub trait Mixer {
     fn load(&mut self, id: ScriptId, bytes: Vec<u8>, stream: bool) -> Result<(), String>;
     /// A streamed sound read in pieces (see [`Audio::load_stream`]).
     fn load_stream(&mut self, id: ScriptId, src: Arc<dyn RangeRead>) -> Result<(), String>;
+    /// A clip read and decoded on the pool (see [`Audio::load_background`]).
+    fn load_background(&mut self, id: ScriptId, read: ReadBytes);
+    /// See [`Audio::take_loaded`].
+    fn take_loaded(&mut self) -> Vec<Loaded>;
     fn apply(&mut self, name: &str, args: &[Value]) -> Result<(), String>;
     fn poll(&mut self) -> Vec<ScriptId>;
     /// Lets `seconds` of audio play: a device plays on its own; an offline mixer renders
@@ -779,6 +836,12 @@ impl Mixer for Audio<DefaultBackend> {
     }
     fn load_stream(&mut self, id: ScriptId, src: Arc<dyn RangeRead>) -> Result<(), String> {
         Audio::load_stream(self, id, src)
+    }
+    fn load_background(&mut self, id: ScriptId, read: ReadBytes) {
+        Audio::load_background(self, id, read)
+    }
+    fn take_loaded(&mut self) -> Vec<Loaded> {
+        Audio::take_loaded(self)
     }
     fn apply(&mut self, name: &str, args: &[Value]) -> Result<(), String> {
         Audio::apply(self, name, args)
@@ -810,6 +873,12 @@ impl Mixer for Audio<OfflineBackend> {
     }
     fn load_stream(&mut self, id: ScriptId, src: Arc<dyn RangeRead>) -> Result<(), String> {
         Audio::load_stream(self, id, src)
+    }
+    fn load_background(&mut self, id: ScriptId, read: ReadBytes) {
+        Audio::load_background(self, id, read)
+    }
+    fn take_loaded(&mut self) -> Vec<Loaded> {
+        Audio::take_loaded(self)
     }
     fn apply(&mut self, name: &str, args: &[Value]) -> Result<(), String> {
         Audio::apply(self, name, args)
