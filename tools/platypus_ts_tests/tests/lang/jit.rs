@@ -35,13 +35,18 @@ fn fnv(bytes: &[u8]) -> u64 {
 // strings.ts and classes.ts changed on 2026-12-01 with the compiler's null checks at
 // nullable-typed dereferences (a `TypeError`, so classes.ts now carries the error classes) and
 // the registration of error structs in `ts_init`; sine.ts, which has neither, did not.
+// 2026-12-01, later (ts-lang 2d3498e, bb9175c): a null check is a call of the program's one
+// throwing function (`nullthrow$`) with a small constant, and a program that names no error no
+// longer gets the error classes for it: classes.ts went from 24410 bytes to 17962 (16441 before
+// the checks existed). The prelude's `Error` constructor reads `options?.cause`, so strings.ts,
+// whose only check was that one, lost it: 31834 to 30906. sine.ts did not change.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
         ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 31834, 0x59ef_fccf_c306_c683),
-        ("classes.ts", 24410, 0x2989_b701_14cf_6478),
+        ("strings.ts", 30906, 0x9ad6_1efd_af6c_f667),
+        ("classes.ts", 17962, 0x0cb6_566f_5326_8bff),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
