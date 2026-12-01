@@ -228,6 +228,53 @@ it, `M5-OBJ-11`), so a culled crowd costs one check per bone (`M5-CUL-07`).
   `vs_shadow_cutout` / `fs_shadow_cutout`, so shadows get the holes), `Fade` (everything fades) and
   `Transparent` (highlights and reflections stay, for glass). `double_sided` draws back faces too.
 
+### Custom shaders
+
+`Material.shader` names a WGSL file of the game. The mesh shaders in `world.wgsl` build a `Surface`
+(albedo, alpha, normal, metallic, smoothness, occlusion, emission, specular) in `surface_at`:
+`standard_surface` reads the Unity Standard maps first, then the shader's `surface` hook changes it, and
+the engine lights the result. The surface is built before any discard (`dropped`: clip, LOD dither, near
+fade), so a custom alpha can cut holes. The standard shader keeps its product order, so its pictures
+are unchanged.
+
+A shader file may define three things, and the ones it leaves out get defaults:
+
+- `struct Properties { .. }`: the material's values (`f32`, `i32`, `u32` and their 2-4 component vectors),
+  at most 256 bytes. It is bound as the `props` uniform (group 1, binding 8).
+- `fn surface(in: SurfaceIn, s: Surface) -> Surface`: `in` has the world position, normal, tangent, UVs,
+  screen position, the material colour, `front` and the instance; `s` is the standard surface.
+- `fn vertex(v: VertexIn) -> vec3<f32>`: the new world position (`placed`, called by the mesh, depth and
+  shadow vertex entry points).
+
+`g.time.x` is game seconds (`WorldRenderer::time`, set by the app from `Time.time`).
+
+[shader.rs](../crates/platypus_render/src/world/shader.rs) does the work on the CPU:
+
+- `compose` puts the game's WGSL first and `world.wgsl` after it, with the `// <custom-shader>` part
+  replaced by `const CUSTOM_SHADER: bool = true;` and defaults for what the game left out, so errors
+  name the game's own lines.
+- `shader_info` parses and validates the source with naga and turns `Properties` into a list of
+  `ShaderProperty { name, kind, offset }` (`kind`: `F32`/`I32`/`U32` with 1-4 components). More than
+  `PROPERTIES_SIZE` (256) bytes is an error.
+- `pack` writes values by name into the 256-byte uniform.
+- `ShadowPipelines` holds the plain, skinned and cut-out shadow pipelines of a shader.
+
+The renderer API is `WorldRenderer::set_shader(gpu, id, source, path)` (returns the properties or the
+error text), `remove_shader`, `set_material(gpu, id, shader, bytes)` and `remove_material`. A
+`MeshInstance` names its material with `material` (0 is the standard shader), and `MaterialKey.custom`
+keeps the bind groups apart. Pipelines are keyed by (shader, format, samples) and made on first use.
+Shadow casters of a custom shader always take the cut-out way (bind group 1), on the CPU-culled and
+GPU-culled paths, so `vertex` and the surface's alpha shape the shadow too.
+
+The app side is [shaders.rs](../crates/platypus_app/src/world_view/shaders.rs) (`Shaders`): it loads each
+shader file once, checks it, packs the material values, and queues `ShaderUpload`s that `apply_world_view`
+in `main.rs` applies. When a `.wgsl` file changes it reloads the shader and packs the materials again.
+`custom_material` in `render_sync.rs` reads the script's properties; colour properties go through
+`colorSpace` like the material's own colours. The script side is under Materials in
+[assets-and-models.md](assets-and-models.md#materials-and-meshes). `examples/shaders` shows a dissolve cut-out whose shadow dissolves
+too, wind grass (vertex only), a hologram rim, waves on a script grid, and world-space stripes. Tests are
+`M11-SHD-01`..`03`.
+
 Textures keep two views: `Rgba8UnormSrgb` for colours and a linear `Rgba8Unorm` view of the same data
 for maps, chosen per binding. A texture's `srgb` flag (false for `linear` textures) also makes the CPU
 mip chain average in linear space. Samplers are keyed by filter, wrap and anisotropy (`SamplerKey`).

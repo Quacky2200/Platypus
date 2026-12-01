@@ -105,6 +105,24 @@ rest of `MeshInstance`. How they are shaded is in
 [world-rendering.md](world-rendering.md#materials). Scenes save a material's extra settings only when
 they differ from the defaults, and a texture's `linear` and `anisoLevel`.
 
+**Custom shaders.** `shader` is the path of a `.wgsl` file of the game (`""`: the standard shader). Its
+`Properties` are set by name: `setFloat(name, v)`, `setVector(name, x, y?, z?, w?)`,
+`setColorProperty(name, color)` (not `setColor`, which is the colour's own setter), and read with
+`getFloat`, `getVector` and `hasProperty`. Scenes and material JSON save them as
+`"properties": { "name": [..] }`, a colour as `{"$type":"Color","value":[..]}`. A shader file looks like:
+
+```wgsl
+struct Properties { tint: vec4<f32>, speed: f32 };
+fn surface(in: SurfaceIn, s: Surface) -> Surface {
+    var o = s;
+    o.emission += props.tint.rgb * sin(g.time.x * props.speed);
+    return o;
+}
+```
+
+`surface`, `vertex` and `Properties` are each optional. Structure, limits and the renderer side are in
+[world-rendering.md](world-rendering.md#custom-shaders).
+
 `Mesh.create({ positions, normals, uvs, indices })` sends `render.mesh id ...`. `WorldViews::apply`
 builds a `MeshData`, completes it (`complete`: smooth normals, zero UVs and tangents when missing), checks it
 (`is_valid`) and keeps a copy in `mesh_data` (for mesh colliders) as well as queueing the upload.
@@ -238,7 +256,7 @@ Every asset in a game folder can have a `<file>.meta` next to it (JSON: `guid` a
 (the Bun `scripts/assets.ts` and `scripts/dev.ts` are deleted).
 
 - Assets are found by extension: textures (png, jpg, jpeg, svg, hdr), models (glb, gltf, fbx, bin), audio (wav,
-  ogg, mp3, flac), fonts and other JSON data. Code, builds, `node_modules`, `package.json` and other
+  ogg, mp3, flac), shaders (wgsl: `.meta` importer type `shader`), fonts and other JSON data. Code, builds, `node_modules`, `package.json` and other
   config are skipped.
 - A new asset gets a fresh GUID and its kind's default importer. Texture defaults are `filterMode`
   `bilinear`, `wrapMode` `repeat`, `mipmaps`, `anisoLevel` 1 and `linear: false`; models `colliders`

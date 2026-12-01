@@ -284,7 +284,7 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   components whose update the host runs: `late_update_camera_follows(dt)` and `late_update_camera_orbits(dt)` once a frame.
 - **Differences from the TypeScript.** `RenderSettings.skybox = { .. }` is the `sky...` properties; `Cursor.setCursor(texture)` takes a
   path only. `Material` is mutable (a shared handle, like Unity's `sharedMaterial`; `with(..)` is
-  `copy()`); `Texture.load` mipmaps / linear given as their defaults let the importer decide; `RenderTexture` is a `Texture`
+  `copy()`); `Material.shader` (a `.wgsl` path) with `setFloat` / `setVector` / `setColorProperty` and `getFloat` / `getVector` / `hasProperty` sets a custom surface shader (`assets-and-models.md`); `Texture.load` mipmaps / linear given as their defaults let the importer decide; `RenderTexture` is a `Texture`
   (`createRenderTexture`, `isRenderTexture`); `whenLoaded()` is a facade promise (polled each frame; rejects when loading failed); `Sprite.create(texture, ppu?)`
   with `pivot` / `setRect(..)` setters and `Sprite.gridCell(texture, columns, rows, index)` instead of `grid`; a `SkinnedMeshRenderer` is not
   found by `getComponent(MeshRenderer)`; arrays of objects are `addBone(b)` / `addLod(..)` style calls (`bones`, `lods`, `points`);
