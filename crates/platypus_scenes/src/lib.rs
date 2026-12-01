@@ -12,6 +12,9 @@
 
 mod api;
 mod data;
+pub mod data_assets;
+#[cfg(test)]
+mod data_assets_tests;
 #[cfg(test)]
 mod data_tests;
 mod editor_api;

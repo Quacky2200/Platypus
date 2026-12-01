@@ -2256,11 +2256,18 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
 - [ ] `examples/streaming`: a large field of loaded models and textures, frame time held while loading
 
 ### M11.c Data assets
-- [ ] Typed data assets (Unity `ScriptableObject`, Unreal `DataAsset`): a class with `@property` fields saved as a
-  `.asset` JSON file with a GUID, loaded by path or GUID, shared by reference, hot reloaded
-- [ ] References to other assets (textures, prefabs, other data assets) inside data assets
+- [x] Typed data assets (Unity `ScriptableObject`, Unreal `DataAsset`): `DataAssets` (`platypus_scenes::data_assets`). A
+  component class with `@property` fields in a prefab file of one object; `DataAssets.load(path)` reads it once, under a
+  hidden, switched-off holder kept across scene loads (`onAwake` runs, no update hooks), and resolves with the same object
+  every time (`getComponent(Weapon)` is the typed data); `get`, `fromJSON`, `unload`, `loaded`, `toJSON(object)`
+  (`M11-DAT-01..02`)
+- [ ] Data assets by GUID (`Assets.guidToPath`), hot reload of a changed file into the same component, kept across script
+  hot reload (the state restore currently brings the objects back but not the path cache)
+- [x] References to textures, materials and meshes inside data assets (the prefab file's `assets` table)
+- [ ] References to other data assets (`{ "$data": path }` resolved from the loaded ones) and from scene files
 - [ ] Save games: slots, versioned format with migrations, chosen objects persisted through scene serialization
-- [ ] `examples/data-assets`: items and enemies defined as data, a save and load
+- [x] `examples/data-assets`: weapons and enemies defined in `data/*.json`, loaded once and shared (the save and load
+  waits for save games)
 
 ### M11.d Input actions and rebinding
 - [x] Action maps (`platypus_engine_api::input_actions`, `InputActions` / `InputAction`): button, value and vector2 actions

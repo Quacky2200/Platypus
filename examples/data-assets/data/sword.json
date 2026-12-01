@@ -1,0 +1,21 @@
+{
+  "format": "platypus.prefab",
+  "version": 1,
+  "name": "Sword",
+  "root": {
+    "id": 1,
+    "name": "Sword",
+    "components": [
+      {
+        "id": 2,
+        "type": "Weapon",
+        "properties": {
+          "title": "Sword",
+          "damage": 12,
+          "cooldown": 0.6,
+          "color": { "$type": "Color", "value": [0.75, 0.78, 0.85, 1] }
+        }
+      }
+    ]
+  }
+}

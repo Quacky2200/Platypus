@@ -1,0 +1,22 @@
+{
+  "format": "platypus.prefab",
+  "version": 1,
+  "name": "Golem",
+  "root": {
+    "id": 1,
+    "name": "Golem",
+    "components": [
+      {
+        "id": 2,
+        "type": "EnemyKind",
+        "properties": {
+          "title": "Golem",
+          "health": 240,
+          "speed": 0.5,
+          "size": 1.6,
+          "color": { "$type": "Color", "value": [0.5, 0.5, 0.55, 1] }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": "platypus.prefab",
+  "version": 1,
+  "name": "Hammer",
+  "root": {
+    "id": 1,
+    "name": "Hammer",
+    "components": [
+      {
+        "id": 2,
+        "type": "Weapon",
+        "properties": {
+          "title": "Hammer",
+          "damage": 30,
+          "cooldown": 1.5,
+          "color": { "$type": "Color", "value": [0.55, 0.35, 0.2, 1] }
+        }
+      }
+    ]
+  }
+}

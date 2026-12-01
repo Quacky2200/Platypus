@@ -415,6 +415,30 @@ Hierarchy and Scene view list `visibleObjects()`, which leaves out `HideInHierar
 - A reference to an object outside what is saved becomes `null` (except in `instantiate`).
 - Hot reload keeps scenes by saving and loading them again; see [scripting.md](scripting.md#hot-reload). It adds `onReload` and plain fields to what is saved.
 
+## Data assets
+
+`DataAssets` (`platypus_scenes::data_assets`) keeps typed data in files, like Unity's `ScriptableObject`. A data asset is a
+game component class with `@property` fields. Its file is a prefab file (`format: "platypus.prefab"`) of one object holding
+that component; `DataAssets.toJSON(object)` writes one (its assets go in the file's `assets` table).
+
+```ts
+class Weapon extends Component { @property damage = 10; }
+const sword = (await DataAssets.load("data/sword.json")).getComponent(Weapon)!;
+```
+
+- `load(path)` returns a promise. It reads the file once through the host's prefab request path (the file is relative to the
+  game folder, like scene files). Later loads, and loads made while the first waits, get the same object. A missing or bad file
+  rejects.
+- The object goes under a hidden holder root, "Data Assets", that is switched off, tagged to survive scene loads and flagged
+  `HideAndDontSave` (61). `onAwake` runs, but no update hook does.
+- `get(path)` returns the loaded object or `null`; `isLoaded(path)`, `loaded()` (the paths), `unload(path)` (destroys the
+  object, so a later `load` reads the file again) and `fromJSON(path, json)` (makes one from file text, replacing a loaded one).
+- `manager::reset` forgets data assets too.
+
+Limits: no loading by GUID; a changed data file is not hot reloaded; references between data assets, and from scene files to
+them, are not resolved; a script hot reload brings the objects back but not the path cache. Tests `M11-DAT-01`, `M11-DAT-02`;
+`examples/data-assets` (weapons and enemies in `data/*.json`) is the manual check.
+
 ## Limits
 
 - Hot reload saves every scene before the swap and rebuilds them in the new runtime

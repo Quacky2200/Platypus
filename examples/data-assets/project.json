@@ -1,0 +1,5 @@
+{
+  "name": "data-assets",
+  "title": "Platypus - Data assets",
+  "description": "Weapons and enemies defined in data files (DataAssets), loaded once and shared, read through getComponent."
+}

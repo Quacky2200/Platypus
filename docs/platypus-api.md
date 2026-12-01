@@ -104,6 +104,8 @@ passes it (`GameObject.setParent(parent, keepWorld = true)` is declared this way
 `createScene`, `unloadScene`, `moveGameObjectToScene`, `mergeScenes`, `sceneOf`, `dontDestroyOnLoad`, `instantiate`), `Scene`
 (`name`, `path`, `isLoaded`, `rootCount` / `rootAt(i)`, `serialize()`) and `Prefab` (`fromObject`, `fromData`, `instantiate`,
 `toJSON`). The file format is `scenes.ts`'s `platypus.scene` version 1, read and written with `serde_json`.
+`DataAssets` (`load`, `get`, `fromJSON`, `isLoaded`, `unload`, `loaded`, `toJSON`) keeps typed data in prefab files; see
+[scene-and-objects.md](scene-and-objects.md#data-assets).
 
 The loader does not know component classes. `platypus_kinds` is a per-thread registry of *kinds* (`create`, `on`, `save`, `load`,
 `awake`, `object`, `destroy` over raw `u64` handles). A kind may also say what its fields are for the editor's Inspector:

@@ -32,6 +32,7 @@ pub fn manifests() -> Vec<String> {
     vec![
         scene_manager_api::MANIFEST.to_json(),
         crate::editor_api::editor_scene_api::MANIFEST.to_json(),
+        crate::data_assets::data_assets_api::MANIFEST.to_json(),
     ]
 }
 

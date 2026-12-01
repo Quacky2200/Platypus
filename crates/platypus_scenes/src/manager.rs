@@ -13,7 +13,7 @@ use ts_api::Handle;
 use ts_api::callback::{HandleArg, Listeners, emit};
 
 /// The tag of objects kept across scene loads (`dontDestroyOnLoad`).
-const KEEP: u32 = u32::MAX;
+pub(crate) const KEEP: u32 = u32::MAX;
 
 /// A scene by number (0 is "no scene").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +145,7 @@ fn st<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// Forgets every scene and prefab (a new game, tests): one empty `Main` scene is active.
 pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::new());
+    crate::data_assets::reset();
 }
 
 /// Makes objects created from now on belong to the active scene. Called by every entry point.
@@ -790,6 +791,15 @@ pub fn prefab_name(prefab: u32) -> String {
 }
 
 /// A prefab as JSON text, for a `.prefab.json` file.
+/// A prefab's root object data and its `assets` table (for loading it somewhere of one's own).
+pub(crate) fn prefab_parts(prefab: u32) -> Option<(Value, Option<Map<String, Value>>)> {
+    st(|s| {
+        s.prefabs
+            .get((prefab as usize).wrapping_sub(1))
+            .map(|p| (p.root.clone(), p.assets.clone()))
+    })
+}
+
 pub fn prefab_json(prefab: u32) -> String {
     st(|s| {
         s.prefabs

@@ -3016,6 +3016,8 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M11-ASY-05 | Unit | Finished textures go up within the frame's 64 MB budget (four 16 MB textures), the rest the next frame. |
 | M11-ASY-06 | Unit | The placeholder drawn while a texture loads is one flat texel: mid grey for colours, a flat normal for data. |
 | M11-ASY-07 | Unit | `WorldViews`: a file texture and a glTF model load in the background (the ops return at once, a placeholder is queued, `needs_world` holds while loading); `finish_loads` gives the texture's size and the model's description and queues their uploads; a texture removed while loading never arrives. |
+| M11-DAT-01 | Unit | A data asset made from a prefab file's text sits under a switched-off holder (inactive), flagged `HideAndDontSave`, survives a single-mode scene load, and is gone after `unload`; bad text is an error. |
+| M11-DAT-02 | Unit | `DataAssets.load`: two loads of one path make one file request and both get the same object; a later load answers at once without a request; a missing file rejects. |
 | M11-INP-01 | Unit | Input actions: a button action is pressed for one frame, held on later frames, stays pressed while either binding holds, and fires `started`, `performed` and `canceled` once each; half a trigger is not a press. |
 | M11-INP-02 | Unit | A vector action reads the binding pushed furthest; a WASD diagonal is unit length; a stick has a radial dead zone; an axis of two keys gives -1 and is canceled when let go. |
 | M11-INP-03 | Unit | A map starts off with `"enabled": false`; enabling it makes its actions read; disabling it while held releases the action. |
