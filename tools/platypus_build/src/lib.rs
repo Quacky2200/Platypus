@@ -690,7 +690,22 @@ pub fn build(root: &Path, opts: &Options) -> Result<Report, String> {
 
     // Assets: .meta files, then what the program names, copied into build/ with the same relative path.
     assets::update(root, false).map_err(|e| e.to_string())?;
-    let names = referenced_assets(&bundle.source, root);
+    let mut names = referenced_assets(&bundle.source, root);
+    // Material files name their shader and textures.
+    let mut i = 0;
+    while i < names.len() {
+        if names[i].ends_with(".mat")
+            && let Ok(text) = std::fs::read_to_string(root.join(&names[i]))
+        {
+            for more in referenced_assets(&text, root) {
+                if !names.contains(&more) {
+                    names.push(more);
+                }
+            }
+        }
+        i += 1;
+    }
+    names.sort();
     for a in &names {
         for src_rel in [a.clone(), format!("{a}.meta")] {
             let src = root.join(&src_rel);
@@ -937,6 +952,42 @@ mod tests {
             e.contains("project.json:3:") && e.contains("unknown variable"),
             "{e}"
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // M11-MAT-02
+    #[test]
+    fn a_material_file_brings_its_shader_and_textures_into_the_build() {
+        let d = temp("material");
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::create_dir_all(d.join("assets")).unwrap();
+        std::fs::write(
+            d.join("assets/s.wgsl"),
+            "fn vertex(v: VertexIn) -> vec3<f32> { return v.world; }",
+        )
+        .unwrap();
+        std::fs::write(d.join("assets/rock.png"), b"x").unwrap();
+        std::fs::write(
+            d.join("assets/rock.mat"),
+            r#"{ "shader": "assets/s.wgsl", "mainTexture": "assets/rock.png" }"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("package.json"), r#"{"name":"g"}"#).unwrap();
+        std::fs::write(
+            d.join("src/main.ts"),
+            "export function f(): number { const s = \"assets/rock.mat\"; return s.length; }",
+        )
+        .unwrap();
+        let options = Options {
+            no_tsc: true,
+            ..Options::default()
+        };
+        let r = build(&d, &options).unwrap();
+        assert_eq!(
+            r.assets,
+            ["assets/rock.mat", "assets/rock.png", "assets/s.wgsl"]
+        );
+        assert!(d.join("build/assets/s.wgsl").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

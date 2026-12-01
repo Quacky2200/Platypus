@@ -47,6 +47,7 @@ mod effects;
 #[allow(clippy::possible_missing_else)] // the snippets are one-liners, not formatted
 mod generated;
 mod light_meter;
+pub mod material_assets;
 mod models;
 mod postfx;
 mod render_settings;
@@ -162,6 +163,7 @@ pub fn reset() {
     postfx::reset_postfx();
     models::reset_models();
     visibility::reset_visibility();
+    material_assets::reset();
 }
 
 /// The manifests of this crate's script API, for the compiler.
@@ -182,6 +184,31 @@ pub fn register_kinds() {
     register_generated_kinds();
     register_resource_kinds();
     models::register_model_extra();
+    register_material_files();
+}
+
+/// Materials loaded from `.mat` files save as their file (`{"src": path}`) and load from it; the
+/// others as their values, as the generated kind does.
+fn register_material_files() {
+    let Some(values) = platypus_kinds::get_asset("Material") else {
+        return;
+    };
+    let (by_values, describe_values) = (values.clone(), values);
+    platypus_kinds::register_asset(platypus_kinds::AssetKind {
+        name: "Material".into(),
+        also: Vec::new(),
+        shared: false,
+        create: Box::new(move |def| match def.get("src").and_then(Value::as_str) {
+            Some(src) => material_assets::load(src).map(|m| u64::from(m.0)),
+            None => (by_values.create)(def),
+        }),
+        describe: Box::new(
+            move |h| match material_assets::path_of(MaterialRef(h as u32)) {
+                Some(src) => Some(serde_json::json!({ "src": src })),
+                None => (describe_values.describe)(h),
+            },
+        ),
+    });
 }
 
 #[cfg(test)]

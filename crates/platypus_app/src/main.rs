@@ -1496,6 +1496,12 @@ impl App {
                 }
             }
         }
+        // Material files: the materials loaded from them take their new values.
+        for key in keys.iter().filter(|k| k.ends_with(".mat")) {
+            if platypus_render_api::material_assets::reload(key) {
+                tracing::info!("reloaded {key}");
+            }
+        }
         self.native_assets_changed(keys, &sizes);
     }
 

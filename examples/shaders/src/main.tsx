@@ -6,7 +6,7 @@
 // (where each vertex goes) and its `Properties`, any of them left out; the engine lights the
 // result, with shadows, fog and reflections. Here: a dissolving statue whose shadow dissolves
 // too, grass in the wind, a hologram, waves on a grid made by the script, and stripes in world
-// space. Keys: Up / Down change the wind, Space pauses the camera.
+// space (a `.mat` material asset). Keys: Up / Down change the wind, Space pauses the camera.
 
 const hud = { wind: 0.12, paused: false };
 let refresh = () => {};
@@ -96,11 +96,9 @@ class Showcase extends Component {
     const water = new GameObject("Water", { position: new Vector3(4.5, 0.3, 0) });
     water.addComponent(MeshRenderer, { mesh: grid(96, 5), material: waves });
 
-    // Stripes in world space across a few boxes.
-    const stripes = material("#ffffff", "assets/shaders/stripes.wgsl");
-    stripes.setColorProperty("a", Color.hex("#f2c14e"));
-    stripes.setColorProperty("b", Color.hex("#2e2e3a"));
-    stripes.setFloat("width", 0.5);
+    // Stripes in world space across a few boxes, from a material asset file (its shader and
+    // values in `assets/materials/stripes.mat`; edit the file and the boxes change).
+    const stripes = Material.load("assets/materials/stripes.mat");
     for (let i = 0; i < 3; i++) {
       const box = new GameObject("Striped box", {
         position: new Vector3(-1.5 + i * 1.5, 0.5, -4),

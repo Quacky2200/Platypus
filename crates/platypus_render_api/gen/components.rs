@@ -2532,6 +2532,38 @@ pub struct ClothBox {
                 .unwrap_or_else(|| vec![0.0; 4])
         }
 
+        /// A material asset file of the game (`.mat`, JSON: the material's values, textures by
+        /// path): read once, then the same material for every load of the path, so changing it
+        /// changes everything using it, and a change to the file on disk comes in. Null (with a
+        /// log line) when it can't be read.
+        pub fn load(path: &str) -> MaterialRef {
+            crate::material_assets::load(path).unwrap_or_else(|e| {
+                eprintln!("Material.load: {e}");
+                MaterialRef(0)
+            })
+        }
+
+        /// A new material from the JSON a `.mat` file holds (null when it isn't one).
+        #[js_name = "fromJSON"]
+        pub fn from_json(json: &str) -> MaterialRef {
+            crate::material_assets::from_json(json).unwrap_or_else(|e| {
+                eprintln!("Material.fromJSON: {e}");
+                MaterialRef(0)
+            })
+        }
+
+        /// A material as a `.mat` file holds it (textures by path; ones made from pixels left out).
+        #[js_name = "toJSON"]
+        pub fn to_json(material: MaterialRef) -> String {
+            crate::material_assets::to_json(material)
+        }
+
+        /// The `.mat` file it was loaded from ("" for one made by a script).
+        #[property]
+        pub fn asset_path(self) -> String {
+            crate::material_assets::path_of(self).unwrap_or_default()
+        }
+
         /// Whether a property is set.
         pub fn has_property(self, name: &str) -> bool {
             read_material(self, |d| d.properties.iter().any(|p| p.0 == name)).unwrap_or(false)

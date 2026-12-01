@@ -16,6 +16,7 @@ pub fn kind(ext: &str) -> Option<&'static str> {
         "ttf" | "otf" | "woff" | "woff2" => "font",
         "json" => "data",
         "wgsl" => "shader",
+        "mat" => "material",
         _ => return None,
     })
 }
@@ -50,6 +51,7 @@ pub fn default_meta(file: &str, guid: &str) -> String {
         "audio" => "{\n    \"type\": \"audio\",\n    \"stream\": false\n  }",
         "font" => "{\n    \"type\": \"font\"\n  }",
         "shader" => "{\n    \"type\": \"shader\"\n  }",
+        "material" => "{\n    \"type\": \"material\"\n  }",
         _ => "{\n    \"type\": \"data\"\n  }",
     };
     format!("{{\n  \"guid\": \"{guid}\",\n  \"importer\": {importer}\n}}\n")

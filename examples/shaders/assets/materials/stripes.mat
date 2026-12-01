@@ -1,0 +1,10 @@
+{
+  "color": [1, 1, 1, 1],
+  "smoothness": 0.35,
+  "shader": "assets/shaders/stripes.wgsl",
+  "properties": {
+    "a": { "$type": "Color", "value": [0.888, 0.534, 0.0762, 1] },
+    "b": { "$type": "Color", "value": [0.0273, 0.0273, 0.0423, 1] },
+    "width": [0.5]
+  }
+}

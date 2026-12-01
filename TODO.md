@@ -2364,7 +2364,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [ ] Cross-fades between levels (dithered, as `LODGroup`'s), and per-renderer LOD bias / forced level
 
 ### M11.g Materials and shaders
-- [ ] Material assets: a shader plus parameter values saved as an asset (the editor's material inspector edits these)
+- [x] Material assets: a shader plus parameter values saved as an asset (the editor's material inspector edits these):
+  `.mat` files (`platypus_render_api/src/material_assets.rs`): JSON in the form a scene saves a material (linear colours,
+  `shader`, `properties`), textures by path (normal / metallic / occlusion maps read as data) or definition.
+  `Material.load(path)` reads one once and gives every load the same material; a changed file comes in (same handle);
+  scenes save it as `{"src": path}`. `Material.fromJSON` / `Material.toJSON`, `material.assetPath`. `.mat` is an asset
+  kind (`.meta` type `material`); `platypus-build` brings in the shader and textures a `.mat` names (`M11-MAT-01..02`)
 - [x] Custom surface shaders in WGSL (lighting from the engine, the surface function from the game), vertex offsets (wind):
   `Material.shader` names a WGSL file of the game with `surface(in, s) -> Surface` (the material's own surface in),
   `vertex(v) -> world position` and `struct Properties`, any left out (`platypus_render/src/world/shader.rs`: the game's

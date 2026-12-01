@@ -10,6 +10,7 @@ license.workspace = true
 
 [dependencies]
 platypus_animation = { path = "../platypus_animation" }
+platypus_core = { path = "../platypus_core" }
 ts_api = { workspace = true, features = ["glam"] }
 platypus_engine_api = { path = "../platypus_engine_api" }
 platypus_kinds = { path = "../platypus_kinds" }
