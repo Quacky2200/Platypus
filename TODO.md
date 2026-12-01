@@ -2349,9 +2349,19 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [ ] Builds on the planned Hi-Z occlusion culling (M5.c)
 
 ### M11.f Generated LODs
-- [ ] Mesh simplification at cook time (meshopt), LOD levels written with the cooked model, used by `LODGroup` without hand-made
-  meshes
-- [ ] Vertex cache and overdraw optimisation of cooked meshes
+- [x] Mesh simplification (meshoptimizer through the `meshopt` crate, `platypus_app/src/mesh_lods.rs`): up to 3 levels per mesh
+  (half the triangles each, borders locked so a model's meshes don't part, errors kept), made when a model loads (on the loading
+  workers) and when it is cooked (written with the cooked model, `MODEL_VERSION` 3); `.meta` importer `generateLods`, `lodLevels`,
+  `optimizeMesh`; scripts' meshes with `Mesh.generateLods(levels)`. Instead of `LODGroup` (kept for hand-made levels), each mesh's
+  levels sit in its index buffer and every view picks one per instance by screen error (about a pixel at 1080p, times
+  `QualitySettings.lodBias`), as Unity 6's Mesh LOD does: on the CPU path and in the GPU cull (a slot and indirect draw per level),
+  shadow casters at the level the camera sees (`M11-LOD-01..04`). `examples/mesh-lods` (3000 rocks of ~25k triangles):
+  28.6 to 2.6 ms a frame (12000 rocks: 98.2 to 6.7 ms), the same with GPU or CPU culling; making 4 levels of a 25k-triangle
+  script mesh takes ~70 ms on the main thread (models' meshes are made on the loading workers)
+- [ ] `Mesh.generateLods` off the main thread (a background task, as model loading is)
+- [x] Vertex cache and overdraw optimisation of imported meshes (the full mesh: cache then overdraw; each level: cache), vertices
+  reordered by first use over every level
+- [ ] Cross-fades between levels (dithered, as `LODGroup`'s), and per-renderer LOD bias / forced level
 
 ### M11.g Materials and shaders
 - [ ] Material assets: a shader plus parameter values saved as an asset (the editor's material inspector edits these)

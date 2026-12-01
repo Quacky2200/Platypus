@@ -73,6 +73,8 @@ pub struct MeshInfo {
     pub bindposes: Vec<f64>,
     /// The engine made it (a model's), so scenes do not save it.
     pub engine: bool,
+    /// Simpler levels the host makes of it (`generateLods`).
+    pub lod_levels: u8,
 }
 
 #[derive(Default)]
@@ -771,6 +773,20 @@ pub mod mesh_api {
         /// Skinned meshes: each bone's inverse bind pose, 16 numbers (column by column) each.
         pub fn set_bindposes(self, matrices: &[f64]) {
             with_mesh(self, |d| d.bindposes = matrices.to_vec());
+        }
+
+        /// Makes up to `levels` (at most 6, 0: none) simpler levels of detail from its triangles,
+        /// kept as its data changes: renderers far away draw a coarser one by themselves, as
+        /// imported models' meshes do. Meshes under 256 triangles get none.
+        pub fn generate_lods(self, levels: f64) {
+            with_mesh(self, |d| d.lod_levels = levels.clamp(0.0, 6.0) as u8);
+            st(|s| s.commands.push(RenderCommand::Mesh(self)));
+        }
+
+        /// How many simpler levels it asks for (`generateLods`).
+        #[property]
+        pub fn lod_levels(self) -> f64 {
+            read_mesh_info(self, |i| f64::from(i.lod_levels)).unwrap_or(0.0)
         }
 
         #[property]

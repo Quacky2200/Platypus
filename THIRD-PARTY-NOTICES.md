@@ -180,6 +180,31 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## meshoptimizer (MIT)
+
+The host simplifies and reorders meshes with meshoptimizer, compiled in through the `meshopt`
+crate (MIT OR Apache-2.0, listed below).
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Khronos headers (Apache-2.0 / MIT)
 
 ANGLE compiles against these Khronos Group headers:
@@ -323,13 +348,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 # Rust crates
 
-The host is built from 585 third-party Rust crates from crates.io: the normal and build dependencies of `platypus_app` for `x86_64-pc-windows-msvc`, as Cargo.lock pins them. Each is listed under its licence with the copyright lines of its licence file (or, where the published crate has no licence file, the authors in its Cargo.toml), and the licence text follows once. A crate offered under a choice of licences (`MIT OR Apache-2.0`) is listed under the one Platypus uses: the first of MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, 0BSD, Unlicense, CC0-1.0, MPL-2.0 that it ships a licence file for. A crate under several licences at once (`AND`) is listed under each. Crates that word a licence differently from its usual text have their own text after it.
+The host is built from 587 third-party Rust crates from crates.io: the normal and build dependencies of `platypus_app` for `x86_64-pc-windows-msvc`, as Cargo.lock pins them. Each is listed under its licence with the copyright lines of its licence file (or, where the published crate has no licence file, the authors in its Cargo.toml), and the licence text follows once. A crate offered under a choice of licences (`MIT OR Apache-2.0`) is listed under the one Platypus uses: the first of MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, 0BSD, Unlicense, CC0-1.0, MPL-2.0 that it ships a licence file for. A crate under several licences at once (`AND`) is listed under each. Crates that word a licence differently from its usual text have their own text after it.
 
-Licences: MIT (461), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3-Clause (10), BSD-2-Clause (1), ISC (4), Zlib (3), Unicode-3.0 (48), BSL-1.0 (2), CC0-1.0 (1), MPL-2.0 (17).
+Licences: MIT (463), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3-Clause (10), BSD-2-Clause (1), ISC (4), Zlib (3), Unicode-3.0 (48), BSL-1.0 (2), CC0-1.0 (1), MPL-2.0 (17).
 
 ## MIT
 
-461 crates.
+463 crates.
 
 - `adler2` 2.0.1: <https://github.com/oyvindln/adler2>
   - Authors: Jonas Schievink, oyvindln
@@ -546,6 +571,8 @@ Licences: MIT (461), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2014 Alex Crichton
 - `flate2` 1.1.10: <https://github.com/rust-lang/flate2-rs>
   - Copyright (c) 2014-2026 Alex Crichton
+- `float-cmp` 0.10.0: <https://github.com/mikedilger/float-cmp>
+  - Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
 - `float-cmp` 0.9.0: <https://github.com/mikedilger/float-cmp>
   - Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
 - `float_next_after` 1.0.0: <https://gitlab.com/bronsonbdevost/next_afterf>
@@ -754,6 +781,8 @@ Licences: MIT (461), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3
 - `memmap2` 0.9.11: <https://github.com/RazrFalcon/memmap2-rs>
   - Copyright (c) 2020 Yevhenii Reizner
   - Copyright (c) 2015 Dan Burkert
+- `meshopt` 0.7.0: <https://github.com/gwihlidal/meshopt-rs>
+  - Published without a licence file; authors: Graham Wihlidal
 - `minimal-lexical` 0.2.1: <https://github.com/Alexhuszagh/minimal-lexical>
   - Authors: Alex Huszagh
 - `miniz_oxide` 0.8.9: <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>

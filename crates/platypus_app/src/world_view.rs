@@ -1415,7 +1415,7 @@ impl WorldViews {
                 self.planes.insert(id, plane);
             }
             // `mesh id [positions xyz...] [normals] [uvs] [indices] [joints 4 per vertex]
-            // [weights 4 per vertex]`; `mesh id null` removes it.
+            // [weights 4 per vertex] lodLevels`; `mesh id null` removes it.
             "mesh" => {
                 if matches!(args.get(1), Some(Value::Null) | None) {
                     self.mesh_uploads.push((id, None));
@@ -1426,7 +1426,7 @@ impl WorldViews {
                 let normals = flat(args.get(2)).unwrap_or_default();
                 let uvs = flat(args.get(3)).unwrap_or_default();
                 let indices = flat(args.get(4)).ok_or("mesh needs indices")?;
-                let data = MeshData {
+                let mut data = MeshData {
                     positions: positions.as_chunks::<3>().0.to_vec(),
                     normals: normals.as_chunks::<3>().0.to_vec(),
                     uvs: uvs.as_chunks::<2>().0.to_vec(),
@@ -1444,12 +1444,24 @@ impl WorldViews {
                         .0
                         .to_vec(),
                     indices: indices.into_iter().map(|i| i as u32).collect(),
+                    lods: Vec::new(),
                 }
                 .complete();
                 if !data.is_valid() {
                     return Err(format!(
                         "mesh {id}: indices out of range or not whole triangles"
                     ));
+                }
+                // `Mesh.generateLods`: its levels, and the order they draw best in.
+                let levels = args.get(7).and_then(Value::as_f64).unwrap_or(0.0);
+                if levels >= 1.0 {
+                    crate::mesh_lods::process(
+                        &mut data,
+                        crate::mesh_lods::MeshImport {
+                            optimize: true,
+                            lods: levels.min(6.0) as usize,
+                        },
+                    );
                 }
                 self.mesh_data.insert(id, data.clone());
                 self.mesh_uploads.push((id, Some(data)));

@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use platypus_render::{
-    CookedTexture, MeshData, TexelFormat, TextureData, TextureFilter, TextureWrap,
+    CookedTexture, MeshData, MeshLod, TexelFormat, TextureData, TextureFilter, TextureWrap,
 };
 use serde_json::Value;
 
@@ -350,6 +350,12 @@ impl Writer {
             self.0.extend(v.to_le_bytes());
         }
     }
+    fn indices(&mut self, indices: &[u32]) {
+        self.u32(indices.len() as u32);
+        for i in indices {
+            self.u32(*i);
+        }
+    }
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -387,11 +393,24 @@ impl Reader<'_> {
                 .collect(),
         )
     }
+    fn indices(&mut self) -> Option<Vec<u32>> {
+        let n = self.u32()? as usize;
+        let raw = self.take(n.checked_mul(4)?)?;
+        Some(
+            raw.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| u32::from_le_bytes(*c))
+                .collect(),
+        )
+    }
 }
 
 const TEXTURE_MAGIC: &[u8; 4] = b"IRTX";
 const MODEL_MAGIC: &[u8; 4] = b"IRMD";
 const VERSION: u32 = 2; // 2: transparent pixels carry their neighbours' colour
+/// Models' own: 3: meshes carry their generated LODs (`mesh_lods.rs`).
+const MODEL_VERSION: u32 = 3;
 
 fn write_texture(w: &mut Writer, t: &CookedTexture) {
     w.0.extend(TEXTURE_MAGIC);
@@ -477,9 +496,11 @@ fn write_mesh(w: &mut Writer, m: &MeshData) {
     let joints: Vec<f32> = m.joints.iter().flatten().map(|&j| f32::from(j)).collect();
     w.floats(&joints);
     w.floats(m.weights.as_flattened());
-    w.u32(m.indices.len() as u32);
-    for i in &m.indices {
-        w.u32(*i);
+    w.indices(&m.indices);
+    w.u32(m.lods.len() as u32);
+    for lod in &m.lods {
+        w.floats(&[lod.error]);
+        w.indices(&lod.indices);
     }
 }
 
@@ -496,8 +517,16 @@ fn read_mesh(r: &mut Reader<'_>) -> Option<MeshData> {
         .map(|j| j.map(|v| v as u16))
         .collect();
     let weights = arrays::<4>(r.floats()?);
-    let count = r.u32()? as usize;
-    let indices = (0..count).map(|_| r.u32()).collect::<Option<Vec<_>>>()?;
+    let indices = r.indices()?;
+    let lods = (0..r.u32()?)
+        .map(|_| {
+            let error = *r.floats()?.first()?;
+            Some(MeshLod {
+                error,
+                indices: r.indices()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
     let m = MeshData {
         positions,
         normals,
@@ -506,6 +535,7 @@ fn read_mesh(r: &mut Reader<'_>) -> Option<MeshData> {
         joints,
         weights,
         indices,
+        lods,
     };
     m.is_valid().then_some(m)
 }
@@ -515,7 +545,7 @@ fn read_mesh(r: &mut Reader<'_>) -> Option<MeshData> {
 pub fn model_bytes(model: &Model, ids: &[u32]) -> Vec<u8> {
     let mut w = Writer(Vec::new());
     w.0.extend(MODEL_MAGIC);
-    w.u32(VERSION);
+    w.u32(MODEL_VERSION);
     let head = serde_json::json!({ "description": model.description, "ids": ids });
     w.bytes(head.to_string().as_bytes());
     w.u32(model.meshes.len() as u32);
@@ -535,7 +565,7 @@ pub fn model_bytes(model: &Model, ids: &[u32]) -> Vec<u8> {
 /// its description with the ids changed to match.
 pub fn model_from_bytes(bytes: &[u8], ids: &mut EngineIds) -> Option<Model> {
     let mut r = Reader(bytes);
-    if r.take(4)? != MODEL_MAGIC || r.u32()? != VERSION {
+    if r.take(4)? != MODEL_MAGIC || r.u32()? != MODEL_VERSION {
         return None;
     }
     let head: Value = serde_json::from_slice(&r.bytes()?).ok()?;
@@ -827,6 +857,29 @@ mod tests {
             .len(),
             60
         );
+    }
+
+    // M11-LOD-01
+    #[test]
+    fn cooked_meshes_keep_their_levels() {
+        let mesh = MeshData {
+            lods: vec![MeshLod {
+                indices: vec![0, 1, 2],
+                error: 0.25,
+            }],
+            ..platypus_render::primitive("cube").unwrap()
+        };
+        let mut ids = EngineIds::default();
+        let id = ids.next_id();
+        let model = Model {
+            meshes: vec![(id, mesh.clone())],
+            textures: Vec::new(),
+            cooked_textures: Vec::new(),
+            description: serde_json::json!({ "mesh": id }),
+        };
+        let back = model_from_bytes(&model_bytes(&model, &[id]), &mut EngineIds::default())
+            .expect("reads back");
+        assert_eq!(back.meshes[0].1, mesh);
     }
 
     // M5-AST-06

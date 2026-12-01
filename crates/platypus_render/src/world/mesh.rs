@@ -24,6 +24,18 @@ pub struct MeshData {
     pub weights: Vec<[f32; 4]>,
     /// Three per triangle, counter-clockwise seen from the front.
     pub indices: Vec<u32>,
+    /// Simpler levels of detail over the same vertices, coarsest last (generated at import:
+    /// `platypus_app`'s `mesh_lods`). Each view draws the coarsest whose error stays under
+    /// about a pixel ([`super::mesh_lod`]).
+    pub lods: Vec<MeshLod>,
+}
+
+/// One simpler level of a mesh: its triangles over the mesh's vertices, and how far they stray
+/// from the full mesh at most (in the mesh's own units).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeshLod {
+    pub indices: Vec<u32>,
+    pub error: f32,
 }
 
 impl MeshData {
@@ -87,7 +99,9 @@ impl MeshData {
             && self
                 .indices
                 .iter()
+                .chain(self.lods.iter().flat_map(|l| &l.indices))
                 .all(|&i| (i as usize) < self.positions.len())
+            && self.lods.iter().all(|l| l.indices.len().is_multiple_of(3))
     }
 }
 

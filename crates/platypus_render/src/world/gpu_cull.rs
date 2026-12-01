@@ -14,9 +14,14 @@
 //! view's shown entries, keeping the casters on the light's layers, with its own list in
 //! `shadow_index`.
 //!
+//! A batch whose mesh has generated LODs has a slot (a part of the list and a draw) per level:
+//! the cull pass picks each entry's level as [`super::mesh_lod::LodPick`] does on the CPU.
+//! Shadow jobs pick by the camera, so casters draw the level the camera sees.
+//!
 //! It needs `INDIRECT_FIRST_INSTANCE` (a batch's draw starts at its part of the list); without
 //! it the CPU path draws everything, as before.
 
+use super::mesh_lod::{LodPick, LodRange};
 use super::shared_cache::{NO_BATCH, SharedCache};
 use super::{WorldView, cull};
 use bytemuck::{Pod, Zeroable};
@@ -52,11 +57,13 @@ pub(super) struct CullJob<'a> {
     layers: u32,
     /// Only shadow casters, and the near plane left out.
     shadow: bool,
+    /// [`LodPick::scale`] (the eye and projection are the camera's).
+    lod_scale: f32,
 }
 
 impl<'a> CullJob<'a> {
-    /// A camera's view: its shown entries, its frustum, its fog's reach.
-    pub fn view(view: &'a WorldView) -> Self {
+    /// A camera's view: its shown entries, its frustum, its fog's reach, levels by `pick`.
+    pub fn view(view: &'a WorldView, pick: LodPick) -> Self {
         Self {
             planes: cull::Frustum::from_view_proj(view.camera.view_proj).planes(),
             eye: view.camera.position,
@@ -70,21 +77,95 @@ impl<'a> CullJob<'a> {
             candidates: &view.shared.shown,
             layers: u32::MAX,
             shadow: false,
+            lod_scale: pick.scale,
         }
     }
 
     /// A shadow map layer: the casters among `view`'s shown entries on `layers` in the volume
-    /// of `matrix` (the near plane left out: what lies between the light and it still casts).
-    pub fn shadow(view: &'a WorldView, matrix: Mat4, layers: u32) -> Self {
+    /// of `matrix` (the near plane left out: what lies between the light and it still casts),
+    /// at the levels `pick` (the camera's) gives.
+    pub fn shadow(view: &'a WorldView, matrix: Mat4, layers: u32, pick: LodPick) -> Self {
         Self {
             planes: cull::Frustum::from_view_proj(matrix).planes(),
-            eye: Vec3::ZERO,
-            forward: Vec3::Z,
-            orthographic: false,
+            eye: pick.eye,
+            forward: view.camera.forward,
+            orthographic: pick.orthographic,
             reach: -1.0,
             candidates: &view.shared.shown,
             layers,
             shadow: true,
+            lod_scale: pick.scale,
+        }
+    }
+}
+
+/// One batch's slots: its full mesh's at the batch's own place, its other levels' after every
+/// batch's first.
+#[derive(Clone, Copy, Debug)]
+struct BatchSlots {
+    /// Its first level in [`SlotLayout::levels`], and how many it has.
+    level: u32,
+    levels: u32,
+    /// The job-relative slot of its second level.
+    more: u32,
+    /// Where its further levels' parts of a job's list start.
+    extra_base: u32,
+}
+
+/// Where each batch's levels sit among a job's slots and in its part of the list.
+pub(super) struct SlotLayout {
+    levels: Vec<LodRange>,
+    batches: Vec<BatchSlots>,
+    /// Slots per job.
+    slots: u32,
+    /// List entries per job: every level of a batch can hold all its entries.
+    pub room: u32,
+}
+
+impl SlotLayout {
+    /// For `cache`'s batches, with each mesh's levels from `levels_of` (none: nothing drawn).
+    pub fn new<'m>(cache: &SharedCache, levels_of: impl Fn(u32) -> Option<&'m [LodRange]>) -> Self {
+        let n = cache.batches.len() as u32;
+        let mut levels = Vec::with_capacity(cache.batches.len());
+        let mut batches = Vec::with_capacity(cache.batches.len());
+        let (mut more, mut room) = (n, cache.batched());
+        for b in &cache.batches {
+            let own: &[LodRange] = levels_of(b.key.0).unwrap_or(&[]);
+            let first = levels.len() as u32;
+            if own.is_empty() {
+                levels.push(LodRange::default());
+            } else {
+                levels.extend_from_slice(own);
+            }
+            let count = levels.len() as u32 - first;
+            batches.push(BatchSlots {
+                level: first,
+                levels: count,
+                more,
+                extra_base: room,
+            });
+            more += count - 1;
+            room += b.count * (count - 1);
+        }
+        Self {
+            levels,
+            batches,
+            slots: more,
+            room,
+        }
+    }
+
+    /// How many levels batch `b` has.
+    pub fn levels(&self, b: usize) -> u32 {
+        self.batches[b].levels
+    }
+
+    /// The job-relative slot of batch `b`'s level `l`.
+    pub fn slot(&self, b: usize, l: u32) -> u32 {
+        if l == 0 {
+            b as u32
+        } else {
+            self.batches[b].more + l - 1
         }
     }
 }
@@ -104,6 +185,12 @@ struct GpuSlot {
     count: u32,
     base: u32,
     index_count: u32,
+    first_index: u32,
+    /// A further level's relative error.
+    error: f32,
+    /// A batch's first slot: its level count, and its second level's slot (job-relative).
+    levels: u32,
+    more: u32,
     pad: u32,
 }
 
@@ -272,9 +359,9 @@ impl GpuCull {
         }
     }
 
-    /// Encodes the jobs: job `k`'s list starts at `out_base + k * batched` in `out`, which must
-    /// hold that many. Gives each job's first batch slot (its batches' indirect arguments follow
-    /// from there), or nothing when there are no batches.
+    /// Encodes the jobs: job `k`'s list starts at `out_base + k * layout.room` in `out`, which
+    /// must hold that many. Gives each job's first slot (its batches' indirect arguments are at
+    /// that plus [`SlotLayout::slot`]), or nothing when there are no batches.
     pub fn encode(
         &mut self,
         gpu: &Gpu,
@@ -284,12 +371,41 @@ impl GpuCull {
         let CullFrame {
             jobs,
             cache,
-            index_counts,
+            layout,
             out,
             out_base,
         } = frame;
         let batches = cache.batches.len() as u32;
-        let batched = cache.batched();
+        // The slots of one job: each batch's full mesh, then its further levels.
+        let mut job_slots: Vec<GpuSlot> = Vec::with_capacity(layout.slots as usize);
+        for (b, s) in cache.batches.iter().zip(&layout.batches) {
+            let full = layout.levels[s.level as usize];
+            job_slots.push(GpuSlot {
+                count: 0,
+                base: b.base,
+                index_count: full.count,
+                first_index: full.first,
+                error: 0.0,
+                levels: s.levels,
+                more: s.more,
+                pad: 0,
+            });
+        }
+        for (b, s) in cache.batches.iter().zip(&layout.batches) {
+            for l in 1..s.levels {
+                let level = layout.levels[(s.level + l) as usize];
+                job_slots.push(GpuSlot {
+                    count: 0,
+                    base: s.extra_base + (l - 1) * b.count,
+                    index_count: level.count,
+                    first_index: level.first,
+                    error: level.error,
+                    levels: 0,
+                    more: 0,
+                    pad: 0,
+                });
+            }
+        }
         let mut candidates: Vec<u32> = Vec::new();
         let mut uniforms: Vec<GpuCullView> = Vec::new();
         let mut slots: Vec<GpuSlot> = Vec::new();
@@ -307,23 +423,17 @@ impl GpuCull {
                     .forward
                     .extend(f32::from(u8::from(job.orthographic)))
                     .to_array(),
-                cand: [first, count, out_base + k as u32 * batched, first_slot],
-                batches: [batches, 0, 0, 0],
-                extra: [0, job.layers, u32::from(job.shadow), u32::from(job.shadow)],
+                cand: [first, count, out_base + k as u32 * layout.room, first_slot],
+                batches: [layout.slots, 0, 0, 0],
+                extra: [
+                    job.lod_scale.to_bits(),
+                    job.layers,
+                    u32::from(job.shadow),
+                    u32::from(job.shadow),
+                ],
                 pad: Zeroable::zeroed(),
             });
-            slots.extend(
-                cache
-                    .batches
-                    .iter()
-                    .zip(index_counts)
-                    .map(|(b, &count)| GpuSlot {
-                        count: 0,
-                        base: b.base,
-                        index_count: count,
-                        pad: 0,
-                    }),
-            );
+            slots.extend_from_slice(&job_slots);
         }
         if uniforms.is_empty() || batches == 0 {
             return None;
@@ -341,7 +451,7 @@ impl GpuCull {
             gpu,
             &mut self.slots,
             "gpu cull slots",
-            bytes(slots.len(), 16),
+            bytes(slots.len(), std::mem::size_of::<GpuSlot>()),
             storage,
         );
         grow(
@@ -435,7 +545,7 @@ impl GpuCull {
             let offset = (k as u64 * VIEW_STRIDE) as u32;
             pass.set_pipeline(&self.args);
             pass.set_bind_group(0, &args_group, &[offset]);
-            pass.dispatch_workgroups(batches.div_ceil(64), 1, 1);
+            pass.dispatch_workgroups(layout.slots.div_ceil(64), 1, 1);
         }
         Some(first_slots)
     }
@@ -445,8 +555,8 @@ impl GpuCull {
 pub(super) struct CullFrame<'a> {
     pub jobs: &'a [CullJob<'a>],
     pub cache: &'a SharedCache,
-    /// Per batch: its mesh's index count.
-    pub index_counts: &'a [u32],
+    /// Where each batch's levels go.
+    pub layout: &'a SlotLayout,
     /// The index list the jobs' lists go into (`mesh_index`, or `shadow_index`).
     pub out: &'a wgpu::Buffer,
     /// Where the first job's list starts in `out` (after the CPU's lists).

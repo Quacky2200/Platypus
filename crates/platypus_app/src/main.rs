@@ -44,6 +44,7 @@ mod lifecycle;
 mod logging;
 mod main_window;
 mod mem_trace;
+pub(crate) mod mesh_lods;
 pub(crate) mod models;
 mod models_fbx;
 mod native;
@@ -891,6 +892,7 @@ fn apply_world_view(
     world.set_baked(gpu, view.baked.as_ref());
     let q = view.quality;
     world.msaa = q.msaa;
+    world.lod_bias = q.lod_bias;
     world.render_scale = q.render_scale;
     world.shadow_quality = q.shadows;
     world.soft_shadow_radius = q.soft_radius;

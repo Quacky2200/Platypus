@@ -138,6 +138,11 @@ const ALLOW: &[Allow] = &[
         reason: "ufbx/ufbx-rust: MIT OR Unlicense in Cargo.toml; the crate and the ufbx C sources it compiles in (ufbx/ufbx.c, ufbx.h by the same author, MIT or public domain) ship no licence file, so the standard MIT text with the crate's authors applies (reviewed 2026-10-29)",
     },
     Allow {
+        krate: "meshopt",
+        rule: NO_FILE,
+        reason: "gwihlidal/meshopt-rs: MIT OR Apache-2.0 in Cargo.toml, no licence file published; the meshoptimizer C++ it compiles in (MIT, notice in its header) is in hand-written.md (reviewed 2026-12-01)",
+    },
+    Allow {
         krate: "dasp_sample",
         rule: NO_FILE,
         reason: "RustAudio/dasp: MIT OR Apache-2.0 in Cargo.toml",

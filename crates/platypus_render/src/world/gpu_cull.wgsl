@@ -1,8 +1,9 @@
 // Culling of the host's shared meshes on the GPU (`gpu_cull.rs`): each view's shown entries are
 // tested against its frustum and the fog's reach, and the ones in view are written into their
 // batch's part of the view's list in `mesh_index`; then each batch's indirect draw arguments
-// are written. A device's storage buffer limit per stage is 4: the cull pass uses 4, the args
-// pass 2.
+// are written. A batch whose mesh has generated LODs has a slot per level, and each entry goes
+// to the level `mesh_lod::LodPick::level` picks. A device's storage buffer limit per stage is
+// 4: the cull pass uses 4, the args pass 2.
 
 struct Place {
     // The world box; `lo.w` is the batch (a u32's bits), all ones for no batch; `hi.w`'s bits
@@ -18,21 +19,27 @@ struct View {
     // xyz: the view direction; w: 1 for an orthographic camera.
     forward: vec4<f32>,
     // x: the first candidate, y: how many, z: the view's list's start in `mesh_index`,
-    // w: the view's first batch slot.
+    // w: the view's first slot.
     cand: vec4<u32>,
-    // x: how many batches.
+    // x: how many slots.
     batches: vec4<u32>,
-    // x: unused; y: the layers kept (a bit each); z: 1 to keep only shadow casters; w: 1 to
-    // leave the near plane out (a shadow map's casters between the light and its near plane
-    // still cast).
+    // x: the LOD scale (an f32's bits, 0: full meshes only); y: the layers kept (a bit each);
+    // z: 1 to keep only shadow casters; w: 1 to leave the near plane out (a shadow map's
+    // casters between the light and its near plane still cast).
     extra: vec4<u32>,
 };
 
 struct Slot {
     count: atomic<u32>,
-    // Where the batch's part of the view's list starts, and its mesh's index count.
+    // Where the slot's part of the view's list starts, and its level's indices.
     base: u32,
     index_count: u32,
+    first_index: u32,
+    // A further level's error over its mesh's local box diagonal.
+    error: f32,
+    // A batch's first slot: how many levels, and its second level's slot.
+    levels: u32,
+    more: u32,
     pad: u32,
 };
 
@@ -93,12 +100,33 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
-    let s = view.cand.w + batch;
+    var s = view.cand.w + batch;
+    // The coarsest level whose error on screen stays under the allowed one.
+    let levels = slots[s].levels;
+    let scale = bitcast<f32>(view.extra.x);
+    if (levels > 1u && scale > 0.0) {
+        let diag = length(hi - lo);
+        var size = diag * scale;
+        if (view.forward.w <= 0.5) {
+            let d = length(clamp(view.eye.xyz, lo, hi) - view.eye.xyz);
+            size = diag * scale / max(d, 1e-6);
+        }
+        let more = view.cand.w + slots[s].more;
+        var pick = s;
+        for (var l = 1u; l < levels; l++) {
+            let t = more + l - 1u;
+            if (slots[t].error * size > 1.0) {
+                break;
+            }
+            pick = t;
+        }
+        s = pick;
+    }
     let k = atomicAdd(&slots[s].count, 1u);
     out[view.cand.z + slots[s].base + k] = p;
 }
 
-// One batch's `draw_indexed_indirect` arguments: index count, instance count, first index,
+// One slot's `draw_indexed_indirect` arguments: index count, instance count, first index,
 // base vertex, first instance (its part of the view's list).
 @compute @workgroup_size(64)
 fn args(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -109,7 +137,7 @@ fn args(@builtin(global_invocation_id) id: vec3<u32>) {
     let a = s * 5u;
     args_out[a] = slots[s].index_count;
     args_out[a + 1u] = atomicLoad(&slots[s].count);
-    args_out[a + 2u] = 0u;
+    args_out[a + 2u] = slots[s].first_index;
     args_out[a + 3u] = 0u;
     args_out[a + 4u] = view.cand.z + slots[s].base;
 }

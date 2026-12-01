@@ -120,11 +120,24 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Loads `src` (relative to the game folder `root`): glTF, or FBX (`models_fbx.rs`).
+/// Loads `src` (relative to the game folder `root`): glTF, or FBX (`models_fbx.rs`), its meshes
+/// with generated LODs and in GPU-friendly order as its `.meta` says (`mesh_lods.rs`).
 pub fn load(root: &Path, src: &str, ids: &mut EngineIds) -> Result<Model, String> {
-    if src.to_lowercase().ends_with(".fbx") {
-        return crate::models_fbx::load(root, src, ids);
-    }
+    let mut model = if src.to_lowercase().ends_with(".fbx") {
+        crate::models_fbx::load(root, src, ids)?
+    } else {
+        load_gltf(root, src, ids)?
+    };
+    let import = crate::mesh_lods::MeshImport::for_model(root, src);
+    use platypus_jobs::rayon::prelude::*;
+    model
+        .meshes
+        .par_iter_mut()
+        .for_each(|(_, mesh)| crate::mesh_lods::process(mesh, import));
+    Ok(model)
+}
+
+fn load_gltf(root: &Path, src: &str, ids: &mut EngineIds) -> Result<Model, String> {
     let bytes = platypus_core::read_asset(root, src).map_err(|e| e.to_string())?;
     let model_dir = src.rsplit_once('/').map_or("", |(dir, _)| dir).to_owned();
     let gltf = gltf::Gltf::from_slice(&bytes).map_err(|e| format!("`{src}`: {e}"))?;
@@ -321,6 +334,7 @@ pub fn load(root: &Path, src: &str, ids: &mut EngineIds) -> Result<Model, String
                 joints: if skinned { joints } else { Vec::new() },
                 weights: if skinned { weights } else { Vec::new() },
                 indices,
+                lods: Vec::new(),
             }
             .complete();
             if !data.is_valid() {

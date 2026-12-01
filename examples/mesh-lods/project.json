@@ -1,0 +1,5 @@
+{
+  "name": "mesh-lods",
+  "title": "Platypus - Mesh LODs: a field of dense rocks",
+  "description": "3,000 rocks of about 25,000 triangles each, with generated levels of detail: far rocks draw coarser levels by themselves."
+}

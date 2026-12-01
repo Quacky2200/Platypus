@@ -22,6 +22,7 @@ pub mod frame_times;
 mod fxaa;
 mod gpu_cull;
 pub mod mesh;
+pub mod mesh_lod;
 pub mod pipeline;
 mod post;
 mod shadows;
@@ -44,7 +45,7 @@ pub use bloom::{
 };
 pub use environment::Sky;
 pub use fill::{FillRule, tessellate_fill};
-pub use mesh::{MeshData, primitive};
+pub use mesh::{MeshData, MeshLod, primitive};
 pub use pipeline::PipelineAsset;
 use texture::SamplerKey;
 pub use texture::{
@@ -1232,11 +1233,19 @@ const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
 struct MeshBuffers {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    count: u32,
+    /// Its levels of detail in `indices`: the full mesh first, then its generated LODs.
+    levels: Vec<mesh_lod::LodRange>,
     /// The local bounding box, for frustum culling.
     bounds: (Vec3, Vec3),
     /// Skinned meshes' bones and weights.
     skin: Option<wgpu::Buffer>,
+}
+
+impl MeshBuffers {
+    /// The indices of level `lod` (the coarsest when it has fewer).
+    fn range(&self, lod: u8) -> Range<u32> {
+        self.levels[usize::from(lod).min(self.levels.len() - 1)].indices()
+    }
 }
 
 /// What the last frame drew and what culling skipped (every view, mirror and probe
@@ -1379,6 +1388,8 @@ fn gpu_mesh_record(
 /// A run of instances drawn with one mesh or texture.
 struct Run {
     mesh: Option<u32>,
+    /// The mesh's level of detail.
+    lod: u8,
     material: MaterialKey,
     /// Both faces drawn.
     double_sided: bool,
@@ -1408,6 +1419,8 @@ pub struct WorldRenderer {
     /// (Unity's `antiAliasing`), lowered to what the GPU supports. Mirrors and probes
     /// render without it.
     pub msaa: u32,
+    /// Generated mesh LODs keep this many times more detail (`QualitySettings.lodBias`).
+    pub lod_bias: f32,
     globals_layout: wgpu::BindGroupLayout,
     shadow_layout: wgpu::BindGroupLayout,
     /// Light shafts' froxel volumes, one per view.
@@ -2000,6 +2013,7 @@ impl WorldRenderer {
             depth: HashMap::new(),
             msaa_targets: HashMap::new(),
             msaa: 1,
+            lod_bias: 1.0,
             render_scale: 1.0,
             upscale: None,
             probe_maps: HashMap::new(),
@@ -2161,6 +2175,9 @@ impl WorldRenderer {
             gpu.queue.write_buffer(&buffer, 0, bytes);
             buffer
         };
+        let bounds = cull::bounds(&data.positions).unwrap_or_default();
+        let (indices, levels) =
+            mesh_lod::pack_levels(&data.indices, &data.lods, (bounds.1 - bounds.0).length());
         self.meshes.insert(
             id,
             MeshBuffers {
@@ -2171,11 +2188,11 @@ impl WorldRenderer {
                 ),
                 indices: make(
                     "mesh indices",
-                    bytemuck::cast_slice(&data.indices),
+                    bytemuck::cast_slice(&indices),
                     wgpu::BufferUsages::INDEX,
                 ),
-                count: data.indices.len() as u32,
-                bounds: cull::bounds(&data.positions).unwrap_or_default(),
+                levels,
+                bounds,
                 skin: (!data.joints.is_empty()).then(|| {
                     let skin: Vec<SkinVertex> = data
                         .joints
@@ -2206,6 +2223,18 @@ impl WorldRenderer {
     /// Whether shared meshes are culled on the GPU and drawn indirectly (`gpu_cull.rs`).
     pub fn gpu_culling(&self) -> bool {
         self.gpu_cull.is_some()
+    }
+
+    /// Where the GPU cull puts each batch's levels of detail.
+    fn slot_layout(&self) -> gpu_cull::SlotLayout {
+        gpu_cull::SlotLayout::new(&self.shared_cache, |mesh| {
+            self.meshes.get(&mesh).map(|m| m.levels.as_slice())
+        })
+    }
+
+    /// How a view picks generated LODs.
+    fn lod_pick(&self, camera: &WorldCamera) -> mesh_lod::LodPick {
+        mesh_lod::LodPick::new(camera, mesh_lod::MESH_LOD_ERROR, self.lod_bias)
     }
 
     /// What the last [`WorldRenderer::render_views`] drew and what culling skipped.
@@ -2665,6 +2694,7 @@ impl WorldRenderer {
         }
         struct ShadowRun {
             mesh: u32,
+            lod: u8,
             material: MaterialKey,
             cutout: bool,
             skinned: bool,
@@ -2680,8 +2710,10 @@ impl WorldRenderer {
         // Per culling mask: the casters sorted by mesh (and cut-out material), each with its box
         // (the renderer's copy for a shared mesh). The key is worked out once per caster, and
         // ties keep the list's order, as a stable sort did.
-        type ShadowKey = (u32, bool, bool, Option<MaterialKey>);
+        // Casters draw the level of detail the camera sees (as Unity's shadows do).
+        type ShadowKey = (u32, u8, bool, bool, Option<MaterialKey>);
         type Caster<'a> = (ShadowKey, usize, &'a MeshInstance, Option<(Vec3, Vec3)>);
+        let pick = self.lod_pick(&view.camera);
         let own = view.meshes.len();
         let cache = self
             .shared_cache
@@ -2703,8 +2735,13 @@ impl WorldRenderer {
                         Some(c) => c.boxes[view.shared.shown[i - own] as usize],
                         None => self.world_box(view, m),
                     };
+                    let lod = match (bounds, self.meshes.get(&m.mesh)) {
+                        (Some(b), Some(mesh)) => pick.level(&mesh.levels, b),
+                        _ => 0,
+                    };
                     let key = (
                         m.mesh,
+                        lod,
                         m.bones.is_some(),
                         cutout(m),
                         cutout(m).then(|| m.material_key()),
@@ -2741,7 +2778,7 @@ impl WorldRenderer {
             for matrix in slot.first..slot.first + count {
                 let frustum = cull::Frustum::from_view_proj(plan.matrices[matrix as usize]);
                 let mut runs: Vec<ShadowRun> = Vec::new();
-                for &(_, _, m, bounds) in casters {
+                for &((_, lod, ..), _, m, bounds) in casters {
                     if bounds.is_some_and(|(lo, hi)| !frustum.aabb_past_near(lo, hi)) {
                         continue;
                     }
@@ -2768,6 +2805,7 @@ impl WorldRenderer {
                     match runs.last_mut() {
                         Some(r)
                             if r.mesh == m.mesh
+                                && r.lod == lod
                                 && r.cutout == cutout(m)
                                 && r.skinned == m.bones.is_some()
                                 && r.material == key
@@ -2777,6 +2815,7 @@ impl WorldRenderer {
                         }
                         _ => runs.push(ShadowRun {
                             mesh: m.mesh,
+                            lod,
                             material: key,
                             cutout: cutout(m),
                             skinned: m.bones.is_some(),
@@ -2903,18 +2942,15 @@ impl WorldRenderer {
         };
         let jobs: Vec<gpu_cull::CullJob> = layer_jobs
             .iter()
-            .map(|&(m, mask)| gpu_cull::CullJob::shadow(view, plan.matrices[m as usize], mask))
+            .map(|&(m, mask)| {
+                gpu_cull::CullJob::shadow(view, plan.matrices[m as usize], mask, pick)
+            })
             .collect();
-        let need = jobs.len() * self.shared_cache.batched() as usize;
+        let layout = self.slot_layout();
+        let need = jobs.len() * layout.room as usize;
         if (self.shadow_index.size() as usize) < need * 4 {
             self.shadow_index = Self::storage::<u32>(gpu, "shadow index", need.next_power_of_two());
         }
-        let index_counts: Vec<u32> = self
-            .shared_cache
-            .batches
-            .iter()
-            .map(|b| self.meshes.get(&b.key.0).map_or(0, |m| m.count))
-            .collect();
         let job_slots = match &mut self.gpu_cull {
             Some(c) if !jobs.is_empty() => c.encode(
                 gpu,
@@ -2922,7 +2958,7 @@ impl WorldRenderer {
                 gpu_cull::CullFrame {
                     jobs: &jobs,
                     cache: &self.shared_cache,
-                    index_counts: &index_counts,
+                    layout: &layout,
                     out: &self.shadow_index,
                     out_base: 0,
                 },
@@ -3026,7 +3062,7 @@ impl WorldRenderer {
                             pass.set_vertex_buffer(1, skin.slice(..));
                         }
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..mesh.count, 0, run.range.clone());
+                        pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
                     }
                 }
                 // The layer's GPU-culled shared casters.
@@ -3051,8 +3087,10 @@ impl WorldRenderer {
                         }
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        let at = (u64::from(slots[k]) + b as u64) * gpu_cull::ARGS_SIZE;
-                        pass.draw_indexed_indirect(&c.indirect, at);
+                        for l in 0..layout.levels(b) {
+                            let at = u64::from(slots[k] + layout.slot(b, l)) * gpu_cull::ARGS_SIZE;
+                            pass.draw_indexed_indirect(&c.indirect, at);
+                        }
                     }
                 }
             }
@@ -4051,19 +4089,26 @@ impl WorldRenderer {
                 .serves(&view.shared)
                 .then_some(&self.shared_cache);
             let place = |i: usize| view.shared.shown[i - own] as usize;
-            let rigid = |(i, m): (usize, &MeshInstance)| -> Option<(OpaqueKey, u32)> {
+            // Each mesh's level of detail, by its world box.
+            let pick = self.lod_pick(&view.camera);
+            let lod_of = |mesh: u32, b: Option<(Vec3, Vec3)>| match (b, mesh_table.get(&mesh)) {
+                (Some(b), Some(m)) => pick.level(&m.levels, b),
+                _ => 0,
+            };
+            let rigid = |(i, m): (usize, &MeshInstance)| -> Option<(OpaqueKey, u8, u32)> {
                 if m.blended() || m.bones.is_some() || (gpu_view && i >= own) {
                     return None;
                 }
                 if let Some(c) = cache.filter(|_| i >= own) {
                     let p = place(i);
-                    return sees_box(c.boxes[p]?).then(|| (c.keys[p], i as u32));
+                    let b = c.boxes[p]?;
+                    return sees_box(b).then(|| (c.keys[p], lod_of(m.mesh, Some(b)), i as u32));
                 }
                 let b = mesh_table.get(&m.mesh)?;
                 let bounds = cull::transform_aabb(b.bounds.0, b.bounds.1, m.model);
-                sees_box(bounds).then(|| (key_of(m), i as u32))
+                sees_box(bounds).then(|| (key_of(m), pick.level(&b.levels, bounds), i as u32))
             };
-            let mut opaque: Vec<(OpaqueKey, u32)> = if view.mesh_count() >= PARALLEL_INSTANCES {
+            let mut opaque: Vec<(OpaqueKey, u8, u32)> = if view.mesh_count() >= PARALLEL_INSTANCES {
                 use platypus_jobs::rayon::prelude::*;
                 (0..view.mesh_count())
                     .into_par_iter()
@@ -4076,7 +4121,10 @@ impl WorldRenderer {
                 view.all_meshes()
                     .enumerate()
                     .filter(|(_, m)| m.bones.is_some() && !m.blended() && known(m) && sees(m))
-                    .map(|(i, m)| (key_of(m), i as u32)),
+                    .map(|(i, m)| {
+                        let lod = lod_of(m.mesh, self.world_box(view, m));
+                        (key_of(m), lod, i as u32)
+                    }),
             );
             fog_hid.set(fog_hid.get() + fog_hid_rigid.into_inner());
             frame_times::mark("pack: opaque cull");
@@ -4084,7 +4132,7 @@ impl WorldRenderer {
             // those cost more than the sort saved).
             let by_key = |&a: &u32, &b: &u32| {
                 let (x, y) = (&opaque[a as usize], &opaque[b as usize]);
-                x.0.cmp(&y.0).then(x.1.cmp(&y.1))
+                x.0.cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2))
             };
             let mut order: Vec<u32> = (0..opaque.len() as u32).collect();
             if order.len() >= PARALLEL_INSTANCES {
@@ -4099,7 +4147,7 @@ impl WorldRenderer {
             let slotted: Vec<(usize, f32)> = order
                 .iter()
                 .map(|&o| {
-                    let i = opaque[o as usize].1 as usize;
+                    let i = opaque[o as usize].2 as usize;
                     (i, bone_slot(view.mesh_at(i)))
                 })
                 .collect();
@@ -4130,10 +4178,12 @@ impl WorldRenderer {
             let mut opaque_runs: Vec<Run> = Vec::new();
             for (n, &o) in order.iter().enumerate() {
                 let i = first + n as u32;
-                let (mesh, material, double_sided, cutout, skinned, probe) = opaque[o as usize].0;
+                let ((mesh, material, double_sided, cutout, skinned, probe), lod, _) =
+                    opaque[o as usize];
                 match opaque_runs.last_mut() {
                     Some(r)
                         if r.mesh == Some(mesh)
+                            && r.lod == lod
                             && r.material == material
                             && r.double_sided == double_sided
                             && r.cutout == cutout
@@ -4145,6 +4195,7 @@ impl WorldRenderer {
                     }
                     _ => opaque_runs.push(Run {
                         mesh: Some(mesh),
+                        lod,
                         material,
                         double_sided,
                         cutout,
@@ -4190,6 +4241,7 @@ impl WorldRenderer {
                             true,
                             Run {
                                 mesh: Some(m.mesh),
+                                lod: lod_of(m.mesh, self.world_box(view, m)),
                                 material: m.material_key(),
                                 double_sided: m.double_sided,
                                 cutout: false,
@@ -4231,6 +4283,7 @@ impl WorldRenderer {
                                 false,
                                 Run {
                                     mesh: None,
+                                    lod: 0,
                                     material: MaterialKey::texture(q.texture),
                                     double_sided: true,
                                     cutout: false,
@@ -4445,7 +4498,8 @@ impl WorldRenderer {
         self.upload_meshes(gpu, shared_len, &meshes);
         // The CPU's lists, then room for each GPU-culled view's (the cull pass writes them).
         let culled_views = gpu_culled.iter().filter(|c| **c).count();
-        let room = culled_views * self.shared_cache.batched() as usize;
+        let layout = self.slot_layout();
+        let room = culled_views * layout.room as usize;
         Self::upload_with_room(
             gpu,
             &mut self.mesh_index,
@@ -4732,16 +4786,10 @@ impl WorldRenderer {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         // The GPU culls the shared opaque meshes of its views first: each view's batches then
         // draw from its part of `mesh_index` with the arguments it wrote.
-        let index_counts: Vec<u32> = self
-            .shared_cache
-            .batches
-            .iter()
-            .map(|b| self.meshes.get(&b.key.0).map_or(0, |m| m.count))
-            .collect();
         let culled_at: Vec<usize> = (0..views.len()).filter(|&v| gpu_culled[v]).collect();
         let jobs: Vec<gpu_cull::CullJob> = culled_at
             .iter()
-            .map(|&v| gpu_cull::CullJob::view(&views[v]))
+            .map(|&v| gpu_cull::CullJob::view(&views[v], self.lod_pick(&views[v].camera)))
             .collect();
         let job_slots = match &mut self.gpu_cull {
             Some(c) if !jobs.is_empty() => c.encode(
@@ -4750,7 +4798,7 @@ impl WorldRenderer {
                 gpu_cull::CullFrame {
                     jobs: &jobs,
                     cache: &self.shared_cache,
-                    index_counts: &index_counts,
+                    layout: &layout,
                     out: &self.mesh_index,
                     out_base: cpu_index_len,
                 },
@@ -4892,7 +4940,7 @@ impl WorldRenderer {
                                 mesh.indices.slice(..),
                                 wgpu::IndexFormat::Uint32,
                             );
-                            pass.draw_indexed(0..mesh.count, 0, run.range.clone());
+                            pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
                         }
                         None if run.mesh.is_none() => {
                             pass.set_pipeline(if run.glow {
@@ -4914,11 +4962,11 @@ impl WorldRenderer {
                         pass.set_pipeline(&pipelines.mesh_depth[usize::from(run.double_sided)]);
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..mesh.count, 0, run.range.clone());
+                        pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
                     }
                 }
-                // The GPU-culled batches: one indirect draw each, its instances what the cull
-                // pass found in view (`gpu_cull.rs`).
+                // The GPU-culled batches: one indirect draw per level each, its instances what
+                // the cull pass found in view at that level (`gpu_cull.rs`).
                 let batches: Vec<(usize, &shared_cache::Batch, &MeshBuffers)> =
                     match (first_slots[i], &self.gpu_cull) {
                         (Some(_), Some(_)) => self
@@ -4933,18 +4981,18 @@ impl WorldRenderer {
                         _ => Vec::new(),
                     };
                 let indirect = self.gpu_cull.as_ref().map(|c| &c.indirect);
-                let args_at = |b: usize| {
-                    (u64::from(first_slots[i].unwrap_or(0)) + b as u64) * gpu_cull::ARGS_SIZE
+                let args_at = |b: usize, l: u32| {
+                    u64::from(first_slots[i].unwrap_or(0) + layout.slot(b, l)) * gpu_cull::ARGS_SIZE
                 };
-                if let Some(indirect) = indirect {
+                if let (Some(indirect), true) = (indirect, prepass) {
                     for &(b, batch, mesh) in &batches {
                         let double = batch.key.2;
                         pass.set_bind_group(1, group_for(&batch.key.1), &[]);
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        if prepass {
-                            pass.set_pipeline(&pipelines.mesh_depth[usize::from(double)]);
-                            pass.draw_indexed_indirect(indirect, args_at(b));
+                        pass.set_pipeline(&pipelines.mesh_depth[usize::from(double)]);
+                        for l in 0..layout.levels(b) {
+                            pass.draw_indexed_indirect(indirect, args_at(b, l));
                         }
                     }
                 }
@@ -4965,7 +5013,9 @@ impl WorldRenderer {
                         });
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed_indirect(indirect, args_at(b));
+                        for l in 0..layout.levels(b) {
+                            pass.draw_indexed_indirect(indirect, args_at(b, l));
+                        }
                     }
                 }
                 // The grid is see-through: over the opaque meshes, under the blended ones.

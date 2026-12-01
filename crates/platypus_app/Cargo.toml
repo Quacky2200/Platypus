@@ -62,6 +62,9 @@ platypus_steam = { path = "../platypus_steam", optional = true }
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "KHR_materials_unlit", "KHR_materials_emissive_strength"] }
 # FBX models (`models_fbx.rs`): bindings to the ufbx C loader (MIT OR Unlicense), built with `cc`.
 ufbx = "0.11"
+# Generated mesh LODs and vertex cache / overdraw ordering (`mesh_lods.rs`): bindings to
+# meshoptimizer (MIT OR Apache-2.0; the C++ library MIT), built with `cc`.
+meshopt = "0.7"
 
 [features]
 # ANGLE linked into the program (Windows), not loaded from libEGL.dll: see web_ui_render_gles.

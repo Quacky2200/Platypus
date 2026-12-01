@@ -5586,3 +5586,132 @@ fn shared_meshes_draw_the_same_picture_as_a_views_own_and_follow_their_stamps() 
         "boxes out of view are culled the same way"
     );
 }
+
+// M11-LOD-03
+#[test]
+fn far_meshes_draw_their_coarser_level_on_the_cpu_and_the_gpu_alike() {
+    use platypus_render::{
+        Light, LightKind, MeshData, MeshInstance, MeshLod, Shadows, SharedMeshes, WorldView,
+        primitive, primitive_id,
+    };
+    use std::sync::Arc;
+    let gpu = shared_gpu();
+    let size = (160, 100);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let eye = Vec3::new(0.0, 1.0, 6.0);
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 1.0, 0.0), Vec3::Y)
+            .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.02, 0.02, 0.03),
+    );
+    // A sphere whose coarser level is every other triangle (plain to see), with a small error:
+    // the near sphere (about 1 m away) keeps every triangle, the far one (about 23 m) doesn't.
+    let full = primitive("sphere").unwrap();
+    let holes: Vec<u32> = full
+        .indices
+        .chunks(3)
+        .step_by(2)
+        .flatten()
+        .copied()
+        .collect();
+    let with_lods = MeshData {
+        lods: vec![MeshLod {
+            indices: holes.clone(),
+            error: 0.002,
+        }],
+        ..full.clone()
+    };
+    let only_holes = MeshData {
+        indices: holes,
+        ..full.clone()
+    };
+    let at = |mesh: u32, model: Mat4, color: [f32; 4]| MeshInstance {
+        mesh,
+        model,
+        color,
+        smoothness: 0.5,
+        tiling: [1.0, 1.0, 0.0, 0.0],
+        cast_shadows: true,
+        double_sided: true,
+        ..Default::default()
+    };
+    let near = Mat4::from_translation(Vec3::new(-0.6, 1.0, 4.5));
+    let far = Mat4::from_scale_rotation_translation(
+        Vec3::splat(3.0),
+        Quat::IDENTITY,
+        Vec3::new(4.0, 1.5, -20.0),
+    );
+    let ground = at(
+        primitive_id("plane").unwrap(),
+        Mat4::from_scale(Vec3::splat(6.0)),
+        [0.5, 0.5, 0.5, 1.0],
+    );
+    let spheres = |near_mesh: u32, far_mesh: u32| {
+        vec![
+            ground,
+            at(near_mesh, near, [0.9, 0.3, 0.2, 1.0]),
+            at(far_mesh, far, [0.2, 0.5, 0.9, 1.0]),
+        ]
+    };
+    let mut base = WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    base.lights = vec![Light {
+        kind: LightKind::Directional,
+        color: [1.0, 0.95, 0.9],
+        position: Vec3::ZERO,
+        direction: Vec3::new(-0.5, -1.0, -0.6).normalize(),
+        range: 0.0,
+        shadows: Some(Shadows::default()),
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+    }];
+    let renderer = || {
+        let mut r = WorldRenderer::new(&gpu);
+        assert!(r.set_mesh(&gpu, 1, &full));
+        assert!(r.set_mesh(&gpu, 2, &only_holes));
+        assert!(r.set_mesh(&gpu, 3, &with_lods));
+        r
+    };
+    let own = |meshes: Vec<MeshInstance>| {
+        let mut v = base.clone();
+        v.meshes = meshes;
+        v
+    };
+    let draw = |r: &mut WorldRenderer, v: WorldView| {
+        r.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let expect = draw(&mut renderer(), own(spheres(1, 2)));
+    let all_full = draw(&mut renderer(), own(spheres(1, 1)));
+    assert!(expect != all_full, "the coarser level shows");
+    assert!(
+        draw(&mut renderer(), own(spheres(3, 3))) == expect,
+        "the CPU draws the near sphere in full and the far one coarser"
+    );
+    let mut v = base.clone();
+    let list = spheres(3, 3);
+    v.shared = SharedMeshes {
+        stamps: Arc::new((1..=list.len() as u64).collect()),
+        shown: (0..list.len() as u32).collect(),
+        list: Arc::new(list),
+    };
+    assert!(
+        draw(&mut renderer(), v) == expect,
+        "the shared list (culled on the GPU where it can be) picks the same levels"
+    );
+    // A large LOD bias keeps every mesh in full.
+    let mut detailed = renderer();
+    detailed.lod_bias = 1000.0;
+    assert!(draw(&mut detailed, own(spheres(3, 3))) == all_full);
+}

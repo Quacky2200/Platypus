@@ -1470,6 +1470,7 @@ fn resources(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) {
                     f(&tri),
                     f(&info.joints),
                     f(&info.weights),
+                    n(f64::from(info.lod_levels)),
                 ];
                 warn(views.apply("mesh", &args), "mesh");
             }
