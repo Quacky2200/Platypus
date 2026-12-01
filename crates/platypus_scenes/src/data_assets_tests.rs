@@ -57,6 +57,34 @@ fn a_data_asset_is_hidden_switched_off_and_kept_across_scene_loads() {
     assert!(data_assets::load_text("data/bad.json", "{").is_err());
 }
 
+// M11-ASY-09
+#[test]
+fn file_requests_count_as_pending_until_the_host_answers() {
+    use platypus_engine_api::loading;
+    manager::reset();
+    loading::reset();
+    let mut scene = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    let got: Got = Rc::default();
+    let (ok, err) = callbacks(&got);
+    data_assets::load("data/sword.json", ok.clone(), err.clone());
+    data_assets::load("data/none.json", ok, err);
+    let scene_request = manager::request_load("levels/one.scene", true);
+    assert_eq!(loading::pending(), 3);
+    let all = Rc::new(RefCell::new(0));
+    let heard = all.clone();
+    loading::when_all_loaded(Callback::from_fn(move |()| *heard.borrow_mut() += 1));
+    let prefabs = manager::take_prefab_requests();
+    manager::finish_prefab(prefabs[0].0, Ok(SWORD)).unwrap();
+    let _ = manager::finish_prefab(prefabs[1].0, Err("not found"));
+    assert_eq!(loading::pending(), 1);
+    assert!((loading::progress() - 2.0 / 3.0).abs() < 1e-9);
+    assert_eq!(*all.borrow(), 0);
+    manager::fail_load(scene_request, "missing");
+    assert_eq!((loading::pending(), *all.borrow()), (0, 1));
+    assert_eq!(loading::failed(), 2, "the missing prefab and scene");
+}
+
 // M11-DAT-02
 #[test]
 fn loads_read_the_file_once_and_share_the_object() {

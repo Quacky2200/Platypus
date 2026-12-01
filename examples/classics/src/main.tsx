@@ -8,7 +8,7 @@
 //
 // Models: the Stanford Bunny (Stanford Computer Graphics Laboratory, 1994) and the
 // Newell teaset (Martin Newell, University of Utah, 1975), converted to .glb by
-// tools/make_models.py.
+// tools/make_models.py. A load bar shows while they load (`Assets.pending`, `Assets.progress`).
 
 class Turntable extends Component {
   degreesPerSecond = 20;
@@ -69,9 +69,28 @@ class Gallery extends Component {
 
 register({ Gallery });
 
+/** A load bar while the models load in the background (`Assets.pending` / `Assets.progress`). */
+function LoadBar() {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 50);
+    return () => clearInterval(id);
+  }, []);
+  if (Assets.pending === 0) return null;
+  return (
+    <box style={{ position: "absolute", left: "30%", right: "30%", top: "46%", flexDirection: "column", gap: 6, alignItems: "center" }}>
+      <text style={{ color: "#e8eaf0", fontSize: 14 }}>{`Loading ${Assets.pending} file(s)`}</text>
+      <box style={{ width: "100%", height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.15)" }}>
+        <box style={{ width: `${Math.round(Assets.progress * 100)}%`, height: "100%", borderRadius: 3, backgroundColor: "#f0c674" }} />
+      </box>
+    </box>
+  );
+}
+
 function Credits() {
   return (
     <box style={{ width: "100%", height: "100%", padding: 20, justifyContent: "flex-end", pointerEvents: "none" }}>
+      <LoadBar />
       <box style={{ padding: "8px 14px", borderRadius: 8, backgroundColor: "rgba(10,12,18,0.6)", flexDirection: "column", gap: 2, alignSelf: "flex-start" }}>
         <text style={{ color: "#e8eaf0", fontSize: 15, fontWeight: 600 }}>Classic test models</text>
         <text style={{ color: "#a9b0c0", fontSize: 12 }}>Stanford Bunny — Stanford Computer Graphics Laboratory</text>

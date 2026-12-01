@@ -2248,7 +2248,10 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   resolve then, as before. Screenshot, bench and headless runs load in turn (same picture every time); hot reloads too
   (`M11-ASY-03..07`)
 - [ ] Audio clips decoded in the background (kira's decode still blocks; streamed sounds already don't)
-- [ ] A loading progress API (`Assets.pending`, a promise for "everything asked so far") for load screens
+- [x] A loading progress API for load screens (`platypus_engine_api::loading`): `Assets.pending`, `Assets.progress` over
+  the current batch, `Assets.failedLoads`, `Assets.whenAllLoaded()`; texture files (freed ones drop out), models, scene
+  and prefab files (data assets too) report to it; `examples/classics` shows a load bar (`M11-ASY-08..09`)
+- [ ] Audio clips in the load counter (with their background decode, next item)
 - [ ] Scenes and prefabs: read their files in the background (`loadSceneAsync` still reads the file on the host)
 - [x] Placeholder while loading: a flat texel (grey for colours, a flat normal for data), not over a texture already loaded
 - [ ] Texture streaming: mips streamed by screen size and a memory budget
@@ -2270,6 +2273,8 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   `platypus.save` document (`SaveGame.version`, `versionOf`, `savedAt`; migrations by the game through `read` and
   `loadText`), the loaded scenes through scene serialization (`save`) or only the game's data (`saveData`), the data
   string back in `SaveGame.data` (`M11-SAV-01..02`)
+- [x] `examples/save-game`: a garden of gems; three slots holding the scene (player, score, gems left) and the play time
+  as data, a new game, and slot 3 seeded as a version 1 save that loads through a migration (`read`, `loadText`)
 - [ ] Save games, later: chosen objects only (a `persist` flag or list rather than whole scenes), screenshots and
   play time in a slot's header, cloud saves (Steam Remote Storage)
 - [x] `examples/data-assets`: weapons and enemies defined in `data/*.json`, loaded once and shared; F5 / F9 save and

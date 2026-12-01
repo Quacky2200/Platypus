@@ -297,6 +297,7 @@ pub fn model_loaded(m: ModelRef, description: Option<&str>) {
             reject.call(("model failed to load".to_string(),));
         }
     }
+    platypus_engine_api::loading::end(&model_key(m), parsed.is_some());
 }
 
 fn mark_part(o: ObjectId) {
@@ -617,7 +618,13 @@ fn load_model(source: &str) -> ModelRef {
         m
     });
     push_command(RenderCommand::Model(m));
+    platypus_engine_api::loading::begin(model_key(m));
     m
+}
+
+/// A model file's key in `Assets.pending`.
+fn model_key(m: ModelRef) -> String {
+    format!("model:{}", m.0)
 }
 
 fn instantiate_model(

@@ -6,6 +6,7 @@
 //! `platypus_scene::Scene` object); an object with no tag belongs to the active scene.
 
 use crate::data::{Saver, load_objects, sc, warn};
+use platypus_engine_api::loading;
 use platypus_scene::ObjectId;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
@@ -569,12 +570,19 @@ pub fn take_events() -> Vec<SceneEvent> {
 /// Asks the host to read a scene file (it is the app that has the game folder). The host calls
 /// [`finish_load`] with the text. Returns the request id.
 pub fn request_load(path: &str, additive: bool) -> u64 {
-    st(|s| {
+    let id = st(|s| {
         let id = s.next_request;
         s.next_request += 1;
         s.requests.push((id, path.to_owned(), additive));
         id
-    })
+    });
+    loading::begin(load_key(id));
+    id
+}
+
+/// The key of a scene or prefab request in `Assets.pending`.
+fn load_key(id: u64) -> String {
+    format!("scene-file:{id}")
 }
 
 /// The files the script asked for, as (request id, path).
@@ -584,12 +592,14 @@ pub fn take_load_requests() -> Vec<(u64, String)> {
 
 /// Asks the host to read a prefab file (`Prefab.load`); the host calls [`finish_prefab`].
 pub fn request_prefab(path: &str) -> u64 {
-    st(|s| {
+    let id = st(|s| {
         let id = s.next_request;
         s.next_request += 1;
         s.prefab_requests.push((id, path.to_owned()));
         id
-    })
+    });
+    loading::begin(load_key(id));
+    id
 }
 
 /// The prefab files the script asked for, as (request id, path).
@@ -605,7 +615,7 @@ pub fn finish_prefab(id: u64, text: Result<&str, &str>) -> Result<u32, String> {
         Some(s.prefab_requests.remove(i).1)
     })
     .ok_or_else(|| format!("no prefab request {id}"))?;
-    match text
+    let result = match text
         .map_err(str::to_owned)
         .and_then(|t| prefab_from_data(t, Some(&path)))
     {
@@ -618,7 +628,10 @@ pub fn finish_prefab(id: u64, text: Result<&str, &str>) -> Result<u32, String> {
             fail(&path, &e);
             Err(e)
         }
-    }
+    };
+    // After the listeners: loads they start join the batch before it can end.
+    loading::end(&load_key(id), result.is_ok());
+    result
 }
 
 /// The host could not read the file of a request: the listeners of [`on_load_failed`] hear it.
@@ -630,6 +643,7 @@ pub fn fail_load(id: u64, error: &str) {
     if let Some(path) = path {
         fail(&path, error);
     }
+    loading::end(&load_key(id), false);
 }
 
 fn fail(path: &str, error: &str) {
@@ -650,14 +664,12 @@ pub fn finish_load(id: u64, text: &str) -> Result<u32, String> {
         Some((r.1, r.2))
     })
     .ok_or_else(|| format!("no load request {id}"))?;
-    let handle = match load_scene_from(text, additive, Some(path.clone())) {
-        Ok(h) => h,
-        Err(e) => {
-            fail(&path, &e);
-            return Err(e);
-        }
-    };
-    Ok(handle)
+    let result = load_scene_from(text, additive, Some(path.clone()));
+    if let Err(e) = &result {
+        fail(&path, e);
+    }
+    loading::end(&load_key(id), result.is_ok());
+    result
 }
 
 fn place(data: &mut Value, position: Option<[f64; 3]>, rotation: Option<[f64; 4]>) {

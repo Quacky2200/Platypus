@@ -6,7 +6,7 @@
 //! the engine when a file finished loading with [`texture_loaded`]).
 
 use super::*;
-use platypus_engine_api::assets;
+use platypus_engine_api::{assets, loading};
 use std::collections::HashMap;
 
 numbered_handle!(
@@ -153,6 +153,7 @@ pub fn texture_loaded(t: TextureRef, width: u32, height: u32) {
             resolve.call((ts_api::callback::HandleArg(t),));
         }
     }
+    loading::end(&texture_key(t), width != 0);
 }
 
 fn with_texture<R>(t: TextureRef, f: impl FnOnce(&mut TextureInfo) -> R) -> Option<R> {
@@ -339,7 +340,16 @@ pub fn load_texture(
             .position(|t| t.as_ref().is_some_and(same))
             .map(|i| TextureRef(i as u32 + 1))
     });
-    cached.unwrap_or_else(|| new_texture(info))
+    let t = cached.unwrap_or_else(|| new_texture(info));
+    if texture_info(t).is_some_and(|i| !i.loaded) {
+        loading::begin(texture_key(t));
+    }
+    t
+}
+
+/// A texture file's key in `Assets.pending`.
+fn texture_key(t: TextureRef) -> String {
+    format!("texture:{}", t.0)
 }
 
 /// How a texture is sampled between texels.
@@ -588,6 +598,8 @@ pub mod texture_api {
                     .is_some()
             }) {
                 st(|s| s.commands.push(RenderCommand::TextureRemove(self)));
+                // A texture freed while loading never arrives: it no longer holds up the batch.
+                loading::end(&texture_key(self), true);
             }
         }
     }

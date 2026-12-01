@@ -64,6 +64,7 @@ pub fn changed(paths: impl IntoIterator<Item = String>) {
 
 pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::default());
+    crate::loading::reset();
 }
 
 /// The index row for a path (`guid:` sources resolved, `./` and `\` cleaned).
@@ -211,5 +212,33 @@ pub mod assets_api {
     /// The paths of asset files that changed since the last call, one per line.
     pub fn take_changes() -> String {
         STATE.with(|s| std::mem::take(&mut s.borrow_mut().changed).join("\n"))
+    }
+
+    /// Loads in flight: textures, models, scene and prefab files (data assets too) being read.
+    #[property]
+    pub fn pending() -> f64 {
+        f64::from(crate::loading::pending())
+    }
+
+    /// The share of the current batch of loads that finished, 0 to 1 (1 when nothing is
+    /// loading). A batch starts with the first load asked for after everything had finished.
+    #[property]
+    pub fn progress() -> f64 {
+        crate::loading::progress()
+    }
+
+    /// Loads of the current (or last) batch that failed.
+    #[property]
+    pub fn failed_loads() -> f64 {
+        f64::from(crate::loading::failed())
+    }
+
+    /// A promise that resolves once nothing is loading (at once when nothing is): everything
+    /// asked for so far, and anything those loads asked for in turn. Failed loads count as done
+    /// (`failedLoads` says how many); it never rejects.
+    #[promise]
+    pub fn when_all_loaded(resolve: Callback<()>, reject: Callback<(String,)>) {
+        drop(reject);
+        crate::loading::when_all_loaded(resolve);
     }
 }

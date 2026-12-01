@@ -31,6 +31,7 @@ pub mod input;
 pub mod input_actions;
 pub mod layers;
 pub mod lightmapping;
+pub mod loading;
 pub mod log;
 pub mod network;
 pub mod objects;
