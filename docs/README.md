@@ -91,7 +91,8 @@ The window is created hidden and shown after its first frame; a resize also draw
       native_after, then update_particles, update_audio
    3. Interaction::handle(Input::Refresh)         -> re-hit-test under a still pointer
    3b. Native::pre_render (onPreRender), native_audio_commands, sync_native_render (registries ->
-      WorldViews ops, world panels, UI resources)
+      WorldViews ops, world panels, UI resources; simple mesh renderers live on in a shared
+      instance list, only skinned / LOD / mirrored ones are built per camera)
    4. sync_screen again; load_images: take_image_requests -> image_size -> set_image_size (before each draw_list)
    5. UiTree::draw_list()                         -> layout_if_needed: restyle -> text shaping
                                                      -> Taffy -> absolute rects -> Vec<DrawCmd>

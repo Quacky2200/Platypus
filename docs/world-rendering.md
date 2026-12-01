@@ -691,6 +691,18 @@ object with the matching mesh and collider.
   the camera's `clearFlags`.
 - Gives each camera a `WorldView` with clones of those lists, plus per-camera quads: the particles'
   quads and the halos, built facing that camera's rotation.
+- **Shared meshes.** Simple mesh renderers (rigid: not skinned, outside every LOD group, not on a mirror's object) keep one
+  `MeshInstance` each in `WorldViews`' shared store (`world_view/shared.rs`), an `Arc<Vec<MeshInstance>>` written in place
+  (copied on write if a view still holds last frame's list). An entry is remade only when its renderer component was set or
+  removed (marked in `set_renderer` and the removals), or its object moved (`Scene::moved_since` against the epoch the entry
+  was made at), changed layer or changed animation-culling key; an active toggle only flips a flag. Each camera's
+  `WorldView.shared: SharedMeshes { list, shown }` holds the list and the places that camera shows (after layer masks, cull
+  distances and the pre-cull frustum test). `WorldView.meshes` then holds only the per-frame ones (skinned, LOD members,
+  mirrored, spot beams), still built per camera. The renderer reads a view's own meshes then its shared ones
+  (`WorldView::all_meshes`, `mesh_count`, `mesh_at`) in the shadow casters, the opaque and see-through passes, the seen list and
+  the stats. Frames with render textures, reflection probes or mirrors first flatten the shared meshes into each view
+  (`WorldView::flattened`, at the top of `render_views`), since those passes edit copies of views. Tests `M11-GPU-01`,
+  `M11-GPU-02`.
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).
 - With no cameras it returns an empty list, so only screen UI is drawn.
 

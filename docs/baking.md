@@ -87,7 +87,7 @@ app: a bake to a grid, baked lights leaving the live list).
   (instance records); the plain `pack` line is the rest. At 100k blocks in `examples/draw-calls` (RTX 4050 Laptop,
   1280x720) the parallel cull, sort and records took `pack` from 16.1 to 11.5 ms and the frame from 62.5 to 55.8 ms
   (TODO.md "M11.e GPU-driven rendering" has the table).
-- **Pre-cull:** `views()` drops meshes outside the camera frustum before copying them when no light casts shadows, there is
+- **Pre-cull:** `views()` drops meshes outside the camera frustum before copying them (for the shared entries too: it decides each camera's `shown` places, not a copy) when no light casts shadows, there is
   no mirror or reflection probe, and the mesh is not skinned (`WorldView::precull` counts them, so
   `RenderStats.culledMeshes` still adds up). Casters out of view must still reach the shadow maps, mirrors and probes
   draw from the main view's list, so those cases keep everything.
@@ -99,8 +99,11 @@ app: a bake to a grid, baked lights leaving the live list).
 - **Clusters:** views past 1.5 megapixels also slice the tiles in depth (16 exponential slices from 0.5 m, 128 px tiles;
   `tiles::grid_for`), so a light is only listed where its sphere spans the surface's depth. Small views keep plain 32 px
   tiles. The shader reads the slice count from `Globals.tiles.z`.
-- **Instances per camera:** `views()` makes a small `Body` per renderer each frame and each camera builds the
-  `MeshInstance` only for the bodies it keeps (layer, LOD, frustum).
+- **Instances per camera:** simple renderers keep one `MeshInstance` across frames in the shared list (remade only on a
+  component change, a move, a layer or animation-culling change); each camera lists the places it shows. The others
+  (skinned, LOD members, mirrored, spot beams) still get a small `Body` per frame and each camera builds the `MeshInstance`
+  only for the bodies it keeps (layer, LOD, frustum). At 100k blocks the remaining per-renderer change check is about 9 ms
+  (TODO.md "M11.e").
 - **Shadow casters per layer:** each cascade of the sun and each face of a point light draws only the casters whose box reaches
   its own volume (`aabb_past_near`), not every caster of the light.
 - **Near fade:** `Material.nearFadeDistance` (metres, 0 off) dithers a surface away close to the camera (perspective views; bits 9 to
