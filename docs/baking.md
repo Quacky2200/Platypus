@@ -82,7 +82,11 @@ app: a bake to a grid, baked lights leaving the live list).
 # World pass CPU and light culling (2026-11-13)
 
 - `PLATYPUS_WORLD_TIMES=1` prints average CPU phase times of `WorldViews::views` and the renderer to stderr
-  (`platypus_render::world::frame_times`; one relaxed load per mark when off).
+  (`platypus_render::world::frame_times`; one relaxed load per mark when off). The `pack` phase also prints its opaque
+  parts: `pack: opaque cull` (frustum and fog tests with the batching keys), `pack: opaque sort` and `pack: opaque records`
+  (instance records); the plain `pack` line is the rest. At 100k blocks in `examples/draw-calls` (RTX 4050 Laptop,
+  1280x720) the parallel cull, sort and records took `pack` from 16.1 to 11.5 ms and the frame from 62.5 to 55.8 ms
+  (TODO.md "M11.e GPU-driven rendering" has the table).
 - **Pre-cull:** `views()` drops meshes outside the camera frustum before copying them when no light casts shadows, there is
   no mirror or reflection probe, and the mesh is not skinned (`WorldView::precull` counts them, so
   `RenderStats.culledMeshes` still adds up). Casters out of view must still reach the shadow maps, mirrors and probes

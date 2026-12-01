@@ -59,6 +59,14 @@ then calls `render_views_with`, which does one render pass per target:
    camera fully replaces what was under its viewport, and its depth starts fresh.
 4. **Opaque meshes** (not `blended()`: no glow, and mode `Opaque` with colour alpha 1, or `Cutout`) are sorted by `(mesh, texture)` and drawn instanced:
    consecutive instances of one mesh and texture are one draw call. Depth test `Less`, depth writes on.
+   - In `WorldRenderer::render_views`, rigid (non-skinned) opaque meshes are tested against the frustum and the fog's cull
+     distance, and given their batching key (`OpaqueKey`: mesh, textures, both faces, cut-out, skinned, probe), in one pass.
+     A view with at least `PARALLEL_INSTANCES` (2048) meshes runs that pass on the engine's worker pool (`platypus_jobs`,
+     rayon). Skinned meshes are tested in turn (their boxes and the bone pack are cached in `RefCell`s).
+   - Entries are sorted as indices by `(key, place in the view's list)`, the order the old stable sort gave, so frames
+     do not change.
+   - `gpu_mesh_record` builds the instance record for opaque and see-through meshes alike. Past the same threshold the
+     records are written straight into the instance buffer on the pool.
 5. **See-through things** (blended meshes: `Fade` or `Transparent` mode, alpha below 1 or a glow; and all quads) are drawn after, back to
    front in one list: first by `order` (lower first; meshes are order 0), then by distance. In a
    perspective view distance is straight-line (squared) to the camera; in an orthographic view it is
