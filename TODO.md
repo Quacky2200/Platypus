@@ -2218,7 +2218,7 @@ Design: `docs/research/multiplayer.md` (Fusion / Fish-Net / Lightyear inspired, 
 
 ## M11 — Engine core gaps (2026-12-01)
 
-From a gap review against Unity and Unreal (items TODO.md already had are left where they are). Order agreed with the
+From a gap review against Unity and Unreal (`docs/research/engine-gap-review.md`) (items TODO.md already had are left where they are). Order agreed with the
 user: threading (physics too), async assets, data assets, input actions first; then GPU-driven rendering, generated LODs,
 materials and shaders; skinning last. Each group gets an example that benchmarks or tests it. Resources are tight: code
 and tests only, one build job (`-j 1`), no window runs unless asked.
