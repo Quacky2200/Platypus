@@ -1,0 +1,5 @@
+{
+  "name": "save-game",
+  "title": "Platypus - Save games",
+  "description": "Save slots that hold the scene and the game's own data, versioned, with a migration from an older save (SaveGame)."
+}

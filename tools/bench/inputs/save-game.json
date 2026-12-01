@@ -1,0 +1,12 @@
+{
+  "warmup": 30,
+  "segments": [
+    { "name": "start", "frames": 10 },
+    { "name": "to-ruby", "frames": 110, "input": [{ "frame": 0, "kind": "key", "code": "KeyD", "hold": 100 }] },
+    { "name": "save-1", "frames": 10, "input": [{ "frame": 0, "kind": "key", "code": "F1" }] },
+    { "name": "to-emerald", "frames": 210, "input": [{ "frame": 0, "kind": "key", "code": "KeyA", "hold": 200 }] },
+    { "name": "load-1", "frames": 10, "input": [{ "frame": 0, "kind": "key", "code": "Digit1" }] },
+    { "name": "load-3-migrated", "frames": 10, "input": [{ "frame": 0, "kind": "key", "code": "Digit3" }] },
+    { "name": "new-game", "frames": 10, "input": [{ "frame": 0, "kind": "key", "code": "KeyN" }] }
+  ]
+}
