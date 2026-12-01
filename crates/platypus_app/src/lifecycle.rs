@@ -129,14 +129,16 @@ pub struct FixedClock {
 impl FixedClock {
     /// A frame starts at `now`: its length (one tick for the first frame, or after a
     /// [`FixedClock::restart`]) and the fixed ticks it runs, at most `max_ticks`. A
-    /// frame that hits the limit drops the rest instead of carrying it over.
-    pub fn advance(&mut self, now: Instant, tick: f64, max_ticks: u32) -> (f64, u32) {
+    /// frame that hits the limit drops the rest instead of carrying it over. Ticks follow game
+    /// time: the frame counts `scale` (`Time.timeScale`) times its length, as in Unity, so slow
+    /// motion slows physics and `0` stops it.
+    pub fn advance(&mut self, now: Instant, tick: f64, max_ticks: u32, scale: f64) -> (f64, u32) {
         let elapsed = self
             .last_frame
             .map(|t| now.duration_since(t).as_secs_f64())
             .unwrap_or(tick);
         self.last_frame = Some(now);
-        self.accumulator += elapsed;
+        self.accumulator += elapsed * scale.max(0.0);
         let ticks = ((self.accumulator / tick) as u32).min(max_ticks);
         if ticks == max_ticks {
             self.accumulator = 0.0;
@@ -281,19 +283,46 @@ mod tests {
     fn the_fixed_clock_caps_catch_up_and_restarts_without_a_burst() {
         let t0 = Instant::now();
         let mut c = FixedClock::default();
-        assert_eq!(c.advance(t0, TICK, 5), (TICK, 1));
-        let (_, ticks) = c.advance(t0 + Duration::from_secs_f64(TICK * 2.5), TICK, 5);
+        assert_eq!(c.advance(t0, TICK, 5, 1.0), (TICK, 1));
+        let (_, ticks) = c.advance(t0 + Duration::from_secs_f64(TICK * 2.5), TICK, 5, 1.0);
         assert_eq!(ticks, 2);
         // A long hitch runs at most five ticks and drops the rest.
         let t1 = t0 + Duration::from_secs(1);
-        assert_eq!(c.advance(t1, TICK, 5).1, 5);
-        let (_, ticks) = c.advance(t1 + Duration::from_secs_f64(TICK * 1.5), TICK, 5);
+        assert_eq!(c.advance(t1, TICK, 5, 1.0).1, 5);
+        let (_, ticks) = c.advance(t1 + Duration::from_secs_f64(TICK * 1.5), TICK, 5, 1.0);
         assert_eq!(ticks, 1);
 
         // After a pause the first frame counts as one tick, however long it was.
         c.restart();
-        let (dt, ticks) = c.advance(t1 + Duration::from_secs(60), TICK, 5);
+        let (dt, ticks) = c.advance(t1 + Duration::from_secs(60), TICK, 5, 1.0);
         assert_eq!((dt, ticks), (TICK, 1));
+    }
+
+    // M11-JOB-06
+    #[test]
+    fn fixed_ticks_follow_the_time_scale() {
+        let t0 = Instant::now();
+        let frame = |i: u32| t0 + Duration::from_secs_f64(TICK * f64::from(i));
+        let ticks_over = |scale: f64| {
+            let mut c = FixedClock::default();
+            c.advance(t0, TICK, 5, scale);
+            (1..=60)
+                .map(|i| c.advance(frame(i), TICK, 5, scale).1)
+                .sum::<u32>()
+        };
+        assert_eq!(ticks_over(1.0), 60);
+        // Half speed: half the ticks over the same real time; stopped: none; double: twice.
+        assert!((29..=31).contains(&ticks_over(0.5)), "{}", ticks_over(0.5));
+        assert_eq!(ticks_over(0.0), 0);
+        assert!(
+            (119..=121).contains(&ticks_over(2.0)),
+            "{}",
+            ticks_over(2.0)
+        );
+        // The frame's own length stays real time (Time scales it for scripts).
+        let mut c = FixedClock::default();
+        c.advance(t0, TICK, 5, 0.0);
+        assert!((c.advance(frame(1), TICK, 5, 0.0).0 - TICK).abs() < 1e-6);
     }
 
     // M9-TS-2836

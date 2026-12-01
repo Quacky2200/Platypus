@@ -31,6 +31,7 @@ web_ui_dom = { workspace = true }
 web_ui_react = { workspace = true }
 platypus_engine_api = { path = "../platypus_engine_api", default-features = false }
 platypus_animation = { path = "../platypus_animation" }
+platypus_jobs = { path = "../platypus_jobs" }
 platypus_scenes = { path = "../platypus_scenes" }
 platypus_physics_api = { path = "../platypus_physics_api" }
 platypus_acoustics = { path = "../platypus_acoustics" }

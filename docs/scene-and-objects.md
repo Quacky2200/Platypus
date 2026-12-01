@@ -231,7 +231,7 @@ linear), and `Mathf`. Coordinates are right-handed, with -z as `Vector3.forward`
 them to profile.
 
 **Time and timers**. `Time` (`time`, `deltaTime`,
-`unscaledDeltaTime`, `fixedDeltaTime`, `frameCount`, `timeScale`, `realtimeSinceStartup`) advances once a frame in `Native::frame`. `timeScale` scales the `dt` components get; physics is not scaled yet. `TimeSince`
+`unscaledDeltaTime`, `fixedDeltaTime`, `frameCount`, `timeScale`, `realtimeSinceStartup`) advances once a frame in `Native::frame`. `timeScale` scales the `dt` components get and the physics clock: the app's `FixedClock::advance` takes the scale, so slow motion runs fewer fixed ticks and 0 stops them (`M11-JOB-06`). `TimeSince`
 (`now`, `ago`, `seconds`, `over`), `TimeUntil` (`in`, `seconds`, `done`, `fraction`) and awaitable
 `Task.delay`, `delaySeconds` and `frame` (resolves at the next tick). `Task.delay` uses `setTimeout`,
 so it runs on engine time.
@@ -251,7 +251,8 @@ stack, other objects as JSON (cycles marked). `Log.trace` is `console.debug`.
 `Fire2`, `Submit`, `Cancel`; `getButtonDown` is keys only for now). The mouse: `mousePosition`
 (UI pixels), `mouseDelta`, `mouseScrollDelta`, `getMouseButton`/`Down`/`Up` and the axes `"Mouse X"`,
 `"Mouse Y"` and `"Mouse ScrollWheel"` ([details](input-and-events.md#the-mouse-for-gameplay-m5a2)).
-Press sets roll over once per tick, so they follow `Time`.
+Press sets roll over once per tick, so they follow `Time`. For named actions bound to keys, buttons and sticks, with maps and
+player rebinding, use `InputActions` ([input-and-events.md](input-and-events.md#input-actions)).
 
 **Screen**. `Screen.width`, `height` (UI pixels, what
 pointer events use), `scale` and `aspect`, set by the host when the size changes. Window mode, resolutions and `setResolution` are in [platform.md](platform.md).
@@ -424,7 +425,6 @@ Hierarchy and Scene view list `visibleObjects()`, which leaves out `HideInHierar
 - Physics bodies are separate from GameObjects; the `Rigidbody` and collider components link them with
   `physics.attach`, and a body keeps its object's pose only while attached. Scale is not synced to
   bodies.
-- `Time.timeScale` doesn't scale physics.
 
 ## Tests
 

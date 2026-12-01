@@ -1,0 +1,5 @@
+{
+  "name": "input-actions",
+  "title": "Platypus - Input actions and rebinding",
+  "description": "A ball rolled and jumped through input actions, with a menu that rebinds every key and pad button and keeps the choices in PlayerPrefs."
+}

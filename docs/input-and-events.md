@@ -198,6 +198,61 @@ considers the elements in `tab_order`, keeps those whose centre lies that way (m
 along the direction) and scores `along + 2 * |across|`, so elements in line beat closer ones off to
 the side. The lowest score wins; there is no wrap-around.
 
+## Input actions
+
+`InputActions` (`platypus_engine_api/src/input_actions.rs`) is Unity's Input System in small: a game names what the player does
+("Jump", "Move"), binds controls to it, and the player can rebind them. Example: `examples/input-actions` (a ball, and a menu on
+Tab where each binding is clicked and then rebound). Tests `M11-INP-01`..`08`.
+
+**Controls** are paths read by `input::control(path)`: `key:<Code>` (`key:Space`, `key:KeyW`; 1 held), `mouse:Left` / `Right` /
+`Middle`, `mouse:DeltaX` / `DeltaY` (pixels this frame, y down), `mouse:ScrollX` / `ScrollY` (lines), `pad:<Button>` (0..1, the most
+pressed of the connected pads, e.g. `pad:South`) and `pad:<Axis>` (-1..1, the furthest pushed, e.g. `pad:LeftStickX`). Unknown paths
+read 0. `input::pressed_controls()` lists this frame's key, mouse and pad presses (sorted), which interactive rebinding listens to.
+
+**The file** is JSON text given to `InputActions.load(json)` (`toJSON()` writes it back; a wrong `format`, an unknown action type
+or an incomplete binding is refused):
+
+```json
+{ "format": "platypus.inputactions", "version": 1, "maps": [
+  { "name": "Player", "actions": [
+    { "name": "Move", "type": "vector2", "bindings": [
+      { "up": "key:KeyW", "down": "key:KeyS", "left": "key:KeyA", "right": "key:KeyD" },
+      { "path": "pad:LeftStick" } ] },
+    { "name": "Jump", "type": "button", "bindings": [ { "path": "key:Space" }, { "path": "pad:South" } ] } ] } ] }
+```
+
+Action types are `button`, `value` (also `axis`) and `vector2`. A binding is one of: a `path` (with an optional `scale`, -1 to
+invert), a 1D axis of `negative` and `positive`, a 2D vector of `up`, `down`, `left` and `right`, or a stick (`pad:LeftStick` /
+`pad:RightStick`: both axes, with a radial dead zone, 0.125 and 0.925 like Unity's defaults). A map with `"enabled": false` starts off.
+
+**Reading.** `InputActions.find(name)` gives an `InputAction` handle (`valid`, `name`, `map`, `kind`). `isPressed`,
+`wasPressedThisFrame` and `wasReleasedThisFrame` read a button; `readValue()` and `readVector2()` read the others. Each frame, after
+`input::tick()` (`time::advance` calls `input_actions::update()`), every enabled action takes the binding pushed furthest. A button is
+pressed past 0.5. `onStarted`, `onPerformed` and `onCanceled` take a callback and give a token for `off(token)`: a button starts
+and performs as it goes down and cancels as it comes up; a value or vector starts when it leaves zero, performs each frame it
+changes, and cancels when it returns to zero.
+
+**Maps.** `enableMap(name)`, `disableMap(name)` and `isMapEnabled(name)`. Disabling a map while one of its actions is held releases it.
+
+**Rebinding.** `action.bindingCount()`, `bindingParts(binding)` (`["up","down","left","right"]`, `["negative","positive"]` or
+`[""]` for a lone path) and `bindingPath(binding, part)` read a binding. `action.rebind(binding, part, path)` moves one part to
+another control (false for a bad binding, part or path). `action.startRebind(binding, part, done)` waits for the next key, mouse
+button or pad button press, binds it and calls `done(path)`; Escape cancels and calls `done("")`, keeping the old control. A second
+`startRebind` cancels the first (its `done` gets `""`); `InputActions.isRebinding()` says if one waits. The file's bindings stay as
+written: the player's changes are overrides on top.
+
+**Saving.** `InputActions.saveOverrides()` returns the rebindings as text (`{"Player/Move": {"0/up": "key:ArrowUp"}}`) for
+`PlayerPrefs`; `loadOverrides(text)` puts them back over the file's bindings, drops earlier choices, skips actions or bindings that
+no longer exist, and returns false for text that is not an overrides object.
+
+**Conflicts.** `InputActions.conflicts(map, path, except)` names the other actions of the map (`Map/Action`) that already use a
+control, so a menu can warn or swap.
+
+**Prompts.** `InputActions.displayName(path)` gives a control's name for a button prompt: `W`, `Space`, `Left Mouse`, and for pad
+face buttons what the device last used shows (`A` on Xbox, `Cross` on PlayStation, `South` otherwise; a DualSense counts as
+PlayStation, and keyboard players see Xbox names). `action.bindingDisplayName(binding, part)` does it for a binding.
+`InputActions.lastDevice` is `"keyboard"`, `"mouse"`, `"xbox"`, `"playstation"` or `"gamepad"`, for choosing prompt icons.
+
 ## UI scale
 
 Screen UI is laid out in UI pixels and drawn bigger or smaller (s&box's ScreenPanel scaling), so a design for one

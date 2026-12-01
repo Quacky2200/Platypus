@@ -2224,21 +2224,33 @@ materials and shaders; skinning last. Each group gets an example that benchmarks
 and tests only, one build job (`-j 1`), no window runs unless asked.
 
 ### M11.a Threading
-- [ ] Engine job pool (`platypus_jobs`): one worker pool per process, sized from the core count (`PLATYPUS_JOBS`), `scope`,
-  `par_for` over chunks, `spawn` for fire-and-forget work; replaces the scoped threads of animation (`M11-JOB-*`)
-- [ ] Animation, skinning prep and frustum culling on the pool
-- [ ] Physics on its own thread: the fixed step runs while scripts run, results swapped in at the next tick (one tick behind,
-  like Unreal's async physics); queries read the last finished state; opt out per game (`physics.async: false`)
-- [ ] `Time.timeScale` scales physics (fixed ticks follow scaled time)
-- [ ] Particles simulated on the pool
+- [x] Engine job pool (`platypus_jobs`): rayon's global pool (already linked by vello_cpu), sized by `PLATYPUS_JOBS` or the
+  core count (cap 32), named workers; `scope`, `join`, `par_chunks_mut`, `par_map`, `map_parts`, `Background` tasks
+  (`M11-JOB-01..04`, `M11-ASY-01..02`)
+- [x] Animation on the pool (replaces its scoped threads)
+- [ ] Skinning prep on the pool; frustum culling moves to the GPU in M11.e instead
+- [x] Physics on all cores: rapier's `parallel` feature (broad phase, narrow phase, island solving) on the same pool, the
+  way Unity runs PhysX; deterministic (same poses and contact order every run, `M11-JOB-05`); ~1.5x on 4 threads for
+  384 boxes
+- [ ] Async physics, one tick behind (Unreal's opt-in mode): the step runs while scripts run, writes queued, reads from the
+  last finished state. Held back: it adds a tick of latency and raycasts in `onUpdate` would disagree with transforms;
+  revisit with profiles of physics-heavy games
+- [x] `Time.timeScale` scales physics (fixed ticks follow scaled time, `M11-JOB-06`)
+- [x] Particles stepped and their quads built on the pool past 4096 live particles
 - [ ] Render commands built on a render thread (later: needs the registries split from the game thread)
-- [ ] `examples/threads`: thousands of bodies, animators and particles with a frame-time readout (bench mode)
+- [x] `examples/threads`: 1,440 crates in 48 piles and 32 fountains (~20k particles), frame time on screen; compare runs with
+  `PLATYPUS_JOBS=1`. Still to do: bench numbers in `docs/benchmarks.md` (needs a window-free `--bench` run)
 
 ### M11.b Async asset loading
-- [ ] Background loader: files read and decoded (images, glTF, audio) on the pool, GPU upload on the game thread in a
-  per-frame budget; `Assets.loadAsync` returns a handle with `progress`, `isDone` and a promise
-- [ ] Scenes and prefabs load their assets asynchronously (`loadSceneAsync` stops blocking the frame)
-- [ ] Placeholder while loading (grey texture, empty mesh), swapped in when ready
+- [x] Background loader (`world_view/loads.rs`): texture files read, decoded, bled and given their mips on the pool, glTF / FBX
+  models read and built there (engine ids from a shared counter); the frame takes finished loads within a 64 MB upload
+  budget and only copies them up; stale loads (removed or re-asked ids) dropped; `Texture.whenLoaded` / `Model.whenLoaded`
+  resolve then, as before. Screenshot, bench and headless runs load in turn (same picture every time); hot reloads too
+  (`M11-ASY-03..07`)
+- [ ] Audio clips decoded in the background (kira's decode still blocks; streamed sounds already don't)
+- [ ] A loading progress API (`Assets.pending`, a promise for "everything asked so far") for load screens
+- [ ] Scenes and prefabs: read their files in the background (`loadSceneAsync` still reads the file on the host)
+- [x] Placeholder while loading: a flat texel (grey for colours, a flat normal for data), not over a texture already loaded
 - [ ] Texture streaming: mips streamed by screen size and a memory budget
 - [ ] World streaming: cells loaded and unloaded around a focus point (scene cells, additive loads)
 - [ ] `examples/streaming`: a large field of loaded models and textures, frame time held while loading
@@ -2251,12 +2263,17 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
 - [ ] `examples/data-assets`: items and enemies defined as data, a save and load
 
 ### M11.d Input actions and rebinding
-- [ ] Action maps (Unity Input System style): actions (button, value, vector2) bound to keys, mouse, gamepad; composites (WASD),
-  modifiers, contexts switched on and off, `performed` / `started` / `canceled` events
-- [ ] Rebinding at run time, saved to prefs; conflicts reported
-- [ ] An input actions asset (JSON) the editor can edit later
-- [ ] Device glyph names for prompts (keyboard / Xbox / PlayStation)
-- [ ] `examples/input-actions`: a rebinding menu and a character driven by actions
+- [x] Action maps (`platypus_engine_api::input_actions`, `InputActions` / `InputAction`): button, value and vector2 actions
+  bound to `key:`, `mouse:` and `pad:` controls; 1D axis and 2D vector composites, sticks with a radial dead zone,
+  `scale` (-1 inverts); maps switched on and off; `started` / `performed` / `canceled` listeners; `isPressed`,
+  `wasPressedThisFrame`, `readValue`, `readVector2` (`M11-INP-01..03`, `M11-INP-08`)
+- [ ] Modifiers and interactions (hold, double tap, chords such as Shift+key)
+- [x] Rebinding at run time (`rebind`, interactive `startRebind`, Escape cancels), saved as text for `PlayerPrefs`
+  (`saveOverrides` / `loadOverrides`); conflicts reported per map (`M11-INP-04..05`)
+- [x] An input actions file (JSON, `format: "platypus.inputactions"`) the editor can edit later; `toJSON` round-trips
+  (`M11-INP-07`). Loaded from JSON text (`InputActions.load`); loading it by path waits for the async file API (M6)
+- [x] Device prompt names (`displayName`, `lastDevice`: keyboard / Xbox / PlayStation / generic pad) (`M11-INP-06`)
+- [x] `examples/input-actions`: a ball rolled and jumped through actions, a rebinding menu kept in PlayerPrefs
 
 ### M11.e GPU-driven rendering
 - [ ] Static objects marked (`isStatic`) and batched once

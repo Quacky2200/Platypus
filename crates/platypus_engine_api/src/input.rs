@@ -148,6 +148,71 @@ fn set_value(list: &mut Vec<(String, f64)>, name: &str, v: f64) {
 /// Unity's sensitivity and gravity for the default axes' keys, per second.
 const AXIS_SPEED: f64 = 3.0;
 
+/// The kind of device input last came from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Device {
+    #[default]
+    Keyboard,
+    Mouse,
+    /// A gamepad, by the name the OS gives it.
+    Gamepad(String),
+}
+
+/// A control's current value by path: `key:<Code>` (1 held, 0 not), `mouse:Left` / `Right` /
+/// `Middle`, `mouse:DeltaX` / `DeltaY` (pixels this frame, y down), `mouse:ScrollX` / `ScrollY`
+/// (lines), `pad:<Button>` (0 to 1, the most pressed of the connected pads) or `pad:<Axis>`
+/// (-1 to 1, the furthest pushed). Unknown paths read 0.
+pub fn control(path: &str) -> f64 {
+    STATE.with(|s| {
+        let s = s.borrow();
+        let Some((device, name)) = path.split_once(':') else {
+            return 0.0;
+        };
+        match device {
+            "key" => f64::from(u8::from(s.keys.contains(name))),
+            "mouse" => match name {
+                "DeltaX" => s.delta.0,
+                "DeltaY" => s.delta.1,
+                "ScrollX" => s.wheel.0,
+                "ScrollY" => s.wheel.1,
+                _ => f64::from(u8::from(s.keys.contains(&format!("Mouse{name}")))),
+            },
+            "pad" if STANDARD_AXES.contains(&name) => s.stick(name),
+            "pad" => s
+                .pads
+                .iter()
+                .filter(|p| p.connected)
+                .map(|p| value_of(&p.buttons, name))
+                .fold(0.0, f64::max),
+            _ => 0.0,
+        }
+    })
+}
+
+/// The buttons, keys and mouse buttons pressed this frame, as control paths (`key:Space`,
+/// `mouse:Left`, `pad:South`), sorted: what an interactive rebind listens for.
+pub fn pressed_controls() -> Vec<String> {
+    STATE.with(|s| {
+        let s = s.borrow();
+        let mut out: Vec<String> = s
+            .pressed
+            .iter()
+            .map(|code| match code.strip_prefix("Mouse") {
+                Some(button) => format!("mouse:{button}"),
+                None => format!("key:{code}"),
+            })
+            .chain(s.pad_pressed.iter().map(|b| format!("pad:{b}")))
+            .collect();
+        out.sort();
+        out
+    })
+}
+
+/// The device input last came from.
+pub fn last_device() -> Device {
+    STATE.with(|s| s.borrow().last_device.clone())
+}
+
 #[derive(Default)]
 struct State {
     /// The eased key values behind `getAxis("Horizontal")` and `("Vertical")`.
@@ -163,6 +228,12 @@ struct State {
     delta: (f64, f64),
     wheel: (f64, f64),
     pads: Vec<Pad>,
+    /// Pad buttons that went past half way since the last tick, and in the frame (as
+    /// `pad:<Button>` controls, for input actions and rebinding).
+    pad_pressed_pending: HashSet<String>,
+    pad_pressed: HashSet<String>,
+    /// What the player last used, for button prompts (`InputActions.lastDevice`).
+    last_device: Device,
     /// The layout's text for the key event being delivered (`input.on`'s `key`).
     key_text: String,
     on_key_down: Listeners<(String, bool)>,
@@ -350,6 +421,11 @@ pub fn key_down_with_text(code: &str, key: &str, repeat: bool) {
         s.key_text = key.to_string();
         if !repeat && !s.keys.contains(code) {
             s.pressed_pending.insert(code.to_string());
+            s.last_device = if code.starts_with("Mouse") {
+                Device::Mouse
+            } else {
+                Device::Keyboard
+            };
         }
         s.keys.insert(code.to_string());
         s.on_key_down.snapshot()
@@ -456,6 +532,11 @@ pub fn gamepad_button(id: i64, button: &str, value: f64) {
         let pad = s.pad(id, "");
         let was = value_of(&pad.buttons, button) > 0.5;
         set_value(&mut pad.buttons, button, value);
+        let name = pad.name.clone();
+        if value > 0.5 && !was {
+            s.pad_pressed_pending.insert(button.to_string());
+            s.last_device = Device::Gamepad(name);
+        }
         (
             was,
             s.on_pad_button_down.snapshot(),
@@ -473,7 +554,13 @@ pub fn gamepad_button(id: i64, button: &str, value: f64) {
 pub fn gamepad_axis(id: i64, axis: &str, value: f64) {
     let cbs = STATE.with(|s| {
         let mut s = s.borrow_mut();
-        set_value(&mut s.pad(id, "").axes, axis, value);
+        let pad = s.pad(id, "");
+        set_value(&mut pad.axes, axis, value);
+        // A stick pushed well over counts as using the pad (resting drift doesn't).
+        if value.abs() > 0.5 {
+            let name = pad.name.clone();
+            s.last_device = Device::Gamepad(name);
+        }
         s.on_pad_axis.snapshot()
     });
     emit(&cbs, (id as f64, axis.to_string(), value));
@@ -508,6 +595,7 @@ pub fn tick() {
         let mut s = s.borrow_mut();
         s.pressed = std::mem::take(&mut s.pressed_pending);
         s.released = std::mem::take(&mut s.released_pending);
+        s.pad_pressed = std::mem::take(&mut s.pad_pressed_pending);
         s.delta = std::mem::take(&mut s.delta_pending);
         s.wheel = std::mem::take(&mut s.wheel_pending);
         s.ease_axes(crate::time::state().unscaled_delta_time);

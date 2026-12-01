@@ -30,10 +30,11 @@ pub struct Model {
 }
 
 /// Hands out engine ids for model meshes and textures. A reload hands out a model's
-/// old ids first (`replay`), so what scripts hold keeps working.
+/// old ids first (`replay`), so what scripts hold keeps working. [`EngineIds::fork`] gives a
+/// model loading on a worker its own recorder over the same counter, so ids never meet.
 #[derive(Debug)]
 pub struct EngineIds {
-    last: u32,
+    last: std::sync::Arc<std::sync::atomic::AtomicU32>,
     replay: std::collections::VecDeque<u32>,
     /// The ids handed out since `record` started.
     recorded: Vec<u32>,
@@ -42,7 +43,7 @@ pub struct EngineIds {
 impl Default for EngineIds {
     fn default() -> Self {
         Self {
-            last: ENGINE_IDS,
+            last: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(ENGINE_IDS)),
             replay: Default::default(),
             recorded: Vec::new(),
         }
@@ -52,12 +53,21 @@ impl Default for EngineIds {
 impl EngineIds {
     /// The next id (a replayed one first).
     pub fn next_id(&mut self) -> u32 {
-        let id = self.replay.pop_front().unwrap_or_else(|| {
-            self.last += 1;
-            self.last
-        });
+        let id = self
+            .replay
+            .pop_front()
+            .unwrap_or_else(|| self.last.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1);
         self.recorded.push(id);
         id
+    }
+
+    /// A recorder of its own (nothing to replay) counting on from the same ids.
+    pub fn fork(&self) -> Self {
+        Self {
+            last: self.last.clone(),
+            replay: Default::default(),
+            recorded: Vec::new(),
+        }
     }
 
     /// Starts recording ids, handing out `replay` first.

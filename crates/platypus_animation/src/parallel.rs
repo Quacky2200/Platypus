@@ -1,7 +1,7 @@
 // Copyright 2026 The Platypus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Animators posed on several threads. The frame's walk (in turn) lists what runs, in order; the
+//! Animators posed on the engine's worker pool (`platypus_jobs`). The frame's walk (in turn) lists what runs, in order; the
 //! animators then advance their state machines, blend their clips and work out their bones' new
 //! local transforms in parallel, each into its own lists, reading the scene only; last, in the
 //! walk's order, the players run and the animators' transforms are written and their events kept.
@@ -173,16 +173,7 @@ impl Run<'_> {
             out
         };
         let shared: &Scene = scene;
-        let outs: Vec<Out> = std::thread::scope(|s| {
-            let handles: Vec<_> = parts
-                .into_iter()
-                .map(|p| s.spawn(move || work(p, shared)))
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().expect("an animation thread panicked"))
-                .collect()
-        });
+        let outs: Vec<Out> = platypus_jobs::map_parts(parts, |p| work(p, shared));
         crate::profile::stop("animation: animators in parallel", lap);
         // Where each job's results are, then everything written in the walk's order.
         let mut at: Vec<Option<(usize, usize)>> = vec![None; jobs.len()];

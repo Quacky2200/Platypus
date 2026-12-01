@@ -4615,6 +4615,7 @@ dependencies = [
  "num-derive 0.5.1",
  "num-traits",
  "ordered-float",
+ "rayon",
  "rstar",
  "simba",
  "slab",
@@ -4793,6 +4794,7 @@ name = "platypus_animation"
 version = "0.1.0"
 dependencies = [
  "glam 0.34.1",
+ "platypus_jobs",
  "platypus_math",
  "platypus_scene",
  "serde_json",
@@ -4817,6 +4819,7 @@ dependencies = [
  "platypus_components",
  "platypus_core",
  "platypus_engine_api",
+ "platypus_jobs",
  "platypus_kinds",
  "platypus_math",
  "platypus_net",
@@ -4912,6 +4915,13 @@ dependencies = [
  "ts_api",
  "web_api",
  "web_api_window",
+]
+
+[[package]]
+name = "platypus_jobs"
+version = "0.1.0"
+dependencies = [
+ "rayon",
 ]
 
 [[package]]
@@ -5397,6 +5407,7 @@ dependencies = [
  "num-traits",
  "parry3d",
  "profiling",
+ "rayon",
  "serde",
  "simba",
  "static_assertions",

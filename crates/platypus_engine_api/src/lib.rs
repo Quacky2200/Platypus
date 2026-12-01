@@ -28,6 +28,7 @@ pub mod editor;
 pub mod event_list;
 pub mod gizmos;
 pub mod input;
+pub mod input_actions;
 pub mod layers;
 pub mod lightmapping;
 pub mod log;
@@ -76,6 +77,8 @@ pub fn manifests() -> Vec<String> {
         clock::time_since_api::MANIFEST.to_json(),
         clock::time_until_api::MANIFEST.to_json(),
         input::input_api::MANIFEST.to_json(),
+        input_actions::input_actions_api::MANIFEST.to_json(),
+        input_actions::input_action_api::MANIFEST.to_json(),
         gizmos::gizmos_api::MANIFEST.to_json(),
         camera::camera_api::MANIFEST.to_json(),
         screen::screen_api::MANIFEST.to_json(),

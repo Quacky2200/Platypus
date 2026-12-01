@@ -363,13 +363,14 @@ pub(crate) fn main() -> Result<()> {
     result
 }
 
-/// Threads the animation update poses animators on: `PLATYPUS_ANIM_THREADS` (1: in turn), else
-/// the machine's threads, up to 16 (more gain little: the writing stays in turn).
+/// How many parts the animation update splits animators into on the worker pool:
+/// `PLATYPUS_ANIM_THREADS` (1: in turn), else the pool's size, up to 16 (more gain little: the
+/// writing stays in turn).
 fn animation_threads() -> usize {
     std::env::var("PLATYPUS_ANIM_THREADS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(16)))
+        .unwrap_or_else(|| platypus_jobs::threads().min(16))
 }
 
 /// Where the editor's world loads assets from: the project folder (`--project`), made absolute
@@ -390,6 +391,8 @@ fn run() -> Result<()> {
     if args.bench.is_some() {
         web_ui_ts::timing::enable();
     }
+    // The worker pool first: animation, physics and particles all run on it.
+    platypus_jobs::init(platypus_jobs::threads_from_env());
     platypus_animation::set_threads(animation_threads());
     let mut lap = web_ui_ts::timing::Lap::start();
     // The log file sits with the game's settings (not for screenshot runs, which leave
@@ -557,6 +560,8 @@ fn run() -> Result<()> {
     // The player's saved settings (not for screenshot runs, which stay the same every
     // time) and the window mode: the manifest's default, then the player's choice.
     let offline = args.offline();
+    // Screenshot, bench and headless runs load assets in turn: the same picture every time.
+    world_view::loads::set_blocking(offline);
     let mut prefs = if offline {
         prefs::Prefs::in_memory()
     } else {
@@ -1239,7 +1244,8 @@ impl App {
         net_host::pump(now.duration_since(self.started));
         steam_host::pump();
         web_host::pump();
-        let (elapsed, ticks) = self.clock.advance(now, TICK, MAX_TICKS_PER_FRAME);
+        let scale = platypus_engine_api::time::state().time_scale;
+        let (elapsed, ticks) = self.clock.advance(now, TICK, MAX_TICKS_PER_FRAME, scale);
         for _ in 0..ticks {
             // Script time leaves out applying what scripts asked for (`native_after`): that is
             // engine work.

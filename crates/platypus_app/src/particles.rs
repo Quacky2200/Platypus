@@ -16,6 +16,10 @@ use platypus_render::{WorldQuad, WorldTexture};
 /// The soft round texture particles use when they're given none.
 pub const DEFAULT_TEXTURE: u32 = platypus_render::DEFAULT_PARTICLE_TEXTURE;
 
+/// Live particles (all systems together) from which systems step and build their quads on the
+/// worker pool; below it waking the pool costs more than it saves.
+pub const PARALLEL_PARTICLES: usize = 4096;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
     Point,

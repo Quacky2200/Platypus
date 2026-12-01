@@ -2136,24 +2136,7 @@ impl WorldRenderer {
             );
             return false;
         }
-        let levels: Vec<Vec<u8>> = texture::mip_chain(data)
-            .into_iter()
-            .map(|(px, _, _)| px)
-            .collect();
-        self.upload_texture(
-            gpu,
-            id,
-            &CookedTexture {
-                width: data.width,
-                height: data.height,
-                format: TexelFormat::Rgba8,
-                srgb: data.srgb,
-                mips: levels,
-                filter: data.filter,
-                wrap: data.wrap,
-                anisotropy: data.anisotropy,
-            },
-        );
+        self.upload_texture(gpu, id, &CookedTexture::from_data(data));
         true
     }
 

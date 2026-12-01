@@ -33,7 +33,18 @@ A `RenderTexture` is a texture cameras draw into (see [world-rendering.md](world
 **Ids.** Scripts count textures up from 1. The engine's own (a model's) start at `1 << 30`
 (`ENGINE_IDS`), so they never meet.
 
-**Loading is synchronous in the app.** `WorldViews::texture_op` reads the file (a relative path, no
+**Loading runs in the background** (`world_view/loads.rs`, on the `platypus_jobs` pool; `M11-ASY-01`..`07`). `WorldViews::texture_op`
+with a file `src` (or a data URL) starts a load (read, decode, bleed, mip chain through `CookedTexture::from_data`, which gives
+what `set_texture` would build) and queues a 1x1 placeholder (mid grey for sRGB, a flat normal for linear data) unless the
+texture already has content; it returns `None`. `model_op` loads glTF / FBX models on the pool, with engine ids from a shared
+atomic counter (`EngineIds::fork`). Each frame `render_sync.rs` `resources()` calls `WorldViews::finish_loads()`: it takes finished
+loads oldest first within `UPLOAD_BUDGET` (64 MB of texture bytes, the rest next frame), drops stale ones (id removed or
+re-requested), queues the uploads and returns `Finished` entries, and render_sync then calls `texture_loaded` / `model_loaded` so
+`Texture.whenLoaded`, `Model.whenLoaded` and `isLoaded` resolve as before. `needs_world()` counts pending loads. Screenshot,
+bench and headless runs call `loads::set_blocking(true)` (`args.offline()`), so they load in turn and pictures are the same
+every time; hot reloads of changed files (`reload_asset`) also load in turn.
+
+The steps themselves are as before. `WorldViews::texture_op` reads the file (a relative path, no
 `..`, through `platypus_core::read_asset`, i.e. the packs or folder the app mounted, see `docs/platypus-build.md`; `data:` URLs work too), decodes it with the `image` crate to RGBA8 and
 queues a `TextureData` in `texture_uploads`. The host collects `(id, width, height)` and
 reports them to the `Texture` registry after the batch of ops, which sets `width`, `height` and
@@ -287,7 +298,8 @@ a build. It logs how many files it cooked, lists the ones that failed, then exit
 
 - Textures are 2D only, RGBA8 (or BC1/BC3 when cooked), and all mip levels are built on the CPU
   (cooking does it ahead of time).
-- Loading blocks the frame it happens in; there is no async or streaming load.
+- Textures and glTF/FBX models load in the background, but audio decoding and scene / prefab file reads still block the frame
+  they happen in. There is no streaming of mip levels.
 - glTF: base colour, emissive, normal, metallic-roughness and occlusion textures, factors, alpha modes,
   double-sided, skins and node animations. No extensions, morph targets or cameras, and
   only triangle meshes.

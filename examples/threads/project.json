@@ -1,0 +1,5 @@
+{
+  "name": "threads",
+  "title": "Platypus - Threads: physics and particles on the worker pool",
+  "description": "1,440 crates in 48 piles and 32 particle fountains, to measure the worker pool (rapier's parallel solver, particles on the pool) with PLATYPUS_JOBS."
+}

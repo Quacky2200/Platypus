@@ -75,7 +75,7 @@ watched once a script has asked, and the host reports the frame's seen renderers
 objects above them (a crowd's bones are not visited). With `platypus_animation::set_threads(n)` above 1 (the app sets the
 machine's threads, up to 16; `PLATYPUS_ANIM_THREADS=1` turns it off) a frame runs in two halves (`parallel.rs`): the walk lists
 the jobs in order; animators advance their state machines, blend their clips and work out their bones' new local
-transforms on up to `n` threads (every n-th animator to a thread, at least 8 a thread), reading the scene only, each into
+transforms on up to `n` parts, run on the engine's `platypus_jobs` worker pool rather than threads of their own (every n-th animator to a thread, at least 8 a thread), reading the scene only, each into
 its own lists of transforms and events; then, in the walk's order, players run and the animators' transforms are written
 and their events kept. The result is the same bit for bit as in turn (`M5-ANI-17`). The frame runs in turn instead while
 any clip moves more than transforms (`GameObject.active` changes the walk; component properties go through a sink that is

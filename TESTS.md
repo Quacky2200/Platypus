@@ -2998,3 +2998,29 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M8-PHY-04 | Manual | `platypus-app examples/rewind --headless --tick-rate 600 --frames 6000 -- --demo --debug`: 42 crates standing, 27 after two shots, 42 again (the top crate back at the same coordinates) after the rewind, then stable; the snapshot buffer empties to one while rewinding and fills again after. |
 | M8-ARENA-03 | Manual | Arena bots with `--verbose`: the killcam starts when a bot is killed (`killcam of 3.5 s from <killer>`, with the frames and shots on the tape) and ends at the respawn; each of a client's own beams is drawn at once and the server's copy skipped (`the server confirmed it`); the crates and the car are shoved by players (the server's pusher capsules); no errors. |
 | M8-ARENA-02 | Manual | Roles in `examples/net-arena`: `--host` (a listen server whose window also plays as player 0), `--watch host:port` (a spectator: no body, no HUD parts, an orbiting camera) and `--connect` against a dedicated `--headless -- --server`. |
+
+## M11 — Engine core gaps (`docs/research/engine-gap-review.md`)
+
+| ID | Kind | What |
+|---|---|---|
+| M11-JOB-01 | Unit | The worker pool (`platypus_jobs`) starts once with workers named `platypus-job-N`; a second `init` keeps the first size. |
+| M11-JOB-02 | Unit | `par_chunks_mut` covers every item once, each chunk at its own items; a list shorter than a chunk runs as chunk 0 on the caller. |
+| M11-JOB-03 | Unit | `par_map` and `map_parts` keep the input order, for short and long lists. |
+| M11-JOB-04 | Unit | `PLATYPUS_JOBS` sets the pool size; 0 or junk falls back to the machine's threads; the size is capped at 32. |
+| M11-JOB-05 | Unit | rapier's parallel solver (`parallel` feature, on the pool) steps 48 stacks of 8 boxes (separate islands) to the same poses and the same contact events, in the same order, every run. |
+| M11-JOB-06 | Unit | The fixed-tick clock follows `Time.timeScale`: half speed runs half the ticks over the same real time, 0 none, 2 twice as many; the frame's own length stays real time. |
+| M11-ASY-01 | Unit | `Background` tasks run on a worker and come back by ticket in start order from `wait_all`; a panic comes back as an error naming it. |
+| M11-ASY-02 | Unit | Finished tasks are taken without waiting for those still running. |
+| M11-ASY-03 | Unit | A texture loaded in the background comes back with the mip chain `set_texture` would build (`CookedTexture::from_data`), bit for bit. |
+| M11-ASY-04 | Unit | A cancelled or re-requested texture's old load is dropped (only the latest arrives); an unreadable file comes back as an error. |
+| M11-ASY-05 | Unit | Finished textures go up within the frame's 64 MB budget (four 16 MB textures), the rest the next frame. |
+| M11-ASY-06 | Unit | The placeholder drawn while a texture loads is one flat texel: mid grey for colours, a flat normal for data. |
+| M11-ASY-07 | Unit | `WorldViews`: a file texture and a glTF model load in the background (the ops return at once, a placeholder is queued, `needs_world` holds while loading); `finish_loads` gives the texture's size and the model's description and queues their uploads; a texture removed while loading never arrives. |
+| M11-INP-01 | Unit | Input actions: a button action is pressed for one frame, held on later frames, stays pressed while either binding holds, and fires `started`, `performed` and `canceled` once each; half a trigger is not a press. |
+| M11-INP-02 | Unit | A vector action reads the binding pushed furthest; a WASD diagonal is unit length; a stick has a radial dead zone; an axis of two keys gives -1 and is canceled when let go. |
+| M11-INP-03 | Unit | A map starts off with `"enabled": false`; enabling it makes its actions read; disabling it while held releases the action. |
+| M11-INP-04 | Unit | Rebinding moves one part to another control; bad bindings and parts are refused; conflicts name the other actions of the map using a control; overrides save, load over a fresh file, and binding back to the file's control drops them. |
+| M11-INP-05 | Unit | An interactive rebind waits for the next press and binds it; Escape cancels and keeps the old control; a part the binding lacks is refused. |
+| M11-INP-06 | Unit | Prompt names: `W`, `Space`, `Left Mouse`, `A` / `Cross` / `South` for an Xbox, PlayStation or other pad; a DualSense counts as PlayStation, the keyboard as Xbox. |
+| M11-INP-07 | Unit | An actions file round-trips through `toJSON`; a wrong format, an unknown action type and an incomplete binding are refused. |
+| M11-INP-08 | Unit | `input::control` reads held keys, mouse buttons and delta, pad buttons and axes; `pressed_controls` lists this frame's presses (keys, mouse, pad buttons) for one frame; the last device is the pad last pressed. |

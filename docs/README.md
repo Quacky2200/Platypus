@@ -20,7 +20,7 @@ Where the code differs from DESIGN.md the pages say so ("Difference from DESIGN.
 | [ui-and-typescript.md](ui-and-typescript.md) | Overview of a game's TypeScript and UI: how it is compiled and loaded, what Platypus adds to web-ui (components as host classes, the engine API, the renderer tier, `platypus-build`), and where the details live in web-ui |
 | [spatial-audio.md](spatial-audio.md) | Effect chains on buses and emitters, `AudioZone` gradients (cave echo, sea, nature beds), `AudioOccluder` (walls, doors, floors), `SoundSensor` and `Acoustics.emit`, Doppler, the `Microphone`, the `audio-*` examples |
 | [physics-and-audio.md](physics-and-audio.md) | `platypus_physics` (rapier) and `platypus_audio` (kira): ops and script IDs, per-tick order, batch formats, TS handle APIs, GameObject components (`Rigidbody`, colliders, joints, `Rope`, `CharacterController`, 2D physics, `AudioSource`/`AudioListener`), body-object sync, `Cloth` (position-based solver, `cloth.*` ops), offline mixer and muting, limits |
-| [input-and-events.md](input-and-events.md) | Platform input (incl. raw mouse motion), the app glue, script `Cursor` (hide, lock, image), gamepads, game `input` API and mouse, gamepad UI navigation, UI scale. The UI side (`Pointer`, `Interaction`, hit testing, scrolling, text fields, dialogs, drag and drop) is in web-ui `docs/input-and-events.md` |
+| [input-and-events.md](input-and-events.md) | Platform input (incl. raw mouse motion), the app glue, script `Cursor` (hide, lock, image), gamepads, game `input` API and mouse, gamepad UI navigation, UI scale, `InputActions` (actions, maps, rebinding; `examples/input-actions`). The UI side (`Pointer`, `Interaction`, hit testing, scrolling, text fields, dialogs, drag and drop) is in web-ui `docs/input-and-events.md` |
 | [animation-3d.md](animation-3d.md) | Animation of GameObjects: `AnimationCurve`/`AnimationClip`, blending (`Pose`), `Animation`, `Animator` with `AnimatorController` (blend trees, transitions), skinned meshes (bones, bind poses, GPU skinning), glTF skins and animations |
 | [scene-and-objects.md](scene-and-objects.md) | `platypus_scene` GameObjects, script and engine ids, `scene.*` ops, the move batch, component lifecycle order (incl. `onAwake` and the application focus and pause hooks), `HideFlags`, scenes (file format, `@property`, `SceneManager`, `instantiate`, prefabs, start scene), the TS API (math, `Transform`, `Time`, dates, logging, `Random`, input, `Application`/`SystemInfo`), limits |
 | [world-rendering.md](world-rendering.md) | The 3D world pass (cameras in depth order, viewports, background fill, opaque and see-through sorting, glow), lit meshes (PBR) and lights, skinned meshes, cooked (BC) texture uploads, halos and beams, the procedural sky and environment map, the cloud layer drawn with the background (HDRP's, `RenderSettings.cloudLayer`), planar mirrors, reflection probes, cascaded sun, spot and point shadows, layers and culling masks, frustum culling, LOD groups, material maps and rendering modes, bloom, exposure, tonemapping and FXAA, render textures, the editor ground grid and gizmo lines, thick 2D lines with fills and `Shapes`, `render.*` ops (internal), `render_overlay` for screen UI, `WorldPanel` and `TextMesh` (commit targets, panel trees and textures, pointer and key routing), coordinates |
@@ -102,6 +102,12 @@ The window is created hidden and shown after its first frame; a resize also draw
       -> wgpu passes
    7. present (or --screenshot: offscreen target, PNG, exit)
 ```
+
+Worker pool: `platypus_jobs::init(threads_from_env())` in main.rs starts rayon's global pool (`PLATYPUS_JOBS` sets the size, capped at
+32). Animation (`PLATYPUS_ANIM_THREADS` sets the number of parts), rapier's solver (physics) and particles (from 4096 live
+ones, `particles::PARALLEL_PARTICLES`) run on it, with the same results as in turn. Texture and model loads run on it as
+`Background` tasks; their finished results are applied during `sync_native_render` (`WorldViews::finish_loads`, 64 MB of textures
+a frame). `Time.timeScale` scales the fixed ticks of step 1.
 
 Key ideas to keep in mind:
 

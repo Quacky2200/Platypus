@@ -37,7 +37,8 @@ Shapes emit along the object's **up (+y)**, unlike Unity's +z cones, so a founta
 Each frame, in `App::tick` right after the component hooks, `WorldViews::update_particles(dt, scene)`
 advances every system on an active object by the frame's scaled `dt` (so
 `Time.timeScale` applies). It returns `[id, count, alive, ...]` for systems whose particle count or
-alive state changed, and the app reports that list to the native `ParticleSystem` (`native_render::report_particles`). The component uses it for
+alive state changed. With at least `particles::PARALLEL_PARTICLES` (4096) live particles, the update and the per-camera quad building
+run on the `platypus_jobs` worker pool, with the same results as in turn (`examples/threads`). The app reports that list to the native `ParticleSystem` (`native_render::report_particles`). The component uses it for
 `particleCount`, `isPlaying` and, when a one-shot system finishes, `onStopped` and `stopAction:
 "destroy"`.
 

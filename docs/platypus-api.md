@@ -58,6 +58,8 @@ the TypeScript, all because a call has fixed typed parameters:
 
 ### Input, TimeSpan and DateTime
 
+- **`InputActions` / `InputAction`** (`input_actions.rs`, `time::advance` calls `input_actions::update()` after `input::tick()`): named actions bound to controls (`input::control(path)`, `input::pressed_controls()`, `input::last_device()`), maps, rebinding, overrides for `PlayerPrefs`; see [input-and-events.md](input-and-events.md#input-actions), `examples/input-actions`, tests `M11-INP-*`.
+- **Worker pool** (`platypus_jobs`): rayon's global pool started by `platypus_jobs::init(threads_from_env())` (`PLATYPUS_JOBS`, at most 32); helpers `scope`, `join`, `par_chunks_mut`, `par_map`, `map_parts` and `Background<T>` (tasks whose results the game thread takes with `take_finished` / `wait_all`; a panic becomes an error). Used by animation, physics, particles and asset loads; `examples/threads`, tests `M11-JOB-*`, `M11-ASY-*`.
 - **Input is per event domain** (window family): `input` reads the keys of the family whose code is running; main-game components always read the main window's, an isolated window's keys never reach it, focus loss clears a domain's keys, and callbacks with no domain tag read the main domain's. See `docs/windows.md` ("Input belongs to the window's event domain").
 - `input` (it followed the deleted `js/engine/src/input.ts`): events (`key_down`, `key_up_event`, `mouse_move`, `mouse_delta`, `wheel`,
   `gamepad_*`, `blur`) arrive as they happen and become "this frame" at `input::tick()`, which `time::advance` calls (the engine

@@ -317,5 +317,9 @@ an offline mixer renders and drops that much audio, so sounds still progress and
   only learn them in a step, and moving through a floor made this tick would be wrong. Setting a body's
   properties no longer marks the world dirty.
 - `physics.mesh` colliders are for static geometry; use `convex` for moving ones.
-- `Time.timeScale` does not scale physics.
+- `Time.timeScale` scales the fixed-tick clock (fewer ticks in slow motion, none at 0), not the step size (`M11-JOB-06`).
+- **Worker pool.** `platypus_physics` enables rapier's `parallel` feature, so the broad phase, narrow phase and island solving
+  run on the engine's worker pool (`platypus_jobs`, see [README.md](README.md#the-frame-pipeline)). Poses and contact order are the
+  same every run (`M11-JOB-05`); about 1.5x on 4 threads for 384 boxes. There is no one-tick-behind async mode: it would add
+  latency and make raycasts disagree with transforms. `examples/threads` measures it (`PLATYPUS_JOBS` sets the pool size).
 - `PolygonCollider2D` is convex: a concave outline becomes the hull of its points.

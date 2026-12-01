@@ -793,3 +793,76 @@ fn a_collider_less_hinged_chain_swings_when_pushed() {
         "a chain limited to -45..225 degrees swung out {limited} m"
     );
 }
+
+/// Many separate stacks of boxes on one floor (several islands for the parallel solver), with a
+/// shove to each stack.
+fn stacks(stacks: u32, height: u32) -> Physics {
+    let mut p = Physics::new();
+    floor(&mut p);
+    let mut id = 10.0;
+    for s in 0..stacks {
+        let x = -9.0 + f64::from(s % 8) * 2.4;
+        let z = -9.0 + f64::from(s / 8) * 2.4;
+        for h in 0..height {
+            op(
+                &mut p,
+                "body",
+                vec![
+                    num(id),
+                    "dynamic".into(),
+                    arr(&[x, 0.5 + f64::from(h) * 1.01, z]),
+                ],
+            );
+            // Friction, restitution, density, not a sensor, contact events on.
+            let events = Value::Array(vec![
+                num(0.5),
+                num(0.0),
+                num(1.0),
+                Value::Bool(false),
+                Value::Bool(true),
+            ]);
+            op(
+                &mut p,
+                "collider",
+                vec![
+                    num(id),
+                    num(id),
+                    "box".into(),
+                    arr(&[0.5, 0.5, 0.5]),
+                    Value::Null,
+                    Value::Null,
+                    events,
+                ],
+            );
+            id += 1.0;
+        }
+        op(
+            &mut p,
+            "force",
+            vec![num(id - 1.0), "impulse".into(), arr(&[2.0, 0.0, 0.5])],
+        );
+    }
+    p
+}
+
+// M11-JOB-05
+#[test]
+fn the_parallel_solver_steps_a_big_world_the_same_every_time() {
+    let run = || {
+        let mut p = stacks(48, 8);
+        let mut contacts = Vec::new();
+        for _ in 0..150 {
+            p.step();
+            contacts.extend(p.take_batch().contacts);
+        }
+        let poses: Vec<_> = (10..10 + 48 * 8).map(|id| p.pose(id).unwrap()).collect();
+        (poses, contacts)
+    };
+    let (poses, contacts) = run();
+    assert!(!contacts.is_empty());
+    for _ in 0..3 {
+        let (again, again_contacts) = run();
+        assert!(again == poses, "the bodies ended somewhere else");
+        assert!(again_contacts == contacts, "contacts came in another order");
+    }
+}

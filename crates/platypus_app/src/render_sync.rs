@@ -20,11 +20,11 @@
 //! models (glTF files), textures from files and pixels, `RenderSettings` and `QualitySettings`.
 //! What needs the app (world panels, cloth, fonts and stylesheets) comes back in [`Extras`].
 
-use crate::world_view::{Kind, MaterialExtras, Renderer, Skin, StrokeSpec, WorldViews};
+use crate::world_view::{Finished, Kind, MaterialExtras, Renderer, Skin, StrokeSpec, WorldViews};
 use platypus_core::Value;
 use platypus_core::glam::Mat4;
 use platypus_render::{MaterialMaps, RenderMode, WorldTexture, primitive_id};
-use platypus_render_api::MeshRef;
+use platypus_render_api::{MeshRef, ModelRef};
 use platypus_scene::ScriptScene;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -1485,21 +1485,48 @@ fn resources(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) {
                 };
                 let args = [n(f64::from(m.0)), Value::String(src.clone())];
                 match views.model_op(root, &args) {
-                    Ok(description) => {
-                        model_bindposes(&description);
-                        // Building the nodes makes GameObjects: the scene must be current.
-                        let _scope = platypus_scene::api::enter(&mut scene.scene);
-                        platypus_render_api::model_loaded(m, Some(&description.to_string()));
-                    }
-                    Err(e) => {
-                        tracing::warn!(target: "render", "model `{src}`: {e}");
-                        let _scope = platypus_scene::api::enter(&mut scene.scene);
-                        platypus_render_api::model_loaded(m, None);
-                    }
+                    Ok(Some(description)) => model_ready(scene, m, &src, Ok(description)),
+                    Ok(None) => {}
+                    Err(e) => model_ready(scene, m, &src, Err(e)),
                 }
             }
         }
     }
+    // Files that finished loading in the background (this frame's share of them).
+    for done in views.finish_loads() {
+        match done {
+            Finished::Texture(id, Ok((w, h))) => {
+                platypus_render_api::texture_loaded(TextureRef(id), w, h);
+            }
+            Finished::Texture(id, Err(e)) => {
+                tracing::warn!(target: "render", "texture {id}: {e}");
+                platypus_render_api::texture_loaded(TextureRef(id), 0, 0);
+            }
+            Finished::Model(id, src, result) => model_ready(scene, ModelRef(id), &src, result),
+        }
+    }
+}
+
+/// Tells a model's registry entry it loaded (with its description) or failed.
+fn model_ready(
+    scene: &mut ScriptScene,
+    m: ModelRef,
+    src: &str,
+    result: Result<serde_json::Value, String>,
+) {
+    let description = match result {
+        Ok(description) => {
+            model_bindposes(&description);
+            Some(description.to_string())
+        }
+        Err(e) => {
+            tracing::warn!(target: "render", "model `{src}`: {e}");
+            None
+        }
+    };
+    // Building the nodes makes GameObjects: the scene must be current.
+    let _scope = platypus_scene::api::enter(&mut scene.scene);
+    platypus_render_api::model_loaded(m, description.as_deref());
 }
 
 /// The components a full rebuild from the registries makes, as text (fresh views, nothing

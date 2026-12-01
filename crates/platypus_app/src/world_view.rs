@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use platypus_core::Value;
-use platypus_core::glam::{Mat4, Quat, Vec3};
+use platypus_core::glam::{Affine3A, Mat4, Quat, Vec3};
 use platypus_render::{
     ALL_LAYERS, Anisotropic, AutoExposure, BEAM_MESH, Bloom, CloudLayer, Color, Denoising,
     FillRule, FillVertex, Fog, FogMode, FogVolume, GizmoLine, Grading, HeightFog, Light, LightKind,
@@ -26,6 +26,7 @@ use platypus_scene::{ScriptObject, ScriptScene};
 use crate::particles::{self, ParticleSystem};
 
 mod bake;
+pub mod loads;
 mod lod_bounds;
 
 #[derive(Clone, Debug)]
@@ -509,6 +510,8 @@ pub struct WorldViews {
     pub mesh_data: HashMap<u32, MeshData>,
     /// Model meshes and textures get engine ids from here.
     model_ids: crate::models::EngineIds,
+    /// Textures and models loading on the worker pool.
+    loads: loads::Loads,
     /// Models by file (asset key): the path scripts gave and the engine ids they got.
     model_files: HashMap<String, (String, Vec<u32>)>,
     /// Textures loaded from files: their file (asset key) and op arguments, by id.
@@ -530,6 +533,15 @@ pub struct WorldViews {
     pub(crate) culling: crate::anim_cull::Watch,
     /// The `<canvas>` nodes cameras draw into, with their texture's size.
     canvas_textures: HashMap<u32, (u32, u32)>,
+}
+
+/// A background load that finished, for scripts to hear of.
+#[derive(Debug)]
+pub enum Finished {
+    /// A texture by id: its size, or why it failed.
+    Texture(u32, Result<(u32, u32), String>),
+    /// A model by id: its path, and its description or why it failed.
+    Model(u32, String, Result<serde_json::Value, String>),
 }
 
 /// Render textures of `<canvas>` elements (`Camera.targetCanvas`) are this plus the UI node id,
@@ -585,6 +597,7 @@ impl Default for WorldViews {
             mesh_uploads: Vec::new(),
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
+            loads: loads::Loads::default(),
             model_files: HashMap::new(),
             texture_files: HashMap::new(),
             texture_uploads: Vec::new(),
@@ -815,17 +828,28 @@ impl WorldViews {
         }
     }
 
-    /// `model id src`: loads a glTF model, queuing its meshes and textures for upload.
-    /// Returns its description for scripts.
-    pub fn model_op(&mut self, root: &Path, args: &[Value]) -> Result<serde_json::Value, String> {
+    /// `model id src`: loads a glTF or FBX model, queuing its meshes and textures for upload.
+    /// Returns its description for scripts, or `None` while it loads in the background (then
+    /// [`Self::finish_loads`] gives it later).
+    pub fn model_op(
+        &mut self,
+        root: &Path,
+        args: &[Value],
+    ) -> Result<Option<serde_json::Value>, String> {
         let src = args
             .get(1)
             .and_then(Value::as_str)
             .ok_or("a model needs a path")?;
-        self.load_model(root, src, &[])
+        if !loads::blocking() {
+            let id = args.first().and_then(Value::as_f64).unwrap_or(0.0) as u32;
+            self.loads
+                .model(id, root.to_path_buf(), src.to_owned(), &self.model_ids);
+            return Ok(None);
+        }
+        self.load_model(root, src, &[]).map(Some)
     }
 
-    /// Loads a model, giving it `reuse`'s ids first, and remembers its file and ids.
+    /// Loads a model now, giving it `reuse`'s ids first, and remembers its file and ids.
     fn load_model(
         &mut self,
         root: &Path,
@@ -839,7 +863,16 @@ impl WorldViews {
             None => crate::models::load(root, src, &mut self.model_ids),
         };
         let ids = self.model_ids.take_recorded();
-        let model = model?;
+        Ok(self.add_model(src, model?, ids))
+    }
+
+    /// Takes a loaded model's meshes and textures for upload and remembers its file and ids.
+    fn add_model(
+        &mut self,
+        src: &str,
+        model: crate::models::Model,
+        ids: Vec<u32>,
+    ) -> serde_json::Value {
         self.model_files
             .insert(crate::reload::asset_key(src), (src.to_owned(), ids));
         for (id, data) in model.meshes {
@@ -854,7 +887,35 @@ impl WorldViews {
             self.texture_sizes.insert(id, (data.width, data.height));
             self.cooked_uploads.push((id, data));
         }
-        Ok(model.description)
+        model.description
+    }
+
+    /// Applies the background loads that finished (within the frame's upload budget) and says
+    /// what scripts should hear: each texture's size (`None`: it failed) and each model's
+    /// description.
+    pub fn finish_loads(&mut self) -> Vec<Finished> {
+        let mut out = Vec::new();
+        for done in self.loads.take() {
+            match done {
+                loads::Done::Texture(id, Ok(texture)) => {
+                    let size = (texture.width, texture.height);
+                    self.texture_sizes.insert(id, size);
+                    self.cooked_uploads.push((id, texture));
+                    out.push(Finished::Texture(id, Ok(size)));
+                }
+                loads::Done::Texture(id, Err(e)) => {
+                    self.mark_missing(id);
+                    self.texture_uploads.push((id, None));
+                    out.push(Finished::Texture(id, Err(e)));
+                }
+                loads::Done::Model(id, src, Ok((model, ids))) => {
+                    let description = self.add_model(&src, model, ids);
+                    out.push(Finished::Model(id, src, Ok(description)));
+                }
+                loads::Done::Model(id, src, Err(e)) => out.push(Finished::Model(id, src, Err(e))),
+            }
+        }
+        out
     }
 
     /// Loads again what came from a changed file (textures, models). Returns textures'
@@ -875,7 +936,7 @@ impl WorldViews {
             .map(|(id, (_, args))| (*id, args.clone()))
             .collect();
         for (id, args) in textures {
-            match self.texture_op("texture", root, &args) {
+            match self.texture_op_with("texture", root, &args, false) {
                 Ok(Some(size)) => sizes.push(size),
                 Ok(None) => {}
                 Err(e) => tracing::warn!("reloading texture {id}: {e}"),
@@ -952,6 +1013,7 @@ impl WorldViews {
             || !self.texture_uploads.is_empty()
             || !self.cooked_uploads.is_empty()
             || !self.render_texture_uploads.is_empty()
+            || self.loads.pending() > 0
     }
 
     pub fn camera_ids(&self) -> Vec<u32> {
@@ -965,18 +1027,33 @@ impl WorldViews {
     /// `texture id src filter wrap mipmaps [width height [r g b a ...]]`: loads image
     /// file `src` (relative to the game folder) or, with `src` null, takes the pixels
     /// given (sRGB bytes, top row first). `textureRemove id` drops one. Returns the
-    /// loaded texture's id and size.
+    /// loaded texture's id and size, or `None` while a file loads in the background (then
+    /// [`Self::finish_loads`] gives its size later).
     pub fn texture_op(
         &mut self,
         name: &str,
         root: &Path,
         args: &[Value],
     ) -> Result<Option<(u32, u32, u32)>, String> {
+        self.texture_op_with(name, root, args, !loads::blocking())
+    }
+
+    /// [`Self::texture_op`], loading a file in the background only when `background` is set
+    /// (a hot reload of a changed file loads it in turn: its size goes back at once).
+    fn texture_op_with(
+        &mut self,
+        name: &str,
+        root: &Path,
+        args: &[Value],
+        background: bool,
+    ) -> Result<Option<(u32, u32, u32)>, String> {
         let id = args
             .first()
             .and_then(Value::as_f64)
             .filter(|v| v.is_finite() && *v >= 0.0)
             .ok_or("a texture needs an id")? as u32;
+        // Whatever this op does to the texture, a load still under way for it is out of date.
+        self.loads.cancel_texture(id);
         if name == "textureRemove" {
             self.texture_files.remove(&id);
             self.texture_sizes.remove(&id);
@@ -1001,59 +1078,50 @@ impl WorldViews {
         };
         let mipmaps = !matches!(args.get(4), Some(Value::Bool(false)));
         let srgb = !matches!(args.get(9), Some(Value::Bool(true)));
-        // A cooked texture (`platypus-app --cook`) when there's a fresh one made the same way.
-        if let Some(Value::String(src)) = args.get(1)
-            && !src.trim_start().starts_with("data:")
-            && let Some(mut cooked) = crate::cook::cooked_texture(root, src, srgb, mipmaps)
-        {
-            // Sampling settings are the script's.
-            cooked.filter = filter;
-            cooked.wrap = wrap;
-            if let Some(a) = args.get(8).and_then(Value::as_f64) {
-                cooked.anisotropy = a.clamp(0.0, 16.0) as u16;
+        let anisotropy = args
+            .get(8)
+            .and_then(Value::as_f64)
+            .map_or(1, |a| a.clamp(0.0, 16.0) as u16);
+        if let Some(Value::String(src)) = args.get(1) {
+            let request = loads::TextureRequest {
+                src: src.clone(),
+                filter,
+                wrap,
+                mipmaps,
+                anisotropy,
+                srgb,
+            };
+            if background {
+                // A flat texel draws until the file arrives (not over one already loaded).
+                if !self.texture_sizes.contains_key(&id) {
+                    self.texture_uploads.push((id, Some(request.placeholder())));
+                }
+                self.loads.texture(id, root.to_path_buf(), request);
+                return Ok(None);
             }
-            let size = (cooked.width, cooked.height);
-            self.texture_sizes.insert(id, size);
-            self.cooked_uploads.push((id, cooked));
-            return Ok(Some((id, size.0, size.1)));
+            if let Some(cooked) = request.cooked(root) {
+                let size = (cooked.width, cooked.height);
+                self.texture_sizes.insert(id, size);
+                self.cooked_uploads.push((id, cooked));
+                return Ok(Some((id, size.0, size.1)));
+            }
+            let data = request.decode(root)?;
+            let (width, height) = (data.width, data.height);
+            self.texture_sizes.insert(id, (width, height));
+            self.texture_uploads.push((id, Some(data)));
+            return Ok(Some((id, width, height)));
         }
-        let (width, height, rgba) = match args.get(1) {
-            Some(Value::String(src)) => {
-                let bytes = if src.trim_start().starts_with("data:") {
-                    platypus_core::decode_data_url(src).ok_or("bad data URL")?
-                } else {
-                    platypus_core::read_asset(root, src).map_err(|e| e.to_string())?
-                };
-                let mut image = image::load_from_memory(&bytes)
-                    .map_err(|e| format!("`{src}`: {e}"))?
-                    .to_rgba8();
-                let (w, h) = image.dimensions();
-                // Colour for transparent pixels, so filtering doesn't leave a pale halo.
-                platypus_core::bleed_transparent(&mut image, w as usize, h as usize, 8);
-                (w, h, image.into_raw())
-            }
-            _ => {
-                let w = args.get(5).and_then(Value::as_f64).unwrap_or(0.0) as u32;
-                let h = args.get(6).and_then(Value::as_f64).unwrap_or(0.0) as u32;
-                let px = flat(args.get(7)).ok_or("a texture needs a file or pixels")?;
-                (
-                    w,
-                    h,
-                    px.into_iter().map(|v| v.clamp(0.0, 255.0) as u8).collect(),
-                )
-            }
-        };
+        let width = args.get(5).and_then(Value::as_f64).unwrap_or(0.0) as u32;
+        let height = args.get(6).and_then(Value::as_f64).unwrap_or(0.0) as u32;
+        let px = flat(args.get(7)).ok_or("a texture needs a file or pixels")?;
         let data = TextureData {
             width,
             height,
-            rgba,
+            rgba: px.into_iter().map(|v| v.clamp(0.0, 255.0) as u8).collect(),
             filter,
             wrap,
             mipmaps,
-            anisotropy: args
-                .get(8)
-                .and_then(Value::as_f64)
-                .map_or(1, |a| a.clamp(0.0, 16.0) as u16),
+            anisotropy,
             srgb,
         };
         if !data.is_valid() {
@@ -1914,13 +1982,25 @@ impl WorldViews {
                 p.emit(count, &w);
             }
         }
-        for p in self.particles.values_mut() {
-            if !scene.active(p.object) {
-                continue;
+        // Systems are apart (each has its own random numbers), so they step on the worker pool
+        // with the same results as in turn; few particles aren't worth waking it for.
+        let mut live: Vec<(&mut ParticleSystem, _)> = self
+            .particles
+            .values_mut()
+            .filter(|p| scene.active(p.object))
+            .filter_map(|p| world(p.object).map(|w| (p, w)))
+            .collect();
+        let count: usize = live.iter().map(|(p, _)| p.particles.len()).sum();
+        if count < particles::PARALLEL_PARTICLES {
+            for (p, w) in &mut live {
+                p.update(dt, w);
             }
-            if let Some(w) = world(p.object) {
-                p.update(dt, &w);
-            }
+        } else {
+            platypus_jobs::par_chunks_mut(&mut live, 1, |_, part| {
+                for (p, w) in part {
+                    p.update(dt, w);
+                }
+            });
         }
         let mut changed = Vec::new();
         for (id, p) in &mut self.particles {
@@ -2275,17 +2355,38 @@ impl WorldViews {
                         ..q.item
                     })
                     .collect();
-                // Particles and halos face this camera.
-                for p in self.particles.values().filter(|p| scene.active(p.object)) {
-                    if let Some(w) = world(p.object)
-                        && shows(scene.layer(p.object), w.translation.into())
-                    {
-                        let first = quads.len();
-                        p.quads(&w, rotation, &mut quads);
+                // Particles and halos face this camera: each system's quads built on the worker
+                // pool when there are many, appended in the systems' order either way.
+                let shown: Vec<(&ParticleSystem, _, u8)> = self
+                    .particles
+                    .values()
+                    .filter(|p| scene.active(p.object))
+                    .filter_map(|p| {
+                        let w = world(p.object)?;
                         let layer = scene.layer(p.object);
+                        shows(layer, w.translation.into()).then_some((p, w, layer))
+                    })
+                    .collect();
+                let count: usize = shown.iter().map(|(p, ..)| p.particles.len()).sum();
+                let build = |(p, w, layer): &(&ParticleSystem, Affine3A, u8)| {
+                    let mut out = Vec::with_capacity(p.particles.len());
+                    p.quads(w, rotation, &mut out);
+                    for q in &mut out {
+                        q.layer = *layer;
+                    }
+                    out
+                };
+                if count < particles::PARALLEL_PARTICLES {
+                    for s in &shown {
+                        let first = quads.len();
+                        s.0.quads(&s.1, rotation, &mut quads);
                         for q in &mut quads[first..] {
-                            q.layer = layer;
+                            q.layer = s.2;
                         }
+                    }
+                } else {
+                    for part in platypus_jobs::par_map(&shown, 2, build) {
+                        quads.extend(part);
                     }
                 }
                 for halo in halos.iter().filter(|h| shows(h.layer, h.at)) {
@@ -2504,15 +2605,12 @@ mod tests {
         let mut views = WorldViews::default();
         let args = [Value::from(5.0), Value::String("./assets/crate.png".into())];
         assert_eq!(
-            views.texture_op("texture", &dir, &args).unwrap(),
+            views
+                .texture_op_with("texture", &dir, &args, false)
+                .unwrap(),
             Some((5, 4, 4))
         );
-        views
-            .model_op(
-                &dir,
-                &[Value::from(1.0), Value::String("assets/worm.glb".into())],
-            )
-            .unwrap();
+        views.load_model(&dir, "assets/worm.glb", &[]).unwrap();
         let mesh_ids: Vec<u32> = views.mesh_uploads.drain(..).map(|(id, _)| id).collect();
         views.texture_uploads.clear();
         // The texture file grows: it loads again under id 5 with its new size.
@@ -2529,6 +2627,82 @@ mod tests {
         // Unrelated files change nothing.
         let (sizes, models) = views.reload_asset(&dir, "assets/other.png");
         assert!(sizes.is_empty() && models.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // M11-ASY-07
+    #[test]
+    fn files_load_in_the_background_and_arrive_with_their_sizes() {
+        let dir = std::env::temp_dir().join(format!("platypus-bg-load-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        image::RgbaImage::new(4, 2)
+            .save(dir.join("assets/crate.png"))
+            .unwrap();
+        let fixtures =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+        std::fs::copy(
+            fixtures.join("assets/worm.glb"),
+            dir.join("assets/worm.glb"),
+        )
+        .unwrap();
+        let mut views = WorldViews::default();
+        let args = [Value::from(5.0), Value::String("assets/crate.png".into())];
+        // The op returns at once; a flat placeholder draws meanwhile.
+        assert_eq!(
+            views.texture_op_with("texture", &dir, &args, true),
+            Ok(None)
+        );
+        let [(5, Some(placeholder))] = views.texture_uploads.as_slice() else {
+            panic!("a placeholder for texture 5");
+        };
+        assert_eq!((placeholder.width, placeholder.height), (1, 1));
+        let model = [Value::from(1.0), Value::String("assets/worm.glb".into())];
+        if !loads::blocking() {
+            assert_eq!(views.model_op(&dir, &model), Ok(None));
+        }
+        assert!(views.needs_world());
+        let mut finished = Vec::new();
+        while views.loads.pending() > 0 {
+            finished.extend(views.finish_loads());
+            std::thread::yield_now();
+        }
+        assert!(
+            finished
+                .iter()
+                .any(|f| matches!(f, Finished::Texture(5, Ok((4, 2))))),
+            "{finished:?}"
+        );
+        assert!(
+            views
+                .cooked_uploads
+                .iter()
+                .any(|(id, t)| *id == 5 && t.mips.len() == 3)
+        );
+        if !loads::blocking() {
+            let model = finished
+                .iter()
+                .find_map(|f| match f {
+                    Finished::Model(1, src, Ok(d)) => Some((src.clone(), d.clone())),
+                    _ => None,
+                })
+                .expect("the model arrived");
+            assert_eq!(model.0, "assets/worm.glb");
+            assert!(model.1["nodes"].is_array());
+            assert!(
+                !views.mesh_uploads.is_empty(),
+                "its meshes queued for upload"
+            );
+        }
+        // A texture removed while loading never arrives.
+        views.texture_op_with("texture", &dir, &args, true).unwrap();
+        views
+            .texture_op("textureRemove", &dir, &[Value::from(5.0)])
+            .unwrap();
+        while views.loads.pending() > 0 {
+            assert!(views.finish_loads().is_empty());
+            std::thread::yield_now();
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2650,7 +2824,11 @@ mod tests {
         assert!(views.texture_op("texture", root, &bad).is_err());
         let mut outside = args.clone();
         outside[1] = Value::String("../secret.png".into());
-        assert!(views.texture_op("texture", root, &outside).is_err());
+        assert!(
+            views
+                .texture_op_with("texture", root, &outside, false)
+                .is_err()
+        );
         assert_eq!(
             views.texture_op("textureRemove", root, &[Value::from(4.0)]),
             Ok(None)

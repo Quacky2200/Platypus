@@ -123,6 +123,27 @@ pub struct CookedTexture {
 }
 
 impl CookedTexture {
+    /// An uncompressed texture with the mip chain its settings ask for, made ready to upload:
+    /// the same levels [`crate::world::WorldRenderer::set_texture`] builds, but made where it is
+    /// called (an asset load does it on a worker, so the frame only copies the bytes up).
+    pub fn from_data(data: &TextureData) -> Self {
+        Self {
+            width: data.width,
+            height: data.height,
+            format: TexelFormat::Rgba8,
+            srgb: data.srgb,
+            mips: mip_chain(data).into_iter().map(|(px, _, _)| px).collect(),
+            filter: data.filter,
+            wrap: data.wrap,
+            anisotropy: data.anisotropy,
+        }
+    }
+
+    /// The bytes of every level together (what an upload copies).
+    pub fn byte_size(&self) -> usize {
+        self.mips.iter().map(Vec::len).sum()
+    }
+
     /// Whether each level holds the bytes its size needs (and BC sizes are whole blocks).
     pub fn is_valid(&self) -> bool {
         let block_ok = self.format == TexelFormat::Rgba8

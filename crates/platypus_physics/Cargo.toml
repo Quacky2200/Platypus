@@ -10,7 +10,9 @@ license.workspace = true
 
 [dependencies]
 platypus_core = { path = "../platypus_core" }
-rapier3d = "0.36.1"
+# `parallel`: broad phase, narrow phase and island solving on rayon's global pool, which is the
+# engine's worker pool (`platypus_jobs`).
+rapier3d = { version = "0.36.1", features = ["parallel"] }
 tracing = "0.1.44"
 
 [dev-dependencies]

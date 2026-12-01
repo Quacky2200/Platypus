@@ -43,8 +43,10 @@ pub fn advance(unscaled_dt: f64) {
         t.frame_count += 1;
         s.set(t);
     });
-    // The engine tick also starts the input frame (`input.ts` listens to it).
+    // The engine tick also starts the input frame (`input.ts` listens to it), then the input
+    // actions read it.
     crate::input::tick();
+    crate::input_actions::update();
 }
 
 pub fn state() -> TimeState {
