@@ -61,7 +61,8 @@ a map. With
 linear light** (not encoded values), weighted by alpha so see-through texels do not darken their
 neighbours. A texture over the GPU's maximum size is refused with a warning. Samplers are shared per
 `(filter, wrap, anisotropy)` (`SamplerKey`): `Point` is nearest and crisp, `Bilinear` blends texels but not mip levels,
-`Trilinear` blends both; wrap is `Repeat`, `Clamp` or `Mirror`.
+`Trilinear` blends both; wrap is `Repeat`, `Clamp` or `Mirror`. With `QualitySettings.streamingMipmapsActive` on, a texture
+uploads only the mip levels its meshes need, from a level down; see `docs/rendering.md`, "Texture streaming".
 
 **Alpha.** Kept textures hold **straight** alpha; the frame textures of world panels hold premultiplied.
 Quads carry a flag (`params.x`) so the shader treats each right.

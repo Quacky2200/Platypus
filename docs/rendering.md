@@ -121,3 +121,28 @@ resizing jitter. `PLATYPUS_PIPELINE_CACHE` names the folder of the driver pipeli
 folder; see `docs/world-rendering.md`). `PLATYPUS_COMPUTE_SKIN=1` turns on compute skinning of the world renderer (off by default; `docs/world-rendering.md`). `PLATYPUS_FRAME_LATENCY` (1 or 2 only; more just adds input lag) overrides it. On
 Windows the window class background is set to black (in `platypus_platform`), so any area exposed by a
 resize before the next frame is black, not white.
+
+## Texture streaming
+
+Texture streaming (Unity's mipmap streaming, `crates/platypus_render/src/world/streaming.rs`) keeps only the mip
+levels a texture needs on the GPU. It is off by default. Turn it on with `QualitySettings.streamingMipmapsActive`
+(or `streamingMipmapsActive` in a quality level of `project.json`).
+
+- **What streams.** A texture set while streaming is on, from a file or from `Texture.create`, keeps its full mip
+  chain in system memory and uploads only from one level down (`upload_texture` takes a top level). It starts at the
+  level no wider than 64 texels. A texture loaded before streaming was switched on does not stream.
+- **Which level.** Every fourth frame each mesh that draws a streamed texture (its main texture and its maps) works
+  out the level it needs from the size of its world box on screen: about one texel a pixel, times the material's
+  tiling (`screen_size`, `wanted_level`). When several meshes share a texture, the finest level asked for wins.
+  `streamingMipBias` asks for that many levels finer when positive.
+- **The budget.** The plan then fits `streamingMipmapsMemoryBudget` (MB, 512 by default). The textures holding the
+  most memory give up their finest level first, and textures no camera saw in the last 30 frames go before those
+  in view. Drops happen first; sharpenings are limited to 16 MB of uploads a frame.
+- **Switching off.** Streamed textures go back whole and keep their chains, so switching on again streams them.
+  Scripts' `texture.width` and `texture.height` stay the full size throughout.
+- **Read-outs.** `RenderStats.streamedTextures`, `streamedTextureMemory` and `desiredTextureMemory` (MB; what is
+  kept against what the views want).
+- **Cost.** About 0.6 ms a frame in a debug build. `examples/forest-flight` turns it on in `onStart` (M toggles it,
+  and the panel shows the MB kept); with its small tiled textures it saves little.
+- **Gaps.** Levels are kept in RAM rather than read back from the cooked file. The level comes from the size of the
+  mesh's box on screen, not its UV density. Textures loaded before streaming was switched on stay whole.

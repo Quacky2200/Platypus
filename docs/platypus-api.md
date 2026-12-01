@@ -634,8 +634,11 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   `M9-API-1645`). **`FogVolume`** is a component (`size`, `density`, `color`,
   `blendDistance`, `shape`).
 - **`QualitySettings`** also has `autoExposure`, `volumetricFog`, `hdr`, `additionalLights`, `additionalLightShadows` (per level in
-  `project.json`'s `quality.levels`; Low has no light shafts) and `softShadowQuality` `medium`. `RenderStats` (meshes, culled
-  meshes, quads, ..., `fogCulled`, `lights`, `shadowMaps`, `shadowCasters`) is filled by the app after each frame; `GraphicsSettings.lightUnits` is
+  `project.json`'s `quality.levels`; Low has no light shafts) and `softShadowQuality` `medium`. Texture streaming
+  (off by default; `docs/rendering.md`, "Texture streaming") has `streamingMipmapsActive`, `streamingMipmapsMemoryBudget` (MB, 512)
+  and `streamingMipBias` (levels finer when positive), also per level in `project.json`. `RenderStats` (meshes, culled
+  meshes, quads, ..., `fogCulled`, `lights`, `shadowMaps`, `shadowCasters`, `streamedTextures`, `streamedTextureMemory` and
+  `desiredTextureMemory` in MB) is filled by the app after each frame; `GraphicsSettings.lightUnits` is
   `physical` when `project.json` says `"lightUnits": "physical"`.
 - **Meshes**: `Mesh.createFlat(data)` / `mesh.setFlat(data)` (positions, triangles, normals, uv: typed arrays are copied to
   `number[]` at the boundary; a list left out is empty) over `Mesh.createFlatArrays(..)`. Script meshes
