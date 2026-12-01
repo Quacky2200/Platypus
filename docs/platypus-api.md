@@ -107,6 +107,26 @@ passes it (`GameObject.setParent(parent, keepWorld = true)` is declared this way
 `DataAssets` (`load`, `get`, `fromJSON`, `isLoaded`, `unload`, `loaded`, `toJSON`) keeps typed data in prefab files; see
 [scene-and-objects.md](scene-and-objects.md#data-assets).
 
+### World streaming (`SceneStreaming`)
+
+`SceneStreaming` (`platypus_scenes::streaming`) loads and unloads scene files in cells around a focus point. Add cells once,
+then call `update(x, z)` each frame. Details are in [scene-and-objects.md](scene-and-objects.md#scenes).
+
+```ts
+// 16 x 16 tiles of 40 m; one file fills many cells
+for (let i = 0; i < 16; i++)
+  for (let j = 0; j < 16; j++)
+    SceneStreaming.addTile((i + j) % 2 ? "tiles/woods.scene.json" : "tiles/meadow.scene.json", i * 40, j * 40, 40, 40);
+SceneStreaming.loadDistance = 60;
+
+function onUpdate() {
+  SceneStreaming.update(camera.transform.position.x, camera.transform.position.z);
+}
+```
+
+Also `addCell`, `addGrid`, `clear()`, `cellCount`, `loadedCount`, `loadingCount`, `loaded()`, `unloadDistance` and `maxLoading`.
+`examples/streaming` shows it.
+
 ### Load progress (`Assets.pending`, `progress`, `whenAllLoaded`)
 
 Loads that run in the background report to a counter (`platypus_engine_api::loading`, keyed by strings: `begin` and `end`), so a

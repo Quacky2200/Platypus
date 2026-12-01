@@ -357,11 +357,35 @@ In compiled games `loadSceneAsync(path, mode)` and `Prefab.load(path)` are promi
 (`platypus_jobs::Background`, `scene_files.rs`; `Native::load_requested_scenes`). The frame that finds a file read
 builds the scene or prefab on the game thread (`finish_load` / `finish_prefab`): its `path` is set before
 `onSceneLoaded` runs and the promise resolves. Scenes finish in the order they were asked for (two `single` loads
-end on the later one); prefabs finish as they are read. A request is read once. The JSON parse and the building of
+end on the later one); prefabs finish as they are read. A request is read once. A promise settles by its request id,
+not by the file path (after the load's listeners have run), so two loads of one file each get their own scene or prefab. The JSON parse and the building of
 objects still run on the game thread. Any failure (missing file, bad JSON, path outside the folder) rejects with an
 `Error` (`onSceneLoadFailed` natively). In a window the `await` may therefore settle a frame or more later. In
 screenshot, bench and headless runs every read is waited for (`world_view::loads::blocking()`), so code after the
 `await` runs in the tick that asked. The `startScene` of `project.json` goes through the same request.
+
+**World streaming.** `SceneStreaming` (`platypus_scenes::streaming`) cuts a big world into cells. Each cell is a scene file
+that covers a rectangle of the ground (x and z). The game calls `SceneStreaming.update(x, z)` every frame with the focus,
+the camera or the player.
+
+- A cell within `loadDistance` (50 m by default) of the focus loads additively, through the same path as `loadSceneAsync`
+  (the file is read on the worker pool). Cells load nearest first, and at most `maxLoading` (2) at a time.
+- A loaded cell farther than `unloadDistance` (70 m by default) unloads with its objects. The gap between the two
+  distances stops a cell at the edge from loading and unloading every step. The unload distance is never below the load
+  distance.
+- A cell the focus has left while it was loading unloads when it arrives. A cell whose file fails is left alone until
+  `clear()`, which unloads every cell.
+- `addCell(path, x, z, width, depth)` adds a cell. `addTile(path, x, z, width, depth)` adds a tile: its file is built
+  around its own origin, and its top objects move to the cell's corner when it loads, before their `onStart`. So one file
+  can fill many cells, and a component in it can vary what it builds by where it finds itself. `addGrid(pattern, size,
+  columns, rows, originX?, originZ?)` adds a grid of square cells, with `{x}` and `{z}` in the pattern replaced by the
+  column and row. Files the game does not have are skipped, and it returns how many cells it added.
+- Read-outs: `cellCount`, `loadedCount`, `loadingCount` and `loaded()` (the paths). `loadDistance`, `unloadDistance` and
+  `maxLoading` can be read and set.
+
+`examples/streaming` is the manual check: 16 by 16 tiles of 40 m from two tile files, each with a `TileContent` component
+that builds its trees and rocks in `onStart`. The camera flies a circle; Space goes faster and F toggles fog.
+`tools/bench/inputs/streaming.json` is its bench input. Tests are `M11-STR-*` in `TESTS.md`.
 
 **DontDestroyOnLoad.** `GameObject.dontDestroyOnLoad(go)` moves the root of `go` to a scene of that
 name. A `single` load leaves it alone, and it isn't counted in `sceneCount`.
