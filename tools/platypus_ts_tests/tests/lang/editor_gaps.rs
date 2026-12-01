@@ -232,17 +232,15 @@ function t(): string {
 //
 // `unknown` and `any` are dynamic values now (`tests/lang/dynamic.rs`), so a bare generic interface
 // whose `T = unknown` default is used compiles, with `T` the dynamic value, as it does with a type
-// argument; `never` is still not built, and the error says where.
+// argument; `never` is a type too (ts-lang dd80d5a): a parameter that takes anything.
 #[test]
-fn a_default_of_unknown_is_a_dynamic_value_and_never_is_a_clear_error() {
+fn a_default_of_unknown_is_a_dynamic_value_and_never_is_a_type() {
     let bare = "interface Row<T = unknown> { id: string; data?: T }\nexport function n(rows: Row[]): number { return rows.length; }";
     assert!(web_ui_ts::lower::lower_source(bare).is_ok());
     let typed = "interface Row<T = unknown> { id: string; data?: T }\nexport function n(rows: Row<number>[]): number { return rows.length; }";
     assert!(web_ui_ts::lower::lower_source(typed).is_ok());
-    let e = web_ui_ts::lower::lower_source("export function f(x: never): number { return 1; }")
-        .err()
-        .unwrap();
-    assert!(e.contains("line 1: `never` is not supported yet"), "{e}");
+    let never = "export function f(x: never): number { return 1; }";
+    assert!(web_ui_ts::lower::lower_source(never).is_ok());
 }
 
 // M9-TS-3509
