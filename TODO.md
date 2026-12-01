@@ -2315,8 +2315,14 @@ per-object CPU work, not the draw count, is what grows. Steps:
   past 4096 entries; renderers that can't be kept are listed apart and walked each frame. 9.0 to 1.7 ms at 100k; the
   frame 37.8 to 31.6 ms (40k: 14.6). Asking every entry's object stays (`moved_since`): the scene's moved list is
   consumed by others
-- [ ] Persistent records in the renderer: keep each shared entry's GPU record (and the batch keys) across frames and
-  rebuild only changed ones, instead of culling and packing every shown mesh each frame
+- [x] Persistent records in the renderer, CPU side (`world/shared_cache.rs`): shared entries carry stamps
+  (`SharedMeshes::stamps`, one process-wide counter, so a reload never reuses one); the renderer keeps each entry's world
+  box, batch key and instance record and redoes only entries whose stamp changed (or whose mesh arrived), on the pool.
+  The opaque pass and the shadow casters read the copies; shadow casters' sort keys are worked out once each. The mesh
+  table is an Fx map. Same pictures (`M11-GPU-03`). At 100k blocks 31.6 to 24.9 ms (40k: 14.6 to 12.6, 10k: 6.2 to 5.0)
+- [ ] Persistent records on the GPU: the shared records in a buffer updated by dirty ranges, and the draws reading them
+  through a per-view index list (`meshes[index[instance]]` in the shaders), so a frame uploads 4 bytes per drawn
+  instance instead of a whole record (upload 2.4 ms and records 1.7 ms at 100k)
 - [ ] GPU instance buffer updated by dirty ranges; static renderers (`isStatic`, Unity's static flag) never re-sent
 - [ ] Compute frustum culling per view writing a compacted visible list and `draw_indexed_indirect` arguments per
   (mesh, material) batch (wgpu `INDIRECT_FIRST_INSTANCE`, or the batch base in a storage offset where it is missing)

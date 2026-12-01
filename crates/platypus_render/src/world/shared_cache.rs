@@ -1,0 +1,95 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the renderer keeps from frame to frame for the host's shared meshes
+//! ([`super::SharedMeshes`]): each entry's world box, batch key and instance record, worked out
+//! again only when the host rewrote the entry (its stamp changed) or its mesh arrived since.
+//! Views read them instead of transforming boxes, keying and building records for every shown
+//! mesh every frame.
+//!
+//! Shared meshes are rigid and, in the frames that use them, no view has reflection probes
+//! (those frames flatten the shared meshes into each view): so an entry's record and key are
+//! the same for every view.
+
+use super::{GpuMesh, MeshBuffers, MeshInstance, OpaqueKey, RenderMode, SharedMeshes};
+use super::{cull, gpu_mesh_record};
+use platypus_core::glam::Vec3;
+use std::sync::Arc;
+
+/// Entries rebuilt in one frame from which the work goes on the worker pool.
+const PARALLEL_REBUILD: usize = 2048;
+
+#[derive(Default)]
+pub(super) struct SharedCache {
+    /// The address of the stamps list the copies were made from this frame (views with the same
+    /// list may use them). Not the `Arc` itself: holding it would make the host copy the list
+    /// on its next write.
+    source: Option<usize>,
+    stamps: Vec<u64>,
+    /// Per place: the world box (`None`: the mesh is not uploaded yet), the batch key, the
+    /// record.
+    pub boxes: Vec<Option<(Vec3, Vec3)>>,
+    pub keys: Vec<OpaqueKey>,
+    pub records: Vec<GpuMesh>,
+}
+
+/// One entry's copies.
+fn work_out(
+    m: &MeshInstance,
+    meshes: &rustc_hash::FxHashMap<u32, MeshBuffers>,
+) -> (Option<(Vec3, Vec3)>, OpaqueKey, GpuMesh) {
+    let bounds = meshes
+        .get(&m.mesh)
+        .map(|b| cull::transform_aabb(b.bounds.0, b.bounds.1, m.model));
+    let key = (
+        m.mesh,
+        m.material_key(),
+        m.double_sided,
+        m.mode == RenderMode::Cutout,
+        false,
+        None,
+    );
+    (bounds, key, gpu_mesh_record(m, None, 0.0))
+}
+
+impl SharedCache {
+    /// Brings the copies up to date with `shared`: entries whose stamp changed, and boxes of
+    /// meshes uploaded since.
+    pub fn refresh(
+        &mut self,
+        shared: &SharedMeshes,
+        meshes: &rustc_hash::FxHashMap<u32, MeshBuffers>,
+    ) {
+        let (list, stamps) = (&shared.list, &shared.stamps);
+        let n = list.len().min(stamps.len());
+        self.stamps.resize(n, 0);
+        self.boxes.resize(n, None);
+        self.keys.resize(n, Default::default());
+        self.records.resize(n, bytemuck::Zeroable::zeroed());
+        let stale: Vec<usize> = (0..n)
+            .filter(|&i| {
+                self.stamps[i] != stamps[i]
+                    || (self.boxes[i].is_none() && meshes.contains_key(&list[i].mesh))
+            })
+            .collect();
+        let made =
+            platypus_jobs::par_map(&stale, PARALLEL_REBUILD, |&i| work_out(&list[i], meshes));
+        for (&i, (bounds, key, record)) in stale.iter().zip(made) {
+            self.stamps[i] = stamps[i];
+            self.boxes[i] = bounds;
+            self.keys[i] = key;
+            self.records[i] = record;
+        }
+        self.source = Some(Arc::as_ptr(stamps) as usize);
+    }
+
+    /// A frame without shared meshes: no view may use the copies (they stay for later frames).
+    pub fn forget(&mut self) {
+        self.source = None;
+    }
+
+    /// Whether the copies are of this view's shared meshes (made this frame).
+    pub fn serves(&self, shared: &SharedMeshes) -> bool {
+        self.source == Some(Arc::as_ptr(&shared.stamps) as usize)
+    }
+}

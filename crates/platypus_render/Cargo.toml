@@ -14,6 +14,7 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 platypus_core = { version = "0.1.0", path = "../platypus_core" }
 platypus_bake = { path = "../platypus_bake" }
 platypus_jobs = { path = "../platypus_jobs" }
+rustc-hash = "2.1.3"
 # The UI renderer, GPU and surfaces; re-exported whole.
 web_ui_render = { workspace = true }
 pollster = "1.0.1"

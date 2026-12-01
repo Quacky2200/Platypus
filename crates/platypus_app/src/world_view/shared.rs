@@ -51,9 +51,15 @@ pub(crate) struct Check<'a> {
 /// Entries from which the check runs on the worker pool.
 const PARALLEL_CHECK: usize = 4096;
 
+/// The next entry stamp, for the whole process: a store made after a reload or a clear must
+/// never give a stamp the renderer has kept copies for.
+static NEXT_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 #[derive(Default)]
 pub(crate) struct SharedStore {
     list: Arc<Vec<MeshInstance>>,
+    /// Per place: the stamp of the last write (`SharedMeshes::stamps`).
+    stamps: Arc<Vec<u64>>,
     entries: Vec<Entry>,
     index: FxHashMap<u32, usize>,
     /// Renderers whose component was set or removed since the last frame.
@@ -94,15 +100,19 @@ impl SharedStore {
     /// frame's list (the usual case), else copies it once.
     pub fn put(&mut self, entry: Entry, instance: MeshInstance) {
         self.set_outside(entry.id, false);
+        let stamp = NEXT_STAMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let list = Arc::make_mut(&mut self.list);
+        let stamps = Arc::make_mut(&mut self.stamps);
         match self.index.get(&entry.id) {
             Some(&i) => {
                 list[i] = instance;
+                stamps[i] = stamp;
                 self.entries[i] = entry;
             }
             None => {
                 self.index.insert(entry.id, list.len());
                 list.push(instance);
+                stamps.push(stamp);
                 self.entries.push(entry);
             }
         }
@@ -114,6 +124,7 @@ impl SharedStore {
             return;
         };
         Arc::make_mut(&mut self.list).swap_remove(i);
+        Arc::make_mut(&mut self.stamps).swap_remove(i);
         self.entries.swap_remove(i);
         if let Some(moved) = self.entries.get(i) {
             self.index.insert(moved.id, i);
@@ -165,6 +176,11 @@ impl SharedStore {
     /// The list views share this frame.
     pub fn list(&self) -> Arc<Vec<MeshInstance>> {
         self.list.clone()
+    }
+
+    /// The stamps of the list's entries, place by place.
+    pub fn stamps(&self) -> Arc<Vec<u64>> {
+        self.stamps.clone()
     }
 
     pub fn entries(&self) -> &[Entry] {

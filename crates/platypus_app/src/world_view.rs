@@ -2245,7 +2245,7 @@ impl WorldViews {
                 }
             }
         }
-        let shared_list = store.list();
+        let (shared_list, shared_stamps) = (store.list(), store.stamps());
         // Spot beams and the like, ready-made.
         let mut meshes: Vec<Tagged<MeshInstance>> = Vec::new();
         platypus_render::world::frame_times::mark("v: meshes");
@@ -2571,6 +2571,7 @@ impl WorldViews {
                     meshes: kept,
                     shared: platypus_render::SharedMeshes {
                         list: shared_list.clone(),
+                        stamps: shared_stamps.clone(),
                         shown,
                     },
                     precull: dropped,

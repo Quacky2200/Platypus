@@ -24,6 +24,7 @@ pub mod mesh;
 pub mod pipeline;
 mod post;
 mod shadows;
+mod shared_cache;
 pub mod texture;
 mod tiles;
 mod upscale;
@@ -624,6 +625,9 @@ pub struct WorldView {
 #[derive(Clone, Debug, Default)]
 pub struct SharedMeshes {
     pub list: std::sync::Arc<Vec<MeshInstance>>,
+    /// Per place in `list`: a number the host gives an entry each time it writes it (never
+    /// the same twice), so the renderer keeps what it works out from an entry until it changes.
+    pub stamps: std::sync::Arc<Vec<u64>>,
     /// The places in `list` this view shows, in drawing order.
     pub shown: Vec<u32>,
 }
@@ -1466,7 +1470,9 @@ pub struct WorldRenderer {
     strokes: wgpu::Buffer,
     /// Every view's fill triangles.
     fills: wgpu::Buffer,
-    meshes: HashMap<u32, MeshBuffers>,
+    meshes: rustc_hash::FxHashMap<u32, MeshBuffers>,
+    /// Copies of the host's shared meshes' boxes, keys and records, kept across frames.
+    shared_cache: shared_cache::SharedCache,
     /// What the last frame drew and culled.
     stats: WorldStats,
     /// The visibility keys of the meshes the last frame saw, sorted.
@@ -1946,7 +1952,8 @@ impl WorldRenderer {
             lines: Self::buffer(gpu, "world gizmo lines", 4096, wgpu::BufferUsages::VERTEX),
             strokes: Self::buffer(gpu, "world strokes", 4096, wgpu::BufferUsages::VERTEX),
             fills: Self::buffer(gpu, "world fills", 4096, wgpu::BufferUsages::VERTEX),
-            meshes: HashMap::new(),
+            meshes: Default::default(),
+            shared_cache: Default::default(),
             stats: WorldStats::default(),
             seen: Vec::new(),
             skin_boxes: Default::default(),
@@ -2547,16 +2554,37 @@ impl WorldRenderer {
         let layers = Self::shadow_layers(&plan);
         // Skinned cut-outs cast solid shadows.
         let cutout = |m: &MeshInstance| m.mode == RenderMode::Cutout && m.bones.is_none();
-        // Per culling mask: the casters sorted by mesh (and cut-out material), each with its box.
-        type Caster<'a> = (&'a MeshInstance, Option<(Vec3, Vec3)>);
+        // Per culling mask: the casters sorted by mesh (and cut-out material), each with its box
+        // (the renderer's copy for a shared mesh). The key is worked out once per caster, and
+        // ties keep the list's order, as a stable sort did.
+        type ShadowKey = (u32, bool, bool, Option<MaterialKey>);
+        type Caster<'a> = (ShadowKey, usize, &'a MeshInstance, Option<(Vec3, Vec3)>);
+        let own = view.meshes.len();
+        let cache = self
+            .shared_cache
+            .serves(&view.shared)
+            .then_some(&self.shared_cache);
         let mut casters_by_mask: Vec<(u32, Vec<Caster>)> = Vec::new();
         for &mask in &masks {
             let mut casters: Vec<Caster> = view
                 .all_meshes()
-                .filter(|m| self.meshes.contains_key(&m.mesh))
-                .filter(|m| m.cast_shadows && !m.blended() && in_mask(mask, m.layer))
-                .map(|m| (m, self.world_box(view, m)))
-                .filter(|(_, b)| {
+                .enumerate()
+                .filter(|(_, m)| self.meshes.contains_key(&m.mesh))
+                .filter(|(_, m)| m.cast_shadows && !m.blended() && in_mask(mask, m.layer))
+                .map(|(i, m)| {
+                    let bounds = match cache.filter(|_| i >= own) {
+                        Some(c) => c.boxes[view.shared.shown[i - own] as usize],
+                        None => self.world_box(view, m),
+                    };
+                    let key = (
+                        m.mesh,
+                        m.bones.is_some(),
+                        cutout(m),
+                        cutout(m).then(|| m.material_key()),
+                    );
+                    (key, i, m, bounds)
+                })
+                .filter(|(.., b)| {
                     b.is_none_or(|(lo, hi)| {
                         layers.iter().any(|(f, light)| {
                             light.culling_mask == mask && f.aabb_past_near(lo, hi)
@@ -2564,14 +2592,7 @@ impl WorldRenderer {
                     })
                 })
                 .collect();
-            casters.sort_by_key(|(m, _)| {
-                (
-                    m.mesh,
-                    m.bones.is_some(),
-                    cutout(m),
-                    cutout(m).then(|| m.material_key()),
-                )
-            });
+            casters.sort_unstable_by_key(|c| (c.0, c.1));
             casters_by_mask.push((mask, casters));
         }
         // Each layer (a cascade of the sun, a face of a point light) draws only the casters that reach
@@ -2593,7 +2614,7 @@ impl WorldRenderer {
             for matrix in slot.first..slot.first + count {
                 let frustum = cull::Frustum::from_view_proj(plan.matrices[matrix as usize]);
                 let mut runs: Vec<ShadowRun> = Vec::new();
-                for (m, bounds) in casters {
+                for &(_, _, m, bounds) in casters {
                     if bounds.is_some_and(|(lo, hi)| !frustum.aabb_past_near(lo, hi)) {
                         continue;
                     }
@@ -3158,6 +3179,10 @@ impl WorldRenderer {
         } else {
             views
         };
+        match views.iter().find(|v| !v.shared.shown.is_empty()) {
+            Some(v) => self.shared_cache.refresh(&v.shared, &self.meshes),
+            None => self.shared_cache.forget(),
+        }
         self.stats = WorldStats::default();
         self.post_time += self.grading.delta_time;
         self.post_frame = self.post_frame.wrapping_add(1);
@@ -3701,8 +3726,7 @@ impl WorldRenderer {
             // A rigid mesh's view test, safe on the worker pool (the fog count is atomic; skinned
             // meshes go through `sees`, whose boxes are cached in a RefCell).
             let fog_hid_rigid = std::sync::atomic::AtomicUsize::new(0);
-            let sees_rigid = |b: &MeshBuffers, m: &MeshInstance| {
-                let (lo, hi) = cull::transform_aabb(b.bounds.0, b.bounds.1, m.model);
+            let sees_box = |(lo, hi): (Vec3, Vec3)| {
                 if !frustum.aabb(lo, hi) {
                     return false;
                 }
@@ -3728,12 +3752,25 @@ impl WorldRenderer {
             // keyed in one pass on the worker pool when there are many (straight into the list,
             // by their place in the view's list); sorting by (key, place) keeps the order a
             // stable sort gave, so the frame is the same either way.
+            // The view's shared meshes come after its own; their boxes, keys and records are
+            // the renderer's copies when it has them for this view's list.
+            let own = view.meshes.len();
+            let cache = self
+                .shared_cache
+                .serves(&view.shared)
+                .then_some(&self.shared_cache);
+            let place = |i: usize| view.shared.shown[i - own] as usize;
             let rigid = |(i, m): (usize, &MeshInstance)| -> Option<(OpaqueKey, u32)> {
                 if m.blended() || m.bones.is_some() {
                     return None;
                 }
+                if let Some(c) = cache.filter(|_| i >= own) {
+                    let p = place(i);
+                    return sees_box(c.boxes[p]?).then(|| (c.keys[p], i as u32));
+                }
                 let b = mesh_table.get(&m.mesh)?;
-                sees_rigid(b, m).then(|| (key_of(m), i as u32))
+                let bounds = cull::transform_aabb(b.bounds.0, b.bounds.1, m.model);
+                sees_box(bounds).then(|| (key_of(m), i as u32))
             };
             let mut opaque: Vec<(OpaqueKey, u32)> = if view.mesh_count() >= PARALLEL_INSTANCES {
                 use platypus_jobs::rayon::prelude::*;
@@ -3768,19 +3805,23 @@ impl WorldRenderer {
             frame_times::mark("pack: opaque sort");
             // Bone slots in draw order, then the records, written straight into the buffer (on
             // the pool when there are many).
-            let slotted: Vec<(&MeshInstance, f32)> = order
+            let slotted: Vec<(usize, f32)> = order
                 .iter()
                 .map(|&o| {
-                    let m = view.mesh_at(opaque[o as usize].1 as usize);
-                    (m, bone_slot(m))
+                    let i = opaque[o as usize].1 as usize;
+                    (i, bone_slot(view.mesh_at(i)))
                 })
                 .collect();
+            let record_at = |&(i, b): &(usize, f32)| match cache.filter(|_| i >= own) {
+                Some(c) => c.records[place(i)],
+                None => record(view.mesh_at(i), b),
+            };
             let first = meshes.len() as u32;
             if slotted.len() >= PARALLEL_INSTANCES {
                 use platypus_jobs::rayon::prelude::*;
-                meshes.par_extend(slotted.par_iter().map(|&(m, b)| record(m, b)));
+                meshes.par_extend(slotted.par_iter().map(record_at));
             } else {
-                meshes.extend(slotted.iter().map(|&(m, b)| record(m, b)));
+                meshes.extend(slotted.iter().map(record_at));
             }
             frame_times::mark("pack: opaque records");
             let mut opaque_runs: Vec<Run> = Vec::new();

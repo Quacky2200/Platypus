@@ -5471,3 +5471,100 @@ fn a_material_with_a_near_fade_dithers_away_close_to_the_camera() {
     );
     assert!(covered(6.0, 4.0) > all * 95 / 100, "whole past the fade");
 }
+
+// M11-GPU-03
+#[test]
+fn shared_meshes_draw_the_same_picture_as_a_views_own_and_follow_their_stamps() {
+    use platypus_render::{
+        Light, LightKind, MeshInstance, Shadows, SharedMeshes, WorldView, primitive_id,
+    };
+    use std::sync::Arc;
+    let gpu = shared_gpu();
+    let size = (160, 100);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let eye = Vec3::new(0.0, 3.0, 7.0);
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 0.5, 0.0), Vec3::Y)
+            .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.02, 0.02, 0.03),
+    );
+    let mesh = |name: &str, at: Vec3, color: [f32; 4]| MeshInstance {
+        mesh: primitive_id(name).unwrap(),
+        model: Mat4::from_translation(at),
+        color,
+        smoothness: 0.5,
+        tiling: [1.0, 1.0, 0.0, 0.0],
+        cast_shadows: true,
+        ..Default::default()
+    };
+    let mut meshes = vec![MeshInstance {
+        model: Mat4::from_scale(Vec3::splat(0.8)),
+        ..mesh("plane", Vec3::ZERO, [0.5, 0.5, 0.5, 1.0])
+    }];
+    // A grid of boxes in two colours (one batch each), casting shadows on the plane.
+    for i in 0..24 {
+        let at = Vec3::new((i % 6) as f32 - 2.5, 0.5, (i / 6) as f32 - 1.5);
+        let color = if i % 2 == 0 {
+            [0.9, 0.3, 0.2, 1.0]
+        } else {
+            [0.2, 0.5, 0.9, 1.0]
+        };
+        meshes.push(mesh("cube", at, color));
+    }
+    let mut base = WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    base.lights = vec![Light {
+        kind: LightKind::Directional,
+        color: [1.0, 0.95, 0.9],
+        position: Vec3::ZERO,
+        direction: Vec3::new(-0.5, -1.0, -0.6).normalize(),
+        range: 0.0,
+        shadows: Some(Shadows::default()),
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+    }];
+    let own = |meshes: &[MeshInstance]| {
+        let mut v = base.clone();
+        v.meshes = meshes.to_vec();
+        v
+    };
+    let shared = |meshes: &[MeshInstance], stamps: &[u64]| {
+        let mut v = base.clone();
+        v.shared = SharedMeshes {
+            list: Arc::new(meshes.to_vec()),
+            stamps: Arc::new(stamps.to_vec()),
+            shown: (0..meshes.len() as u32).collect(),
+        };
+        v
+    };
+    let draw = |r: &mut WorldRenderer, v: WorldView| {
+        r.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let mut through_shared = WorldRenderer::new(&gpu);
+    let mut stamps: Vec<u64> = (1..=meshes.len() as u64).collect();
+    let expect = draw(&mut WorldRenderer::new(&gpu), own(&meshes));
+    assert!(
+        draw(&mut through_shared, shared(&meshes, &stamps)) == expect,
+        "the same picture through the shared list"
+    );
+    // One box changes colour with a new stamp: the kept copies follow it.
+    meshes[5].color = [0.1, 0.9, 0.2, 1.0];
+    stamps[5] = 1000;
+    let expect = draw(&mut WorldRenderer::new(&gpu), own(&meshes));
+    assert!(
+        draw(&mut through_shared, shared(&meshes, &stamps)) == expect,
+        "a rewritten entry is drawn as it is now"
+    );
+}
