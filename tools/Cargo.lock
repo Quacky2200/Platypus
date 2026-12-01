@@ -3151,6 +3151,7 @@ name = "platypus_render_api"
 version = "0.1.0"
 dependencies = [
  "platypus_animation",
+ "platypus_core",
  "platypus_engine_api",
  "platypus_kinds",
  "platypus_math",
