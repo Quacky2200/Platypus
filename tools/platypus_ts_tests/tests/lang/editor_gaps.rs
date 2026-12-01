@@ -249,7 +249,7 @@ fn a_default_of_unknown_is_a_dynamic_value_and_never_is_a_type() {
 // does not fail the build); `check_unused` (`platypus-build build --check-unused`) lowers it too.
 #[test]
 fn check_unused_lowers_functions_nothing_calls() {
-    let src = "function unused(): number { return +new Proxy({}, {}); }\nexport function used(): number { return 1; }";
+    let src = "function unused(): number { return +new SharedArrayBuffer(8); }\nexport function used(): number { return 1; }";
     assert!(web_ui_ts::lower::lower_source(src).is_ok());
     let e = web_ui_ts::check_unused(src, &[]).err().unwrap();
     assert!(e.contains("line 1"), "{e}");
