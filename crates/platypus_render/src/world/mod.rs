@@ -25,6 +25,7 @@ pub mod mesh;
 pub mod mesh_lod;
 pub mod pipeline;
 mod post;
+pub mod shader;
 mod shadows;
 mod shared_cache;
 pub mod texture;
@@ -444,6 +445,9 @@ pub struct MeshInstance {
     /// in sets `lod_fade_in` so the two levels' pixels never overlap or leave gaps.
     pub lod_fade: f32,
     pub lod_fade_in: bool,
+    /// A material drawn with a custom shader ([`WorldRenderer::set_material`]); 0: the standard
+    /// shader.
+    pub material: u32,
 }
 
 impl Default for MeshInstance {
@@ -472,6 +476,7 @@ impl Default for MeshInstance {
             visibility_key: 0,
             lod_fade: 1.0,
             lod_fade_in: false,
+            material: 0,
         }
     }
 }
@@ -507,6 +512,7 @@ impl MeshInstance {
             emission: self.maps.emission,
             detail: self.maps.detail,
             reflection: self.maps.reflection,
+            custom: self.material,
         }
     }
 }
@@ -522,6 +528,8 @@ struct MaterialKey {
     emission: Option<WorldTexture>,
     detail: Option<WorldTexture>,
     reflection: Option<WorldTexture>,
+    /// A custom material (its values' uniform, binding 8, and its shader's pipelines); 0: none.
+    custom: u32,
 }
 
 impl MaterialKey {
@@ -1132,6 +1140,8 @@ struct GpuGlobals {
     /// Clustered lights: x the tile's edge in pixels, y tiles across, z depth slices (0: this
     /// view loops over every light), w tiles down.
     tiles: [f32; 4],
+    /// x: seconds of game time (`WorldRenderer::time`), for shaders.
+    time: [f32; 4],
     local_fogs: [GpuFogVolume; MAX_FOG_VOLUMES],
 }
 
@@ -1239,6 +1249,19 @@ struct MeshBuffers {
     bounds: (Vec3, Vec3),
     /// Skinned meshes' bones and weights.
     skin: Option<wgpu::Buffer>,
+}
+
+/// A game's surface shader (`shader.rs`): its module and its casters' pipelines (its others are
+/// made on first use, per target format).
+struct CustomShader {
+    module: wgpu::ShaderModule,
+    shadows: shader::ShadowPipelines,
+}
+
+/// A material drawn with a custom shader: which one, and its values' uniform.
+struct CustomMaterial {
+    shader: u32,
+    buffer: wgpu::Buffer,
 }
 
 impl MeshBuffers {
@@ -1407,8 +1430,8 @@ struct Run {
 pub struct WorldRenderer {
     layout: wgpu::PipelineLayout,
     module: wgpu::ShaderModule,
-    /// By colour format and sample count.
-    pipelines: HashMap<(wgpu::TextureFormat, u32), Pipelines>,
+    /// By shader (0: the standard one), colour format and sample count.
+    pipelines: HashMap<(u32, wgpu::TextureFormat, u32), Pipelines>,
     /// Multisampled colour targets the main pass resolves from, by size, format, samples.
     msaa_targets: HashMap<((u32, u32), wgpu::TextureFormat, u32), wgpu::TextureView>,
     /// The world's resolution relative to the target (0.25 to 2; Unity URP's `renderScale`):
@@ -1421,14 +1444,19 @@ pub struct WorldRenderer {
     pub msaa: u32,
     /// Generated mesh LODs keep this many times more detail (`QualitySettings.lodBias`).
     pub lod_bias: f32,
+    /// Seconds of game time, which custom shaders read as `g.time.x` (`shader.rs`).
+    pub time: f32,
     globals_layout: wgpu::BindGroupLayout,
     shadow_layout: wgpu::BindGroupLayout,
     /// Light shafts' froxel volumes, one per view.
     volume: volume::VolumePass,
     shadow_sampler: wgpu::Sampler,
-    shadow_pipeline: wgpu::RenderPipeline,
-    shadow_cutout_pipeline: wgpu::RenderPipeline,
-    shadow_skinned_pipeline: wgpu::RenderPipeline,
+    shadows: shader::ShadowPipelines,
+    /// Games' surface shaders by id (`shader.rs`), and the materials that use them (their
+    /// values' uniforms); standard materials bind `no_properties`.
+    shaders: rustc_hash::FxHashMap<u32, CustomShader>,
+    custom_materials: rustc_hash::FxHashMap<u32, CustomMaterial>,
+    no_properties: wgpu::Buffer,
     /// Bone matrices of the frame's drawn skinned meshes, shared by every pass, and what
     /// is in it.
     bones: wgpu::Buffer,
@@ -1692,6 +1720,17 @@ impl WorldRenderer {
                 texture_entry(5),
                 texture_entry(6),
                 texture_entry(7),
+                // A custom shader's material values (`shader.rs`), read by `vertex` and `surface`.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         // Shadows and lights reach the fog volume's compute pass too.
@@ -1770,127 +1809,8 @@ impl WorldRenderer {
             ],
             immediate_size: 0,
         });
-        // Casters are drawn into shadow maps with only the globals (the layer's matrix as
-        // the view, the casters as meshes).
-        let shadow_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("world shadow casters"),
-                bind_group_layouts: &[Some(&globals_layout)],
-                immediate_size: 0,
-            });
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("world shadow casters"),
-            layout: Some(&shadow_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_shadow"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &VERTEX_ATTRIBUTES,
-                })],
-            },
-            // Both sides cast: planes and open meshes have no back to cast from.
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                // Slope-scaled bias against shadow acne.
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
-                },
-            }),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
-        // Skinned casters go through their bones.
-        let shadow_skinned_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("world skinned shadow casters"),
-                layout: Some(&shadow_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_shadow_skinned"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<Vertex>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &VERTEX_ATTRIBUTES,
-                        }),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<SkinVertex>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &SKIN_ATTRIBUTES,
-                        }),
-                    ],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: wgpu::DepthBiasState {
-                        constant: 2,
-                        slope_scale: 2.0,
-                        clamp: 0.0,
-                    },
-                }),
-                multisample: Default::default(),
-                fragment: None,
-                multiview_mask: None,
-                cache: None,
-            });
-        // Cut-out casters test their texture's alpha, so their holes let light through.
-        let cutout_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("world cut-out casters"),
-            bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout)],
-            immediate_size: 0,
-        });
-        let shadow_cutout_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("world cut-out casters"),
-                layout: Some(&cutout_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_shadow_cutout"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &VERTEX_ATTRIBUTES,
-                    })],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: wgpu::DepthBiasState {
-                        constant: 2,
-                        slope_scale: 2.0,
-                        clamp: 0.0,
-                    },
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs_shadow_cutout"),
-                    compilation_options: Default::default(),
-                    targets: &[],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
+        let shadows =
+            shader::ShadowPipelines::new(device, &module, &globals_layout, &texture_layout, false);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("world shadows"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -1937,9 +1857,20 @@ impl WorldRenderer {
             globals_layout,
             shadow_layout,
             shadow_sampler,
-            shadow_pipeline,
-            shadow_cutout_pipeline,
-            shadow_skinned_pipeline,
+            shadows,
+            shaders: Default::default(),
+            custom_materials: Default::default(),
+            no_properties: {
+                let b = Self::buffer(
+                    gpu,
+                    "world material properties (none)",
+                    shader::PROPERTIES_SIZE as u64,
+                    wgpu::BufferUsages::UNIFORM,
+                );
+                gpu.queue
+                    .write_buffer(&b, 0, &[0u8; shader::PROPERTIES_SIZE]);
+                b
+            },
             bones: Self::storage::<[[f32; 4]; 4]>(gpu, "world bones", 16),
             bone_pack: Default::default(),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
@@ -2014,6 +1945,7 @@ impl WorldRenderer {
             msaa_targets: HashMap::new(),
             msaa: 1,
             lod_bias: 1.0,
+            time: 0.0,
             render_scale: 1.0,
             upscale: None,
             probe_maps: HashMap::new(),
@@ -2223,6 +2155,94 @@ impl WorldRenderer {
     /// Whether shared meshes are culled on the GPU and drawn indirectly (`gpu_cull.rs`).
     pub fn gpu_culling(&self) -> bool {
         self.gpu_cull.is_some()
+    }
+
+    /// Sets (or replaces) a game's surface shader `id` (above 0) from its WGSL (`path` names it in
+    /// errors), giving its properties. A shader that fails leaves the one before in place.
+    pub fn set_shader(
+        &mut self,
+        gpu: &Gpu,
+        id: u32,
+        source: &str,
+        path: &str,
+    ) -> Result<Vec<shader::ShaderProperty>, String> {
+        if id == 0 {
+            return Err("shader id 0 is the standard shader".into());
+        }
+        let properties = shader::shader_info(source, path)?;
+        let module = gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(path),
+                source: wgpu::ShaderSource::Wgsl(shader::compose(source).into()),
+            });
+        let shadows = shader::ShadowPipelines::new(
+            &gpu.device,
+            &module,
+            &self.globals_layout,
+            &self.texture_layout,
+            true,
+        );
+        self.shaders.insert(id, CustomShader { module, shadows });
+        self.pipelines.retain(|k, _| k.0 != id);
+        Ok(properties)
+    }
+
+    /// Drops shader `id`: its materials draw with the standard shader.
+    pub fn remove_shader(&mut self, id: u32) {
+        self.shaders.remove(&id);
+        self.pipelines.retain(|k, _| k.0 != id);
+    }
+
+    /// Sets custom material `id` (above 0): drawn with `shader` and its values (packed by
+    /// [`shader::pack`]); meshes use it through [`MeshInstance::material`].
+    pub fn set_material(&mut self, gpu: &Gpu, id: u32, shader: u32, values: &[u8]) {
+        if id == 0 {
+            return;
+        }
+        let mut bytes = [0u8; shader::PROPERTIES_SIZE];
+        let n = values.len().min(bytes.len());
+        bytes[..n].copy_from_slice(&values[..n]);
+        match self.custom_materials.get_mut(&id) {
+            Some(m) => {
+                m.shader = shader;
+                gpu.queue.write_buffer(&m.buffer, 0, &bytes);
+            }
+            None => {
+                let buffer = Self::buffer(
+                    gpu,
+                    "world material properties",
+                    shader::PROPERTIES_SIZE as u64,
+                    wgpu::BufferUsages::UNIFORM,
+                );
+                gpu.queue.write_buffer(&buffer, 0, &bytes);
+                self.custom_materials
+                    .insert(id, CustomMaterial { shader, buffer });
+                // Kept bind groups of this key bound the empty values.
+                self.material_groups.retain(|k, _| k.custom != id);
+            }
+        }
+    }
+
+    /// Drops custom material `id`: meshes still naming it draw with the standard shader.
+    pub fn remove_material(&mut self, id: u32) {
+        if self.custom_materials.remove(&id).is_some() {
+            self.material_groups.retain(|k, _| k.custom != id);
+        }
+    }
+
+    /// The shader a material key draws with (0: the standard one, also for a material whose
+    /// shader isn't set).
+    fn shader_of(&self, key: &MaterialKey) -> u32 {
+        match self.custom_materials.get(&key.custom) {
+            Some(m) if self.shaders.contains_key(&m.shader) => m.shader,
+            _ => 0,
+        }
+    }
+
+    /// The casters' pipelines of shader `id`.
+    fn shadows_of(&self, id: u32) -> &shader::ShadowPipelines {
+        self.shaders.get(&id).map_or(&self.shadows, |s| &s.shadows)
     }
 
     /// Where the GPU cull puts each batch's levels of detail.
@@ -2706,7 +2726,12 @@ impl WorldRenderer {
         // still casts into it) leaves the maps as they are.
         let layers = Self::shadow_layers(&plan);
         // Skinned cut-outs cast solid shadows.
-        let cutout = |m: &MeshInstance| m.mode == RenderMode::Cutout && m.bones.is_none();
+        // A custom shader's casters bind their material too (its `vertex` and `surface` may read
+        // its values), so they go the cut-out way, skinned ones included.
+        let cutout = |m: &MeshInstance| {
+            (m.mode == RenderMode::Cutout && m.bones.is_none())
+                || self.shader_of(&m.material_key()) != 0
+        };
         // Per culling mask: the casters sorted by mesh (and cut-out material), each with its box
         // (the renderer's copy for a shared mesh). The key is worked out once per caster, and
         // ties keep the list's order, as a stable sort did.
@@ -2785,8 +2810,16 @@ impl WorldRenderer {
                     let i = instances.len() as u32;
                     instances.push(GpuMesh {
                         model: m.model.to_cols_array_2d(),
+                        // Normals only for the casters whose vertex or surface may read them.
+                        normal: if cutout(m) {
+                            m.model.inverse().transpose().to_cols_array_2d()
+                        } else {
+                            Zeroable::zeroed()
+                        },
                         color: m.color,
                         tiling: m.tiling,
+                        // Cut-out casters (mode 1) have holes where their surface's alpha is low.
+                        layer: [0, 0, u32::from(m.mode == RenderMode::Cutout), 0],
                         maps: [
                             0.0,
                             0.0,
@@ -2837,7 +2870,7 @@ impl WorldRenderer {
             self.shared_cache
                 .batches
                 .iter()
-                .filter(|b| b.key.3)
+                .filter(|b| b.key.3 || self.shader_of(&b.key.1) != 0)
                 .map(|b| b.key.1)
                 .collect()
         } else {
@@ -2864,8 +2897,10 @@ impl WorldRenderer {
             );
         }
         for (layer, m) in plan.matrices.iter().enumerate() {
+            // Shaders' vertex hooks move casters as they move what they cast for.
             let globals = GpuGlobals {
                 view_proj: m.to_cols_array_2d(),
+                time: [self.time, 0.0, 0.0, 0.0],
                 ..Zeroable::zeroed()
             };
             gpu.queue.write_buffer(
@@ -3049,12 +3084,13 @@ impl WorldRenderer {
                 pass.set_bind_group(0, &group, &[(self.stride * u64::from(matrix)) as u32]);
                 for run in runs {
                     if run.cutout {
-                        pass.set_pipeline(&self.shadow_cutout_pipeline);
+                        let p = self.shadows_of(self.shader_of(&run.material));
+                        pass.set_pipeline(if run.skinned { &p.skinned } else { &p.cutout });
                         pass.set_bind_group(1, &groups[&run.material], &[]);
                     } else if run.skinned {
-                        pass.set_pipeline(&self.shadow_skinned_pipeline);
+                        pass.set_pipeline(&self.shadows.skinned);
                     } else {
-                        pass.set_pipeline(&self.shadow_pipeline);
+                        pass.set_pipeline(&self.shadows.plain);
                     }
                     if let Some(mesh) = self.meshes.get(&run.mesh) {
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -3079,11 +3115,12 @@ impl WorldRenderer {
                         let Some(mesh) = self.meshes.get(&batch.key.0) else {
                             continue;
                         };
-                        if batch.key.3 {
-                            pass.set_pipeline(&self.shadow_cutout_pipeline);
+                        let shader = self.shader_of(&batch.key.1);
+                        if batch.key.3 || shader != 0 {
+                            pass.set_pipeline(&self.shadows_of(shader).cutout);
                             pass.set_bind_group(1, &groups[&batch.key.1], &[]);
                         } else {
-                            pass.set_pipeline(&self.shadow_pipeline);
+                            pass.set_pipeline(&self.shadows.plain);
                         }
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -3155,8 +3192,19 @@ impl WorldRenderer {
             .clone()
     }
 
-    fn pipelines(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, samples: u32) -> Pipelines {
-        let (layout, module) = (&self.layout, &self.module);
+    /// The pipelines of `shader` (0: the standard one) for a target, made on first use.
+    fn pipelines(
+        &mut self,
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        samples: u32,
+        shader: u32,
+    ) -> Pipelines {
+        let layout = &self.layout;
+        let module = self
+            .shaders
+            .get(&shader)
+            .map_or(&self.module, |s| &s.module);
         let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
@@ -3236,7 +3284,7 @@ impl WorldRenderer {
         // another at the same depth.
         let less_equal = wgpu::CompareFunction::LessEqual;
         self.pipelines
-            .entry((format, samples))
+            .entry((shader, format, samples))
             .or_insert_with(|| Pipelines {
                 // Planes are seen from both sides.
                 quad: make(
@@ -3848,6 +3896,14 @@ impl WorldRenderer {
             binding: 1,
             resource: wgpu::BindingResource::Sampler(&sampler),
         });
+        let properties = self
+            .custom_materials
+            .get(&key.custom)
+            .map_or(&self.no_properties, |c| &c.buffer);
+        entries.push(wgpu::BindGroupEntry {
+            binding: 8,
+            resource: properties.as_entire_binding(),
+        });
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("world material"),
             layout: &self.texture_layout,
@@ -3953,7 +4009,7 @@ impl WorldRenderer {
         let wanted = if final_pass { self.msaa } else { 1 };
         let samples = Self::supported_samples(gpu, color_format, wanted);
         frame_times::begin();
-        let pipelines = self.pipelines(gpu, color_format, samples);
+        let pipelines = self.pipelines(gpu, color_format, samples, 0);
         let depth = self.depth_view(gpu, size, samples);
         let msaa = (samples > 1).then(|| self.msaa_target(gpu, size, color_format, samples));
         if self.sky_dirty {
@@ -4617,6 +4673,7 @@ impl WorldRenderer {
                     t.tiles_y as f32,
                 ];
             }
+            globals.time = [self.time, 0.0, 0.0, 0.0];
             gpu.queue.write_buffer(
                 &self.globals,
                 self.stride * i as u64,
@@ -4714,6 +4771,14 @@ impl WorldRenderer {
                     .map(|b| b.key.1),
             )
             .collect();
+        // The pipelines of each shader the frame's materials draw with.
+        let used: std::collections::BTreeSet<u32> =
+            keys.iter().map(|k| self.shader_of(k)).collect();
+        let mut by_shader: HashMap<u32, Pipelines> = HashMap::new();
+        for s in used {
+            let p = self.pipelines(gpu, color_format, samples, s);
+            by_shader.insert(s, p);
+        }
         let mut frame_groups: HashMap<MaterialKey, wgpu::BindGroup> = HashMap::new();
         for key in keys {
             let per_frame = key.per_frame();
@@ -4734,6 +4799,25 @@ impl WorldRenderer {
                 .expect("made above")
         };
         let plain = group_for(&MaterialKey::default());
+        // Each custom material's shader, as `shader_of` gives it (a copy: the draws below borrow
+        // the renderer's parts one by one).
+        let shader_ids: HashMap<u32, u32> = self
+            .custom_materials
+            .keys()
+            .map(|&id| {
+                let key = MaterialKey {
+                    custom: id,
+                    ..Default::default()
+                };
+                (id, self.shader_of(&key))
+            })
+            .collect();
+        let pipelines_for = |key: &MaterialKey| {
+            shader_ids
+                .get(&key.custom)
+                .and_then(|s| by_shader.get(s))
+                .unwrap_or(&pipelines)
+        };
 
         // Shadows and the environment: the sky's, and one per reflection probe.
         let lighting_group = |cube: &wgpu::TextureView| {
@@ -4914,6 +4998,7 @@ impl WorldRenderer {
 
                 let prepass = self.depth_prepass;
                 let draw = |pass: &mut wgpu::RenderPass<'_>, run: &Run, blend: bool| {
+                    let pipelines = pipelines_for(&run.material);
                     pass.set_bind_group(1, group_for(&run.material), &[]);
                     let lighting = run.probe.and_then(|id| probe_groups.get(&id));
                     pass.set_bind_group(2, lighting.unwrap_or(&shadow_group), &[]);
@@ -4959,7 +5044,9 @@ impl WorldRenderer {
                             continue;
                         };
                         pass.set_bind_group(1, group_for(&run.material), &[]);
-                        pass.set_pipeline(&pipelines.mesh_depth[usize::from(run.double_sided)]);
+                        pass.set_pipeline(
+                            &pipelines_for(&run.material).mesh_depth[usize::from(run.double_sided)],
+                        );
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
@@ -4990,7 +5077,9 @@ impl WorldRenderer {
                         pass.set_bind_group(1, group_for(&batch.key.1), &[]);
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.set_pipeline(&pipelines.mesh_depth[usize::from(double)]);
+                        pass.set_pipeline(
+                            &pipelines_for(&batch.key.1).mesh_depth[usize::from(double)],
+                        );
                         for l in 0..layout.levels(b) {
                             pass.draw_indexed_indirect(indirect, args_at(b, l));
                         }
@@ -5003,6 +5092,7 @@ impl WorldRenderer {
                     pass.set_bind_group(2, &shadow_group, &[]);
                     for &(b, batch, mesh) in &batches {
                         let double = usize::from(batch.key.2);
+                        let pipelines = pipelines_for(&batch.key.1);
                         pass.set_bind_group(1, group_for(&batch.key.1), &[]);
                         pass.set_pipeline(if prepass {
                             &pipelines.mesh_after[double]

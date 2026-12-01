@@ -76,6 +76,17 @@ fn numbers(v: &Value) -> Option<Vec<f64>> {
     a.iter().map(Value::as_f64).collect()
 }
 
+/// Sets a custom shader's value on a material (`Material.setFloat` and the like).
+pub(crate) fn set_property(d: &mut MaterialData, name: &str, value: [f64; 4], colour: bool) {
+    match d.properties.iter_mut().find(|p| p.0 == name) {
+        Some(p) => {
+            p.1 = value;
+            p.2 = colour;
+        }
+        None => d.properties.push((name.to_owned(), value, colour)),
+    }
+}
+
 pub(crate) fn color_of(v: &Value) -> Option<Rgba> {
     let n = numbers(v)?;
     (n.len() == 4).then(|| Rgba {
@@ -171,4 +182,42 @@ pub fn register_kinds() {
     register_generated_kinds();
     register_resource_kinds();
     models::register_model_extra();
+}
+
+#[cfg(test)]
+mod material_tests {
+    use super::*;
+
+    // M11-SHD-03
+    #[test]
+    fn a_materials_shader_and_values_save_and_load() {
+        reset();
+        let m = MaterialRef::create();
+        m.set_shader("assets/shaders/toon.wgsl");
+        m.set_float("bands", 4.0);
+        m.set_vector("wave", 1.0, 2.0, f64::NAN, f64::NAN);
+        m.set_color_property(
+            "tint",
+            Rgba {
+                r: 1.0,
+                g: 0.5,
+                b: 0.25,
+                a: 1.0,
+            },
+        );
+        m.set_float("bands", 5.0);
+        assert_eq!(m.get_float("bands"), 5.0);
+        assert_eq!(m.get_vector("wave"), [1.0, 2.0, 0.0, 0.0]);
+        assert!(m.has_property("tint") && !m.has_property("nope"));
+        let saved = save_material(m);
+        let copy = MaterialRef::create();
+        assert!(load_material(copy, &saved).is_empty());
+        assert_eq!(copy.shader(), "assets/shaders/toon.wgsl");
+        let props = read_material(copy, |d| d.properties.clone()).unwrap();
+        let mut want = read_material(m, |d| d.properties.clone()).unwrap();
+        let mut got = props;
+        want.sort_by(|a, b| a.0.cmp(&b.0));
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(got, want, "values and which are colours come back");
+    }
 }

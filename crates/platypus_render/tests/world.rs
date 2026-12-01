@@ -5715,3 +5715,156 @@ fn far_meshes_draw_their_coarser_level_on_the_cpu_and_the_gpu_alike() {
     detailed.lod_bias = 1000.0;
     assert!(draw(&mut detailed, own(spheres(3, 3))) == all_full);
 }
+
+// M11-SHD-02
+#[test]
+fn a_custom_shader_colours_and_moves_its_meshes_and_their_shadows() {
+    use platypus_render::world::shader;
+    use platypus_render::{
+        Light, LightKind, MeshInstance, Shadows, SharedMeshes, WorldView, primitive_id,
+    };
+    use std::sync::Arc;
+    let gpu = shared_gpu();
+    let size = (160, 100);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let eye = Vec3::new(0.0, 3.0, 6.0);
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 0.5, 0.0), Vec3::Y)
+            .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.02, 0.02, 0.03),
+    );
+    // Its surface takes the colour from the material's values; its vertex moves the mesh along x.
+    const SHIFT: &str = "
+struct Properties {
+    tint: vec4<f32>,
+    shift: f32,
+};
+
+fn surface(in: SurfaceIn, s: Surface) -> Surface {
+    var o = s;
+    o.albedo = props.tint.rgb;
+    return o;
+}
+
+fn vertex(v: VertexIn) -> vec3<f32> {
+    return v.world + vec3<f32>(props.shift, 0.0, 0.0);
+}
+";
+    let mut base = WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    base.lights = vec![Light {
+        kind: LightKind::Directional,
+        color: [1.0, 0.95, 0.9],
+        position: Vec3::ZERO,
+        direction: Vec3::new(-0.4, -1.0, -0.5).normalize(),
+        range: 0.0,
+        shadows: Some(Shadows::default()),
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+    }];
+    let cube = |at: Vec3, color: [f32; 4], material: u32| MeshInstance {
+        mesh: primitive_id("cube").unwrap(),
+        model: Mat4::from_translation(at),
+        color,
+        smoothness: 0.4,
+        material,
+        ..Default::default()
+    };
+    let ground = MeshInstance {
+        mesh: primitive_id("plane").unwrap(),
+        model: Mat4::from_scale(Vec3::splat(0.8)),
+        color: [0.5, 0.5, 0.5, 1.0],
+        ..Default::default()
+    };
+    let green = [0.1, 0.8, 0.2, 1.0];
+    let red = [0.9, 0.2, 0.1, 1.0];
+    let draw = |r: &mut WorldRenderer, v: WorldView| {
+        r.render_views(&gpu, &rt, &[v], &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let own = |meshes: Vec<MeshInstance>| {
+        let mut v = base.clone();
+        v.meshes = meshes;
+        v
+    };
+    // What it should look like: a standard green cube 1.5 m to the right.
+    let expect = draw(
+        &mut WorldRenderer::new(&gpu),
+        own(vec![ground, cube(Vec3::new(0.5, 0.5, 0.0), green, 0)]),
+    );
+    let mut r = WorldRenderer::new(&gpu);
+    let props = r
+        .set_shader(&gpu, 1, SHIFT, "shift.wgsl")
+        .expect("compiles");
+    let values = shader::pack(
+        &props,
+        &[
+            ("tint".into(), green),
+            ("shift".into(), [1.5, 0.0, 0.0, 0.0]),
+        ],
+    );
+    r.set_material(&gpu, 7, 1, &values);
+    let got = draw(
+        &mut r,
+        own(vec![ground, cube(Vec3::new(-1.0, 0.5, 0.0), red, 7)]),
+    );
+    // The moved cube is drawn by another order of products than a placed one: depths may differ in
+    // the last bit, at most a few edge pixels.
+    let differ = got
+        .chunks(4)
+        .zip(expect.chunks(4))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2))
+        .count();
+    assert!(
+        differ <= 8,
+        "{differ} pixels differ from a standard green cube moved there"
+    );
+    // The same through the shared list (culled on the GPU where it can be).
+    let mut v = base.clone();
+    let list = vec![ground, cube(Vec3::new(-1.0, 0.5, 0.0), red, 7)];
+    v.shared = SharedMeshes {
+        stamps: Arc::new((1..=list.len() as u64).collect()),
+        shown: (0..list.len() as u32).collect(),
+        list: Arc::new(list),
+    };
+    assert!(draw(&mut r, v) == got, "the shared list draws it the same");
+    // A broken shader is refused and the one before stays.
+    let error = r
+        .set_shader(
+            &gpu,
+            1,
+            "fn surface(in: SurfaceIn, s: Surface) -> f32 { return 1.0; }",
+            "bad.wgsl",
+        )
+        .unwrap_err();
+    assert!(error.contains("bad.wgsl"), "{error}");
+    assert!(
+        draw(
+            &mut r,
+            own(vec![ground, cube(Vec3::new(-1.0, 0.5, 0.0), red, 7)])
+        ) == got
+    );
+    // Without its shader, the material draws with the standard one: the red cube where it is.
+    r.remove_shader(1);
+    let standard = draw(
+        &mut WorldRenderer::new(&gpu),
+        own(vec![ground, cube(Vec3::new(-1.0, 0.5, 0.0), red, 0)]),
+    );
+    assert!(
+        draw(
+            &mut r,
+            own(vec![ground, cube(Vec3::new(-1.0, 0.5, 0.0), red, 7)])
+        ) == standard
+    );
+}

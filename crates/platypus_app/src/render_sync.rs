@@ -177,12 +177,45 @@ fn map(id: u32) -> Option<WorldTexture> {
     (id != 0).then_some(WorldTexture::Asset(id))
 }
 
+/// A material with a custom shader (`Material.shader`): its shader loaded and its values sent.
+/// Gives the custom material to draw with (0: the standard shader).
+fn custom_material(
+    views: &mut WorldViews,
+    root: &Path,
+    id: u32,
+    m: &platypus_render_api::MaterialData,
+) -> u32 {
+    if m.shader.is_empty() {
+        return 0;
+    }
+    let values = m
+        .properties
+        .iter()
+        .map(|(name, v, colour)| {
+            // Colours go through `colorSpace`, as the material's own do.
+            let v = if *colour {
+                crate::color_space::rgba(platypus_engine_api::color::Rgba {
+                    r: v[0],
+                    g: v[1],
+                    b: v[2],
+                    a: v[3],
+                })
+            } else {
+                *v
+            };
+            (name.clone(), v.map(|x| x as f32))
+        })
+        .collect();
+    views.shaders.material(root, id, &m.shader, values)
+}
+
 /// A mesh renderer as the renderer keeps it: its object, mesh and material (what the
-/// `meshRenderer` op reads from its arguments).
+/// `meshRenderer` op reads from its arguments); `material` is its custom material, if any.
 fn renderer(
     object: u32,
     mesh: u32,
     m: &platypus_render_api::MaterialData,
+    material: u32,
     shadow_casting_mode: &str,
     contribute_gi: bool,
 ) -> Result<Renderer, String> {
@@ -245,6 +278,7 @@ fn renderer(
             alpha_cutoff: fin(m.alpha_cutoff, 0.5),
             double_sided: m.double_sided,
             near_fade: fin(m.near_fade_distance, 0.0).max(0.0),
+            material,
         },
     })
 }
@@ -417,7 +451,15 @@ pub fn sync(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) -> Ext
         sent.particles.seen = None;
     }
     let uploads = cache(|c| c.uploads);
-    let cameras_changed = components(views, scene, &mut sent, uploads, &mut extras, &mut lap);
+    let cameras_changed = components(
+        views,
+        scene,
+        root,
+        &mut sent,
+        uploads,
+        &mut extras,
+        &mut lap,
+    );
     // `Lightmapping.bake()` after the renderers and lights it gathers are up to date.
     views.pump_bake(scene);
     // Gizmo lines belong to the camera they were presented for, until the next frame of them.
@@ -466,6 +508,7 @@ pub fn sync(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) -> Ext
 fn components(
     views: &mut WorldViews,
     scene: &mut ScriptScene,
+    root: &Path,
     sent: &mut Sent,
     uploads: u64,
     extras: &mut Extras,
@@ -625,8 +668,15 @@ fn components(
                     |k| k.0 == *d && k.1 == *m,
                     || (d.clone(), m.clone()),
                     |views| {
-                        let renderer =
-                            renderer(object, d.mesh, m, &d.shadow_casting_mode, d.contribute_gi)?;
+                        let custom = custom_material(views, root, d.material, m);
+                        let renderer = renderer(
+                            object,
+                            d.mesh,
+                            m,
+                            custom,
+                            &d.shadow_casting_mode,
+                            d.contribute_gi,
+                        )?;
                         views.set_renderer(r.0, renderer, None);
                         Ok(())
                     },
@@ -677,7 +727,9 @@ fn components(
                             .iter()
                             .map(|p| Mat4::from_cols_array(&p.map(|v| v as f32)))
                             .collect();
-                        let renderer = renderer(object, d.mesh, m, &d.shadow_casting_mode, false)?;
+                        let custom = custom_material(views, root, d.material, m);
+                        let renderer =
+                            renderer(object, d.mesh, m, custom, &d.shadow_casting_mode, false)?;
                         views.set_renderer(id, renderer, Some(Skin { bones, bindposes }));
                         Ok(())
                     },
@@ -1539,6 +1591,7 @@ fn full_rebuild_dump(scene: &mut ScriptScene) -> String {
     components(
         &mut fresh,
         scene,
+        Path::new(""),
         &mut Sent::default(),
         uploads,
         &mut Extras::default(),

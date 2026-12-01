@@ -15,6 +15,7 @@ pub fn kind(ext: &str) -> Option<&'static str> {
         "wav" | "ogg" | "mp3" | "flac" => "audio",
         "ttf" | "otf" | "woff" | "woff2" => "font",
         "json" => "data",
+        "wgsl" => "shader",
         _ => return None,
     })
 }
@@ -48,6 +49,7 @@ pub fn default_meta(file: &str, guid: &str) -> String {
         "model" => "{\n    \"type\": \"model\",\n    \"colliders\": \"none\"\n  }",
         "audio" => "{\n    \"type\": \"audio\",\n    \"stream\": false\n  }",
         "font" => "{\n    \"type\": \"font\"\n  }",
+        "shader" => "{\n    \"type\": \"shader\"\n  }",
         _ => "{\n    \"type\": \"data\"\n  }",
     };
     format!("{{\n  \"guid\": \"{guid}\",\n  \"importer\": {importer}\n}}\n")

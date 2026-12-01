@@ -1,0 +1,347 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Custom surface shaders (`M11-SHD-*`): a game's WGSL gives a `surface` function (the material's
+//! own surface in, the one to light out), a `vertex` function (where each vertex goes in the
+//! world, for wind and waves) and a `Properties` struct (its materials' values), any of them left
+//! out; the engine does the rest (lights, shadows, fog, reflections), as Unity's surface shaders.
+//!
+//! A shader's source is the game's code followed by `world.wgsl` with its `custom-shader` part
+//! swapped for defaults of what the game left out, so errors name the game's own lines. naga
+//! checks it on the CPU ([`shader_info`]), which also gives the properties' layout for packing a
+//! material's values ([`pack`]) into its uniform (group 1, binding 8, [`PROPERTIES_SIZE`] bytes).
+
+use super::{DEPTH_FORMAT, SKIN_ATTRIBUTES, SkinVertex, VERTEX_ATTRIBUTES, Vertex};
+
+/// A material's values: one uniform this many bytes long.
+pub const PROPERTIES_SIZE: usize = 256;
+
+const BEGIN: &str = "// <custom-shader>";
+const END: &str = "// </custom-shader>";
+
+/// One of a shader's properties: its name, what it holds and where in the material's uniform.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShaderProperty {
+    pub name: String,
+    pub kind: PropertyKind,
+    pub offset: u32,
+}
+
+/// What a property holds: a number, or a vector of 2 to 4.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropertyKind {
+    F32(u8),
+    I32(u8),
+    U32(u8),
+}
+
+impl PropertyKind {
+    /// How many numbers it holds.
+    pub fn components(self) -> usize {
+        let (Self::F32(n) | Self::I32(n) | Self::U32(n)) = self;
+        usize::from(n)
+    }
+}
+
+/// The source of a shader made from a game's WGSL.
+pub fn compose(user: &str) -> String {
+    let world = include_str!("world.wgsl");
+    let (Some(begin), Some(end)) = (world.find(BEGIN), world.find(END)) else {
+        unreachable!("world.wgsl marks its custom-shader part");
+    };
+    let mut defaults = String::from("const CUSTOM_SHADER: bool = true;\n");
+    if !defines(user, "struct", "Properties") {
+        defaults.push_str("struct Properties {\n    unused: vec4<f32>,\n};\n");
+    }
+    if !defines(user, "fn", "surface") {
+        defaults.push_str("fn surface(in: SurfaceIn, s: Surface) -> Surface {\n    return s;\n}\n");
+    }
+    if !defines(user, "fn", "vertex") {
+        defaults.push_str("fn vertex(v: VertexIn) -> vec3<f32> {\n    return v.world;\n}\n");
+    }
+    format!(
+        "{user}\n{}{defaults}{}",
+        &world[..begin],
+        &world[end + END.len()..]
+    )
+}
+
+/// Whether `source` declares `keyword name` (a struct or function) at the start of a line.
+fn defines(source: &str, keyword: &str, name: &str) -> bool {
+    source.lines().any(|line| {
+        let mut words = line
+            .trim_start()
+            .split(|c: char| c.is_whitespace() || c == '(' || c == '{');
+        words.next() == Some(keyword) && words.find(|w| !w.is_empty()) == Some(name)
+    })
+}
+
+/// Checks a game's shader (`path` names it in errors) and gives its properties.
+pub fn shader_info(user: &str, path: &str) -> Result<Vec<ShaderProperty>, String> {
+    use wgpu::naga;
+    let source = compose(user);
+    let module = naga::front::wgsl::parse_str(&source)
+        .map_err(|e| e.emit_to_string_with_path(&source, path))?;
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .map_err(|e| e.emit_to_string_with_path(&source, path))?;
+    if !defines(user, "struct", "Properties") {
+        return Ok(Vec::new());
+    }
+    let Some((_, ty)) = module
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("Properties"))
+    else {
+        return Ok(Vec::new());
+    };
+    let naga::TypeInner::Struct { members, span } = &ty.inner else {
+        return Err(format!("{path}: `Properties` must be a struct"));
+    };
+    if *span as usize > PROPERTIES_SIZE {
+        return Err(format!(
+            "{path}: `Properties` takes {span} bytes; a material holds {PROPERTIES_SIZE}"
+        ));
+    }
+    members
+        .iter()
+        .map(|m| {
+            let name = m.name.clone().unwrap_or_default();
+            let (scalar, n) = match module.types[m.ty].inner {
+                naga::TypeInner::Scalar(s) => (s, 1),
+                naga::TypeInner::Vector { size, scalar } => (scalar, size as u8),
+                _ => {
+                    return Err(format!(
+                        "{path}: property `{name}` must be a number or a vector of numbers"
+                    ));
+                }
+            };
+            let kind = match (scalar.kind, scalar.width) {
+                (naga::ScalarKind::Float, 4) => PropertyKind::F32(n),
+                (naga::ScalarKind::Sint, 4) => PropertyKind::I32(n),
+                (naga::ScalarKind::Uint, 4) => PropertyKind::U32(n),
+                _ => return Err(format!("{path}: property `{name}` must be f32, i32 or u32")),
+            };
+            Ok(ShaderProperty {
+                name,
+                kind,
+                offset: m.offset,
+            })
+        })
+        .collect()
+}
+
+/// A material's uniform: each property's value (by name, up to four numbers; missing ones are 0).
+pub fn pack(properties: &[ShaderProperty], values: &[(String, [f32; 4])]) -> Vec<u8> {
+    let mut out = vec![0u8; PROPERTIES_SIZE];
+    for p in properties {
+        let Some((_, v)) = values.iter().find(|(name, _)| *name == p.name) else {
+            continue;
+        };
+        for (k, x) in v.iter().take(p.kind.components()).enumerate() {
+            let bytes = match p.kind {
+                PropertyKind::F32(_) => x.to_le_bytes(),
+                PropertyKind::I32(_) => (*x as i32).to_le_bytes(),
+                PropertyKind::U32(_) => (x.max(0.0) as u32).to_le_bytes(),
+            };
+            let at = p.offset as usize + k * 4;
+            if let Some(slot) = out.get_mut(at..at + 4) {
+                slot.copy_from_slice(&bytes);
+            }
+        }
+    }
+    out
+}
+
+/// The pipelines that draw casters into shadow maps: plain (only the globals), skinned and cut-out
+/// (which binds the material, group 1). A custom shader's skinned casters bind it too: its
+/// `vertex` may read the material's properties.
+#[derive(Clone)]
+pub(super) struct ShadowPipelines {
+    pub plain: wgpu::RenderPipeline,
+    pub skinned: wgpu::RenderPipeline,
+    pub cutout: wgpu::RenderPipeline,
+}
+
+impl ShadowPipelines {
+    pub fn new(
+        device: &wgpu::Device,
+        module: &wgpu::ShaderModule,
+        globals: &wgpu::BindGroupLayout,
+        material: &wgpu::BindGroupLayout,
+        custom: bool,
+    ) -> Self {
+        let globals_only = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("world shadow casters"),
+            bind_group_layouts: &[Some(globals)],
+            immediate_size: 0,
+        });
+        let with_material = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("world cut-out casters"),
+            bind_group_layouts: &[Some(globals), Some(material)],
+            immediate_size: 0,
+        });
+        let mesh = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX_ATTRIBUTES,
+        };
+        let skin = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<SkinVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &SKIN_ATTRIBUTES,
+        };
+        let make = |label: &str,
+                    layout: &wgpu::PipelineLayout,
+                    entry: &str,
+                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                    fragment: Option<&str>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                // Both sides cast: planes and open meshes have no back to cast from.
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    // Slope-scaled bias against shadow acne.
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: Default::default(),
+                fragment: fragment.map(|entry| wgpu::FragmentState {
+                    module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Self {
+            plain: make(
+                "world shadow casters",
+                &globals_only,
+                "vs_shadow",
+                &[Some(mesh.clone())],
+                None,
+            ),
+            // Skinned casters go through their bones.
+            skinned: make(
+                "world skinned shadow casters",
+                if custom {
+                    &with_material
+                } else {
+                    &globals_only
+                },
+                "vs_shadow_skinned",
+                &[Some(mesh.clone()), Some(skin)],
+                None,
+            ),
+            // Cut-out casters test their surface's alpha, so their holes let light through.
+            cutout: make(
+                "world cut-out casters",
+                &with_material,
+                "vs_shadow_cutout",
+                &[Some(mesh)],
+                Some("fs_shadow_cutout"),
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TOON: &str = "
+struct Properties {
+    tint: vec4<f32>,
+    bands: f32,
+    wave: vec2<f32>,
+    flags: u32,
+};
+
+fn surface(in: SurfaceIn, s: Surface) -> Surface {
+    var o = s;
+    o.albedo = floor(s.albedo * props.bands) / props.bands * props.tint.rgb;
+    return o;
+}
+
+fn vertex(v: VertexIn) -> vec3<f32> {
+    return v.world + vec3<f32>(sin(g.time.x + v.world.x) * props.wave.x, 0.0, 0.0);
+}
+";
+
+    // M11-SHD-01
+    #[test]
+    fn a_shader_gives_its_properties_layout() {
+        let props = shader_info(TOON, "toon.wgsl").expect("compiles");
+        let at = |name: &str| props.iter().find(|p| p.name == name).unwrap();
+        assert_eq!(at("tint").kind, PropertyKind::F32(4));
+        assert_eq!(at("tint").offset, 0);
+        assert_eq!(at("bands").offset, 16);
+        assert_eq!(at("wave").kind, PropertyKind::F32(2));
+        assert_eq!(at("wave").offset, 24);
+        assert_eq!(at("flags").kind, PropertyKind::U32(1));
+        let bytes = pack(
+            &props,
+            &[
+                ("bands".into(), [4.0, 0.0, 0.0, 0.0]),
+                ("tint".into(), [1.0, 0.5, 0.25, 1.0]),
+                ("flags".into(), [3.0, 0.0, 0.0, 0.0]),
+            ],
+        );
+        assert_eq!(bytes.len(), PROPERTIES_SIZE);
+        let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!([f(0), f(4), f(8), f(12), f(16)], [1.0, 0.5, 0.25, 1.0, 4.0]);
+        assert_eq!(f(24), 0.0, "a missing value is 0");
+        assert_eq!(u32::from_le_bytes(bytes[32..36].try_into().unwrap()), 3);
+    }
+
+    // M11-SHD-01
+    #[test]
+    fn a_shader_may_leave_parts_out_and_errors_name_its_own_lines() {
+        assert_eq!(shader_info("", "empty.wgsl"), Ok(Vec::new()));
+        let only_vertex = "fn vertex(v: VertexIn) -> vec3<f32> { return v.world * 2.0; }";
+        assert_eq!(shader_info(only_vertex, "grow.wgsl"), Ok(Vec::new()));
+        let broken = "fn surface(in: SurfaceIn, s: Surface) -> Surface {\n    return 1.0;\n}\n";
+        let error = shader_info(broken, "broken.wgsl").unwrap_err();
+        assert!(error.contains("broken.wgsl:2"), "{error}");
+        let big = "struct Properties { a: array<vec4<f32>, 17> };";
+        assert!(shader_info(big, "big.wgsl").is_err());
+    }
+
+    // M11-SHD-01
+    #[test]
+    fn the_examples_shaders_compile() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/shaders/assets/shaders");
+        let mut n = 0;
+        for entry in std::fs::read_dir(&dir).expect("examples/shaders") {
+            let path = entry.unwrap().path();
+            let source = std::fs::read_to_string(&path).unwrap();
+            let name = path.display().to_string();
+            if let Err(e) = shader_info(&source, &name) {
+                panic!("{e}");
+            }
+            n += 1;
+        }
+        assert!(n >= 5);
+    }
+}

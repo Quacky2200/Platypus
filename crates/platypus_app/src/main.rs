@@ -877,6 +877,18 @@ fn apply_world_view(
             None => world.remove_mesh(id),
         }
     }
+    for upload in view.shaders.uploads.drain(..) {
+        match upload {
+            world_view::shaders::ShaderUpload::Shader { id, source, path } => {
+                if let Err(e) = world.set_shader(gpu, id, &source, &path) {
+                    tracing::warn!("shader `{path}`:\n{e}");
+                }
+            }
+            world_view::shaders::ShaderUpload::Material { id, shader, values } => {
+                world.set_material(gpu, id, shader, &values);
+            }
+        }
+    }
     world.bloom = view.bloom;
     world.grading = view.grading;
     for id in view.exposure_resets.drain(..) {
@@ -893,6 +905,7 @@ fn apply_world_view(
     let q = view.quality;
     world.msaa = q.msaa;
     world.lod_bias = q.lod_bias;
+    world.time = platypus_engine_api::time::time_api::time() as f32;
     world.render_scale = q.render_scale;
     world.shadow_quality = q.shadows;
     world.soft_shadow_radius = q.soft_radius;

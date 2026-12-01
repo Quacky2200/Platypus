@@ -64,6 +64,8 @@ struct Globals {
     // Clustered lights: x the tile's edge in pixels, y tiles across, z depth slices (0: this
     // view loops over every light), w tiles down.
     tiles: vec4<f32>,
+    // x: seconds of game time, for shaders.
+    time: vec4<f32>,
     local_fogs: array<LocalFog, 8>,
 };
 
@@ -1212,6 +1214,196 @@ fn fs_stroke(in: StrokeOut) -> @location(0) vec4<f32> {
     return fogged(in.color * clamp(0.5 - d / aa, 0.0, 1.0), in.world, in.pos.xy);
 }
 
+// ---- Surface shaders ----
+// A custom shader (`shader.rs`) replaces what lies between the `custom-shader` markers below with
+// a game's own `surface`, `vertex` and `Properties`. Meshes then go through its `vertex` (where
+// each vertex goes in the world, shadow passes included), and its `surface` takes the material's
+// own surface and gives the one the engine lights.
+
+// What `vertex` gets: the vertex in its object's space and in the world (after the object's
+// matrix, or its bones), its normal in the world, its texture coordinates and its instance
+// (`meshes[instance]`).
+struct VertexIn {
+    object: vec3<f32>,
+    world: vec3<f32>,
+    normal: vec3<f32>,
+    uv: vec2<f32>,
+    instance: u32,
+};
+
+// What `surface` gets: the pixel's place in the world and on screen, the interpolated normal
+// (unit, facing the viewer), tangent, texture coordinates (tiled), the material's colour and
+// the instance.
+struct SurfaceIn {
+    world: vec3<f32>,
+    normal: vec3<f32>,
+    tangent: vec4<f32>,
+    uv: vec2<f32>,
+    detail_uv: vec2<f32>,
+    screen: vec2<f32>,
+    color: vec4<f32>,
+    front: bool,
+    instance: u32,
+};
+
+// A surface to light: base colour and alpha (straight), the shading normal in the world (unit),
+// metallic, smoothness, ambient occlusion and emission (linear, can exceed 1).
+struct Surface {
+    albedo: vec3<f32>,
+    alpha: f32,
+    normal: vec3<f32>,
+    metallic: f32,
+    smoothness: f32,
+    occlusion: f32,
+    emission: vec3<f32>,
+    // rgb: the reflectance head-on (the specular workflow, which ignores `metallic`); w: 1 when
+    // it is used.
+    specular: vec4<f32>,
+};
+
+// <custom-shader>
+const CUSTOM_SHADER: bool = false;
+struct Properties {
+    unused: vec4<f32>,
+};
+fn surface(in: SurfaceIn, s: Surface) -> Surface {
+    return s;
+}
+fn vertex(v: VertexIn) -> vec3<f32> {
+    return v.world;
+}
+// </custom-shader>
+
+// A custom material's values (`Properties`; unused by the standard shader).
+@group(1) @binding(8) var<uniform> props: Properties;
+
+// A mesh's maps, sampled at the pixel.
+struct Texels {
+    base: vec4<f32>,
+    normal: vec4<f32>,
+    metallic: vec4<f32>,
+    occlusion: vec4<f32>,
+    emission: vec4<f32>,
+    detail: vec4<f32>,
+};
+
+fn sample_maps(uv: vec2<f32>, detail_uv: vec2<f32>) -> Texels {
+    return Texels(
+        textureSample(tex, samp, uv),
+        textureSample(normal_map, samp, uv),
+        textureSample(metallic_map, samp, uv),
+        textureSample(occlusion_map, samp, uv),
+        textureSample(emission_map, samp, uv),
+        textureSample(detail_map, samp, detail_uv),
+    );
+}
+
+// The material's own surface from its settings and maps (Unity's Standard shader).
+fn standard_surface(in: SurfaceIn, t: Texels) -> Surface {
+    let m = meshes[in.instance];
+    let maps = m.layer.y;
+    let texel = t.base * m.color;
+    var s: Surface;
+    s.albedo = texel.rgb;
+    if ((maps & MAP_DETAIL) != 0u) {
+        // Unity's detail albedo: x2 in gamma space (about 4.59 in linear light).
+        s.albedo *= t.detail.rgb * 4.594794;
+    }
+    s.alpha = texel.a;
+    s.emission = m.emission.rgb;
+    if ((maps & MAP_EMISSION) != 0u) {
+        s.emission *= t.emission.rgb;
+    }
+    s.normal = in.normal;
+    let tangent = in.tangent.xyz;
+    if ((maps & MAP_NORMAL) != 0u && dot(tangent, tangent) > 1e-12) {
+        // Tangent space: u along the tangent, up the image along the bitangent.
+        let n = in.normal;
+        let tt = normalize(tangent - n * dot(n, tangent));
+        let b = cross(n, tt) * select(in.tangent.w, -in.tangent.w, !in.front);
+        var tn = t.normal.xyz * 2.0 - 1.0;
+        tn = vec3<f32>(tn.xy * m.maps.x, max(tn.z, 1e-3));
+        s.normal = normalize(tt * tn.x + b * tn.y + n * tn.z);
+    }
+    // Smoothness is 1 - roughness (Unity's name).
+    s.smoothness = m.emission.w;
+    s.metallic = m.params.z;
+    s.occlusion = 1.0;
+    if ((maps & MAP_OCCLUSION) != 0u) {
+        let o = select(t.occlusion.g, t.occlusion.r, (maps & MAP_GLTF) != 0u);
+        s.occlusion = mix(1.0, o, m.maps.y);
+    }
+    s.specular = vec4<f32>(0.0);
+    if (m.specular.w > 0.5) {
+        // The specular workflow: the reflectance is given.
+        s.specular = vec4<f32>(m.specular.rgb, 1.0);
+        if ((maps & MAP_METALLIC) != 0u) {
+            s.specular = vec4<f32>(t.metallic.rgb, 1.0);
+            s.smoothness *= t.metallic.a;
+        }
+    } else if ((maps & MAP_METALLIC) != 0u) {
+        if ((maps & MAP_GLTF) != 0u) {
+            // glTF: roughness in green, metallic in blue, scaling the factors.
+            s.metallic *= t.metallic.b;
+            s.smoothness = 1.0 - (1.0 - s.smoothness) * t.metallic.g;
+        } else {
+            // Unity: metallic in red, smoothness in alpha scaled by the slider.
+            s.metallic = t.metallic.r;
+            s.smoothness *= t.metallic.a;
+        }
+    }
+    return s;
+}
+
+// The surface at a pixel: the material's own, through the shader's `surface`. Called before any
+// discard (sampling needs uniform control flow).
+fn surface_at(in: MeshOut, front: bool) -> Surface {
+    let m = meshes[in.instance];
+    var n = normalize(in.normal);
+    if (!front) {
+        n = -n;
+    }
+    let si = SurfaceIn(in.world, n, in.tangent, in.uv, in.detail_uv, in.pos.xy, m.color, front, in.instance);
+    return surface(si, standard_surface(si, sample_maps(in.uv, in.detail_uv)));
+}
+
+// Whether a pixel is dropped whatever its surface: beyond the clip plane, dithered out in a LOD
+// cross-fade or the near fade.
+fn dropped(in: MeshOut) -> bool {
+    let m = meshes[in.instance];
+    if (clipped(in.world)) {
+        return true;
+    }
+    // LOD cross-fade: a screen-space dither; the level coming in takes the pixels the
+    // one going out leaves.
+    let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+    let lod_share = f32(m.layer.w & 255u) / 255.0;
+    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
+        let coming = (m.layer.w & 256u) != 0u;
+        if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
+            return true;
+        }
+    }
+    // Near fade: leaf cards and grass close to the camera dither away, so one at the nose doesn't
+    // fill the screen again and again.
+    let near_fade = f32((m.layer.w >> 9u) & 255u) * 0.1;
+    if (near_fade > 0.0 && g.view_dir.w < 0.5) {
+        let d = length(in.world - g.camera.xyz);
+        if (noise >= smoothstep(near_fade * 0.3, near_fade, d)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Where a vertex goes in the world: `world` through the shader's `vertex`.
+fn placed(object: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, instance: u32) -> vec3<f32> {
+    if (CUSTOM_SHADER) {
+        return vertex(VertexIn(object, world, normal, uv, instance));
+    }
+    return world;
+}
+
 struct MeshOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) world: vec3<f32>,
@@ -1238,11 +1430,11 @@ fn vs_mesh(
 ) -> MeshOut {
     let slot = mesh_index[ii];
     let m = meshes[slot];
-    let world = m.model * vec4<f32>(position, 1.0);
     var out: MeshOut;
-    out.pos = g.view_proj * world;
-    out.world = world.xyz;
     out.normal = (m.normal * vec4<f32>(normal, 0.0)).xyz;
+    let world = placed(position, (m.model * vec4<f32>(position, 1.0)).xyz, out.normal, uv, slot);
+    out.pos = g.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
     out.tangent = vec4<f32>((m.model * vec4<f32>(tangent.xyz, 0.0)).xyz, tangent.w);
     // Mesh UVs here run top-down (v = 0 at the texture's top row); tiling works bottom-up.
     out.uv = tiled(uv, m.tiling);
@@ -1274,11 +1466,11 @@ fn vs_mesh_skinned(
     let m = meshes[slot];
     // Bones are in world space: the object's own matrix doesn't apply.
     let skin = skin_matrix(m, joints, weights);
-    let world = skin * vec4<f32>(position, 1.0);
     var out: MeshOut;
-    out.pos = g.view_proj * world;
-    out.world = world.xyz;
     out.normal = (skin * vec4<f32>(normal, 0.0)).xyz;
+    let world = placed(position, (skin * vec4<f32>(position, 1.0)).xyz, out.normal, uv, slot);
+    out.pos = g.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
     out.tangent = vec4<f32>((skin * vec4<f32>(tangent.xyz, 0.0)).xyz, tangent.w);
     out.uv = tiled(uv, m.tiling);
     out.detail_uv = tiled(uv, m.detail);
@@ -1289,11 +1481,18 @@ fn vs_mesh_skinned(
 @vertex
 fn vs_shadow_skinned(
     @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
     @location(4) joints: vec4<u32>,
     @location(5) weights: vec4<f32>,
     @builtin(instance_index) ii: u32,
 ) -> @builtin(position) vec4<f32> {
-    let skin = skin_matrix(meshes[mesh_index[ii]], joints, weights);
+    let slot = mesh_index[ii];
+    let skin = skin_matrix(meshes[slot], joints, weights);
+    if (CUSTOM_SHADER) {
+        let n = (skin * vec4<f32>(normal, 0.0)).xyz;
+        return g.view_proj * vec4<f32>(placed(position, (skin * vec4<f32>(position, 1.0)).xyz, n, uv, slot), 1.0);
+    }
     return g.view_proj * skin * vec4<f32>(position, 1.0);
 }
 
@@ -1301,28 +1500,47 @@ struct CutoutOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) instance: u32,
+    @location(2) world: vec3<f32>,
+    @location(3) normal: vec3<f32>,
 };
 
-// Cut-out casters: depth from the light, with the texture's holes.
+// Cut-out casters (and every caster of a custom shader): depth from the light, with the
+// surface's holes.
 @vertex
 fn vs_shadow_cutout(
     @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @builtin(instance_index) ii: u32,
 ) -> CutoutOut {
     let slot = mesh_index[ii];
     let m = meshes[slot];
     var out: CutoutOut;
+    out.normal = (m.normal * vec4<f32>(normal, 0.0)).xyz;
+    out.world = placed(position, (m.model * vec4<f32>(position, 1.0)).xyz, out.normal, uv, slot);
+    // The standard shader keeps its order of products (shadow depths bit for bit).
     out.pos = g.view_proj * m.model * vec4<f32>(position, 1.0);
+    if (CUSTOM_SHADER) {
+        out.pos = g.view_proj * vec4<f32>(out.world, 1.0);
+    }
     out.uv = tiled(uv, m.tiling);
     out.instance = slot;
     return out;
 }
 
 @fragment
-fn fs_shadow_cutout(in: CutoutOut) {
+fn fs_shadow_cutout(in: CutoutOut, @builtin(front_facing) front: bool) {
     let m = meshes[in.instance];
-    if (textureSample(tex, samp, in.uv).a * m.color.a < m.maps.z) {
+    var alpha = textureSample(tex, samp, in.uv).a * m.color.a;
+    if (CUSTOM_SHADER) {
+        var n = normalize(in.normal);
+        if (!front) {
+            n = -n;
+        }
+        let si = SurfaceIn(in.world, n, vec4<f32>(0.0), in.uv, in.uv, in.pos.xy, m.color, front, in.instance);
+        alpha = surface(si, standard_surface(si, sample_maps(in.uv, in.uv))).alpha;
+    }
+    if (m.layer.z == 1u && alpha < m.maps.z) {
         discard;
     }
 }
@@ -1499,31 +1717,18 @@ fn local_shadow(light: Light, world: vec3<f32>, n: vec3<f32>, r: i32) -> f32 {
 
 // The depth pre-pass: only the discards of `fs_mesh` (clip plane, LOD dither, near fade, cut-out
 // holes), so the main pass shades each pixel once. Colour writes are masked off by the pipeline.
+// A custom shader's surface decides the holes (its alpha); the standard one needs only the texture.
 @fragment
-fn fs_mesh_depth(in: MeshOut) -> @location(0) vec4<f32> {
+fn fs_mesh_depth(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let m = meshes[in.instance];
-    let sampled = textureSample(tex, samp, in.uv);
-    if (clipped(in.world)) {
+    var alpha = textureSample(tex, samp, in.uv).a * m.color.a;
+    if (CUSTOM_SHADER) {
+        alpha = surface_at(in, front).alpha;
+    }
+    if (dropped(in)) {
         discard;
     }
-    let lod_share = f32(m.layer.w & 255u) / 255.0;
-    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
-        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
-        let coming = (m.layer.w & 256u) != 0u;
-        if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
-            discard;
-        }
-    }
-    let near_fade = f32((m.layer.w >> 9u) & 255u) * 0.1;
-    if (near_fade > 0.0 && g.view_dir.w < 0.5) {
-        let d = length(in.world - g.camera.xyz);
-        let keep = smoothstep(near_fade * 0.3, near_fade, d);
-        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
-        if (noise >= keep) {
-            discard;
-        }
-    }
-    if (m.layer.z == 1u && sampled.a * m.color.a < m.maps.z) {
+    if (m.layer.z == 1u && alpha < m.maps.z) {
         discard;
     }
     return vec4<f32>(0.0);
@@ -1532,55 +1737,20 @@ fn fs_mesh_depth(in: MeshOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let m = meshes[in.instance];
-    // Every map is sampled up front: sampling needs uniform control flow.
-    let sampled = textureSample(tex, samp, in.uv);
-    let normal_texel = textureSample(normal_map, samp, in.uv);
-    let metallic_texel = textureSample(metallic_map, samp, in.uv);
-    let occlusion_texel = textureSample(occlusion_map, samp, in.uv);
-    let emission_texel = textureSample(emission_map, samp, in.uv);
-    let detail_texel = textureSample(detail_map, samp, in.detail_uv);
-    if (clipped(in.world)) {
+    // The surface first (its maps sampled), then the discards: sampling needs uniform control flow.
+    let s = surface_at(in, front);
+    if (dropped(in)) {
         discard;
     }
-    // LOD cross-fade: a screen-space dither; the level coming in takes the pixels the
-    // one going out leaves.
-    let lod_share = f32(m.layer.w & 255u) / 255.0;
-    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
-        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
-        let coming = (m.layer.w & 256u) != 0u;
-        if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
-            discard;
-        }
-    }
-    // Near fade: leaf cards and grass close to the camera dither away, so one at the nose doesn't
-    // fill the screen again and again.
-    let near_fade = f32((m.layer.w >> 9u) & 255u) * 0.1;
-    if (near_fade > 0.0 && g.view_dir.w < 0.5) {
-        let d = length(in.world - g.camera.xyz);
-        let keep = smoothstep(near_fade * 0.3, near_fade, d);
-        let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
-        if (noise >= keep) {
-            discard;
-        }
-    }
-    let maps = m.layer.y;
     let mode = m.layer.z;
     let mirror = m.params.w > 0.5;
-    let texel = sampled * m.color;
-    var base = texel.rgb;
-    if ((maps & MAP_DETAIL) != 0u) {
-        // Unity's detail albedo: x2 in gamma space (about 4.59 in linear light).
-        base *= detail_texel.rgb * 4.594794;
-    }
-    // Opaque meshes ignore the alpha; the other modes use texture x colour.
-    let alpha = select(texel.a, 1.0, mode == 0u);
+    let base = s.albedo;
+    // Opaque meshes ignore the alpha; the other modes use the surface's.
+    let alpha = select(s.alpha, 1.0, mode == 0u);
     if (mode == 1u && alpha < m.maps.z) {
         discard;
     }
-    var emission = m.emission.rgb;
-    if ((maps & MAP_EMISSION) != 0u) {
-        emission *= emission_texel.rgb;
-    }
+    let emission = s.emission;
     if (m.params.y > 0.5) {
         // Glowing meshes add light (no coverage, so premultiplied blending adds).
         var light = (base + emission) * m.color.a;
@@ -1603,52 +1773,18 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         let unlit = base + emission;
         return fogged(vec4<f32>(unlit * out_alpha, out_alpha), in.world, in.pos.xy);
     }
-    var n = normalize(in.normal);
-    var tangent = in.tangent.xyz;
-    if (!front) {
-        n = -n;
-    }
-    if ((maps & MAP_NORMAL) != 0u && dot(tangent, tangent) > 1e-12) {
-        // Tangent space: u along the tangent, up the image along the bitangent.
-        let t = normalize(tangent - n * dot(n, tangent));
-        let b = cross(n, t) * select(in.tangent.w, -in.tangent.w, !front);
-        var tn = normal_texel.xyz * 2.0 - 1.0;
-        tn = vec3<f32>(tn.xy * m.maps.x, max(tn.z, 1e-3));
-        n = normalize(t * tn.x + b * tn.y + n * tn.z);
-    }
+    let n = s.normal;
     let v = normalize(g.camera.xyz - in.world);
-    // Smoothness is 1 - roughness (Unity's name).
-    var smoothness = m.emission.w;
-    var metallic = m.params.z;
-    var occlusion = 1.0;
-    if ((maps & MAP_OCCLUSION) != 0u) {
-        let o = select(occlusion_texel.g, occlusion_texel.r, (maps & MAP_GLTF) != 0u);
-        occlusion = mix(1.0, o, m.maps.y);
-    }
+    let smoothness = s.smoothness;
+    let occlusion = s.occlusion;
     var f0: vec3<f32>;
     var albedo: vec3<f32>;
-    if (m.specular.w > 0.5) {
+    if (s.specular.w > 0.5) {
         // The specular workflow: the reflectance is given; diffuse keeps the rest.
-        var spec = m.specular.rgb;
-        if ((maps & MAP_METALLIC) != 0u) {
-            spec = metallic_texel.rgb;
-            smoothness *= metallic_texel.a;
-        }
-        f0 = spec;
-        albedo = base * (1.0 - max(spec.r, max(spec.g, spec.b)));
+        f0 = s.specular.rgb;
+        albedo = base * (1.0 - max(f0.r, max(f0.g, f0.b)));
     } else {
-        if ((maps & MAP_METALLIC) != 0u) {
-            if ((maps & MAP_GLTF) != 0u) {
-                // glTF: roughness in green, metallic in blue, scaling the factors.
-                metallic *= metallic_texel.b;
-                smoothness = 1.0 - (1.0 - smoothness) * metallic_texel.g;
-            } else {
-                // Unity: metallic in red, smoothness in alpha scaled by the slider.
-                metallic = metallic_texel.r;
-                smoothness *= metallic_texel.a;
-            }
-        }
-        metallic = clamp(metallic, 0.0, 1.0);
+        let metallic = clamp(s.metallic, 0.0, 1.0);
         // Metallic-roughness PBR (Cook-Torrance: GGX, Smith, Schlick), Unity's Standard
         // shader's model.
         f0 = mix(vec3<f32>(0.04), base, metallic);

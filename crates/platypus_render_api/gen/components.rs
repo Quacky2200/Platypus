@@ -2403,6 +2403,13 @@ pub struct ClothBox {
                 default: Dv::Bool(false),
                 doc: r#"glTF's packing of the metallic map (internal)."#,
             },
+            Field {
+                ts: r#"shader"#,
+                rs: r#"shader"#,
+                ty: r#"string"#,
+                default: Dv::Str(r#""#),
+                doc: r#"A custom surface shader: a WGSL file of the game (`shaders/toon.wgsl`) with `surface`, `vertex` and `Properties`, any left out; its values come from `setFloat` / `setVector` / `setColorProperty`. Empty: the standard shader."#,
+            },
         ],
         skip_save: &[r#"hasSpecularColor"#, r#"specularColor"#],
         save_if_changed: &[
@@ -2419,15 +2426,22 @@ pub struct ClothBox {
             r#"alphaCutoff"#,
             r#"doubleSided"#,
             r#"gltfPacking"#,
+            r#"shader"#,
         ],
         set_hook: &[(r#"specularColor"#, r#"d.has_specular_color = true;"#)],
-        extra_fields: &[],
-        extra_defaults: &[],
+        extra_fields: &[
+            r#"/// A custom shader's values by name: up to four numbers, and whether they are a colour"#,
+            r#"/// (sRGB, made linear as the material's colours are)."#,
+            r#"pub properties: Vec<(String, [f64; 4], bool)>,"#,
+        ],
+        extra_defaults: &[r#"properties: Vec::new(),"#],
         extra_save: Some(
-            r#"if d.has_specular_color { m.insert("specularColor".into(), json!({ "$type": "Color", "value": [d.specular_color.r, d.specular_color.g, d.specular_color.b, d.specular_color.a] })); }"#,
+            r#"if d.has_specular_color { m.insert("specularColor".into(), json!({ "$type": "Color", "value": [d.specular_color.r, d.specular_color.g, d.specular_color.b, d.specular_color.a] })); }
+        if !d.properties.is_empty() { m.insert("properties".into(), Value::Object(d.properties.iter().map(|(k, v, c)| (k.clone(), if *c { json!({ "$type": "Color", "value": v }) } else { json!(v) })).collect())); }"#,
         ),
         extra_load: Some(
-            r#""specularColor" => { if v.is_null() { d.has_specular_color = false; Some(()) } else { color_of(v).map(|c| { d.has_specular_color = true; d.specular_color = c; }) } }"#,
+            r#""specularColor" => { if v.is_null() { d.has_specular_color = false; Some(()) } else { color_of(v).map(|c| { d.has_specular_color = true; d.specular_color = c; }) } }
+            "properties" => v.as_object().map(|o| { d.properties = o.iter().filter_map(|(k, p)| { let colour = p.get("$type").and_then(Value::as_str) == Some("Color"); let n = numbers(p).or_else(|| p.as_f64().map(|x| vec![x]))?; let mut v = [0.0; 4]; for (s, x) in v.iter_mut().zip(&n) { *s = *x; } Some((k.clone(), v, colour)) }).collect(); })"#,
         ),
         extra_handles: &[],
         extra_records: &[],
@@ -2486,6 +2500,41 @@ pub struct ClothBox {
             let copy = self.copy();
             with_material(copy, |d| d.main_texture = texture.0);
             copy
+        }
+
+        /// Sets a custom shader's number property (`Properties` field `name`).
+        pub fn set_float(self, name: &str, value: f64) {
+            with_material(self, |d| set_property(d, name, [value, 0.0, 0.0, 0.0], false));
+        }
+
+        /// Sets a custom shader's vector property: up to four numbers (those left out are 0).
+        #[optional(y, z, w)]
+        pub fn set_vector(self, name: &str, x: f64, y: f64, z: f64, w: f64) {
+            let n = |v: f64| if v.is_nan() { 0.0 } else { v };
+            with_material(self, |d| set_property(d, name, [x, n(y), n(z), n(w)], false));
+        }
+
+        /// Sets a custom shader's colour property (a `vec4<f32>` or `vec3<f32>`: linear, as the
+        /// material's own colours reach the shader).
+        pub fn set_color_property(self, name: &str, color: Rgba) {
+            with_material(self, |d| set_property(d, name, [color.r, color.g, color.b, color.a], true));
+        }
+
+        /// A property's first number (0 when it isn't set).
+        pub fn get_float(self, name: &str) -> f64 {
+            read_material(self, |d| d.properties.iter().find(|p| p.0 == name).map_or(0.0, |p| p.1[0]))
+                .unwrap_or(0.0)
+        }
+
+        /// A property's four numbers (zeros when it isn't set).
+        pub fn get_vector(self, name: &str) -> Vec<f64> {
+            read_material(self, |d| d.properties.iter().find(|p| p.0 == name).map_or(vec![0.0; 4], |p| p.1.to_vec()))
+                .unwrap_or_else(|| vec![0.0; 4])
+        }
+
+        /// Whether a property is set.
+        pub fn has_property(self, name: &str) -> bool {
+            read_material(self, |d| d.properties.iter().any(|p| p.0 == name)).unwrap_or(false)
         }
 "#,
         ),

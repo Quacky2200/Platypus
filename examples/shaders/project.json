@@ -1,0 +1,5 @@
+{
+  "name": "shaders",
+  "title": "Platypus - Custom shaders",
+  "description": "Materials with the game's own WGSL surface shaders: dissolve, wind, hologram, waves and stripes."
+}

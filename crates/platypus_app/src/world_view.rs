@@ -28,6 +28,7 @@ use crate::particles::{self, ParticleSystem};
 mod bake;
 pub mod loads;
 mod lod_bounds;
+pub(crate) mod shaders;
 mod shared;
 
 #[derive(Clone, Debug)]
@@ -238,6 +239,8 @@ pub(crate) struct MaterialExtras {
     pub(crate) double_sided: bool,
     /// Dithers away inside this many metres of the camera (0: never).
     pub(crate) near_fade: f32,
+    /// Drawn with a custom shader: the custom material (`shaders.rs`); 0: the standard shader.
+    pub(crate) material: u32,
 }
 
 /// A table of components (ids are per kind), for [`WorldViews::remove_component`].
@@ -320,6 +323,7 @@ fn material_extras(v: Option<&Value>) -> Result<MaterialExtras, String> {
         alpha_cutoff: number(11, 0.5),
         double_sided: matches!(a.get(12), Some(Value::Bool(true))),
         near_fade: 0.0,
+        material: 0,
     })
 }
 
@@ -466,6 +470,8 @@ pub struct WorldViews {
     /// Reflection probes by component.
     probes: BTreeMap<u32, Probe>,
     lod_groups: BTreeMap<u32, LodGroup>,
+    /// Custom surface shaders and their materials (`Material.shader`).
+    pub(crate) shaders: shaders::Shaders,
     /// Probes asked to render on the next frame (`render.probeRender`, or just added).
     probe_requests: std::collections::HashSet<u32>,
     particles: BTreeMap<u32, ParticleSystem>,
@@ -577,6 +583,7 @@ impl Default for WorldViews {
             mirrors: BTreeMap::new(),
             probes: BTreeMap::new(),
             lod_groups: BTreeMap::new(),
+            shaders: Default::default(),
             probe_requests: std::collections::HashSet::new(),
             particles: BTreeMap::new(),
             bloom: None,
@@ -946,6 +953,9 @@ impl WorldViews {
                 Err(e) => tracing::warn!("reloading texture {id}: {e}"),
             }
         }
+        if self.shaders.reload(root, key) {
+            tracing::info!("reloaded shader {key}");
+        }
         let mut models = Vec::new();
         if let Some((src, ids)) = self.model_files.get(key).cloned() {
             match self.load_model(root, &src, &ids) {
@@ -1230,6 +1240,7 @@ impl WorldViews {
             visibility_key: self.culling.key(b.id),
             lod_fade,
             lod_fade_in,
+            material: r.extras.material,
         }
     }
 

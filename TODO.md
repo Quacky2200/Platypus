@@ -2365,7 +2365,15 @@ per-object CPU work, not the draw count, is what grows. Steps:
 
 ### M11.g Materials and shaders
 - [ ] Material assets: a shader plus parameter values saved as an asset (the editor's material inspector edits these)
-- [ ] Custom surface shaders in WGSL (lighting from the engine, the surface function from the game), vertex offsets (wind)
+- [x] Custom surface shaders in WGSL (lighting from the engine, the surface function from the game), vertex offsets (wind):
+  `Material.shader` names a WGSL file of the game with `surface(in, s) -> Surface` (the material's own surface in),
+  `vertex(v) -> world position` and `struct Properties`, any left out (`platypus_render/src/world/shader.rs`: the game's
+  code then `world.wgsl` with defaults for the rest, so errors name its lines; naga checks it on the CPU and gives the
+  properties' layout). Values from `setFloat` / `setVector` / `setColorProperty` in a 256-byte uniform per material
+  (group 1, binding 8); `g.time.x` is game time. Pipelines per shader on first use; casters go through `vertex` and the
+  surface's alpha (cut-outs), shared meshes too (GPU cull). `.wgsl` files are assets (`.meta` type `shader`), reloaded
+  when they change. `examples/shaders` (dissolve, wind, hologram, waves, stripes); `M11-SHD-01..03`
+- [ ] Custom lighting functions (toon ramps) and custom textures for shaders beyond the material's maps
 - [ ] Post effects in HDR (before tonemapping) as an option
 - [ ] Pipeline cache built at cook time, shaders warmed up on load (the Watch list's compile stutter)
 - [ ] Shader graph (later, with the editor)
