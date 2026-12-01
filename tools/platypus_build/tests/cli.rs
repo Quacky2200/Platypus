@@ -164,3 +164,84 @@ fn add_ui_inspector_compiles_the_overlay_in_and_marks_the_bundle() {
     assert_eq!(v["css"], "game.css");
     let _ = std::fs::remove_dir_all(&g);
 }
+
+/// A game whose `main.ts` is `source`, built with the real program: the build's output.
+fn build_source(tag: &str, source: &str) -> Output {
+    let g = game(tag, r#"{ "name": "g", "company": "c" }"#);
+    std::fs::write(g.join("src/main.ts"), source).unwrap();
+    let parent = g.parent().unwrap().to_path_buf();
+    let out = run(&["build", g.to_str().unwrap(), "--no-tsc"], &parent);
+    let _ = std::fs::remove_dir_all(&g);
+    out
+}
+
+// The engine's own decorators are not decorators of the program: the compiler leaves them to the
+// engine's rewrites (`@property` to the class lowering, `@sync` and `@rpc` to
+// `platypus_components::net_decorators`), whatever it does with decorators the program declares.
+// Each name is built on its own and all three together, through the whole compiler: the
+// rewrites' unit tests do not see a compiler pass that takes the decorators first (ts-lang
+// 06557a5 did, and `examples/net-decorators` stopped building).
+const PROPERTY_GAME: &str = "class Spinner extends Component {
+  @property speed = 45;
+  @property() axis = Vector3.up;
+  override onUpdate(dt: number) {
+    this.transform.rotate(this.axis.scale(this.speed * dt));
+  }
+}
+register({ Spinner });
+";
+
+const SYNC_GAME: &str = "class Counter extends NetworkBehaviour {
+  @sync({ int: true }) value: number = 0;
+  @sync name: string = \"counter\";
+  @sync({ quantize: 0.01, interpolate: true }) pos: Vector3 = Vector3.zero;
+}
+Counter.defineNetwork();
+";
+
+const RPC_GAME: &str = "class Caller extends NetworkBehaviour {
+  total: number = 0;
+  @rpc bump(by: number): void {
+    this.total += by;
+  }
+  @rpc(\"all\", { unreliable: true }) announce(text: string): void {
+    console.log(text);
+  }
+}
+Caller.defineNetwork();
+";
+
+#[test]
+fn the_engines_property_decorator_builds() {
+    let out = build_source("dec_property", PROPERTY_GAME);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn the_engines_sync_decorator_builds() {
+    let out = build_source("dec_sync", SYNC_GAME);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn the_engines_rpc_decorator_builds() {
+    let out = build_source("dec_rpc", RPC_GAME);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn the_engines_decorators_build_together_in_one_program() {
+    let all = format!("{PROPERTY_GAME}{SYNC_GAME}{RPC_GAME}");
+    let out = build_source("dec_all", &all);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+// The example that showed it: its program, built in a folder of its own (nothing is written
+// into the example).
+#[test]
+fn the_net_decorators_example_builds() {
+    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/net-decorators/src/main.ts");
+    let source = std::fs::read_to_string(main).unwrap();
+    let out = build_source("dec_example", &source);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
