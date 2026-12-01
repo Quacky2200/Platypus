@@ -227,6 +227,14 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   `UiNodeRef`) draws the camera into that screen UI element at its box's size in pixels, following layout changes, and the UI shows the view
   where it draws the element (`examples/canvas-view`). Not done yet: pointer and key passthrough to the view, canvases in secondary windows
   or world panels, and a view out of sight (scrolled or clipped away) still renders.
+- <a id="vertex-animation-vertexanimation"></a>**`VertexAnimation`** (`vertex_animation.rs`, a handle class over a registry): `VertexAnimation.bake(root,
+  renderer, clip, fps = 30)` (root: the model's top object the clip animates; renderer: a `SkinnedMeshRenderer`) asks the host to
+  bake the clip into every vertex of the renderer's mesh, relative to `root`; the host does it before the next frame draws
+  (`platypus_app/src/vertex_bake.rs`, `take_bakes` / `baked`) and leaves `root` posed at the clip's end. Properties: `isBaked`,
+  `frameCount`, `fps`, `length` (seconds before it loops) and `error` (why it could not be baked). A `MeshRenderer` plays it with
+  `vertexAnimation` (the bake; none by default), `vertexAnimationSpeed` (default 1) and `vertexAnimationOffset` (seconds, default 0)
+  and needs no bones or `Animator`. The frame is worked out from game time times the speed, so changing the speed while it plays jumps it to another step: set it once. The component
+  generator knows a `vertex_animation` handle type. See [world-rendering.md](world-rendering.md) and [animation-3d.md](animation-3d.md).
 - **`PostProcess`** (`postfx.rs`, a handle class over a registry, not a component): `PostProcess.create(effect)` with the enum
   `PostEffect` (the built-in effects; their table and WGSL are `EFFECTS` / `postfx/*.wgsl`), `createCustom(source, parameters?)`,
   `enabled`, `order`, `hdr` (run on the HDR picture before bloom and tonemapping), `camera` (`Camera | null`), `setFloat` / `setColor` / `setVector` and their getters. The host reads the enabled

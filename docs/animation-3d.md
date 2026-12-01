@@ -124,6 +124,11 @@ has any.
 - One animator layer: no masks, additive layers, 2D blend trees or sub-state machines.
 - No humanoid retargeting, root motion or inverse kinematics.
 - Skinning is four bones per vertex. No morph targets or blend shapes.
+- A crowd of Animators costs bones, script and sync work every frame. To avoid it, bake the walk: `VertexAnimation.bake(root,
+  renderer, clip, fps)` skins the clip on the CPU into every vertex's position and normal, and a plain `MeshRenderer` with
+  `vertexAnimation` plays it in its vertex shaders (see "Baked vertex animation" in [world-rendering.md](world-rendering.md)
+  and [platypus-api.md](platypus-api.md#vertex-animation-vertexanimation)). It is one clip per bake with a fixed speed, and
+  `examples/crowd` key B shows it.
 - Clips are evaluated in script, once per frame, not per fixed tick.
 
 ## Tests

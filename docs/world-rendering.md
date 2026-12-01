@@ -823,6 +823,29 @@ object with the matching mesh and collider.
   mannequins (`examples/crowd`) with four sun cascades took 40.0 / 39.7 ms a frame with it and 38.8 / 35.3 ms skinning in
   each pass (RTX 4050 Laptop). It should pay where passes are many (point lights' six faces, mirrors). Pictures match
   vertex skinning (`M11-SKN-01`).
+- **Baked vertex animation** (`world/vertex_animation.rs`; `M11-VAT-01`). A clip baked for a mesh is `VertexAnimationData
+  { vertex_count, frames, fps, positions, normals }`: every vertex's position and normal for every frame, in the mesh's
+  space. `WorldRenderer::set_vertex_animation(gpu, id, mesh, &data)` (id 1..4095) stores it in the `VertexAtlas`, one
+  Rgba32Float texture 4096 texels wide that every bake shares (group 0, binding 7, vertex stage). Row 0 holds a header per
+  id (first texel, vertex count, frames, fps); the frames follow, two texels a vertex (position, normal). The atlas grows by
+  copying, up to `max_texture_dimension_2d` rows. Setting one widens the mesh's bounds to hold every frame and clears the
+  shared cache so the boxes are remade; `has_vertex_animation(id)` asks if one is there.
+  `MeshInstance::vertex_animation` is a `VertexAnimationPlay { id, speed, offset }`, carried in the record's `vat` lane.
+  In `world.wgsl`, `animated(m, vertex_index, position, normal)` blends the two frames around
+  `(g.time.x * speed + offset) * fps` (looping); `vs_mesh` (and the depth pre-pass), `vs_shadow` and `vs_shadow_cutout` use
+  it (the CPU shadow-caster records carry `vat` too). Tangents stay the rest pose's. To the renderer a crowd member is a
+  rigid mesh: it stays in the shared instance list and the GPU cull, with no bones and no per-frame CPU work.
+  Limits: the speed is fixed when the instance is made (changing it jumps the phase), one clip per bake, rest-pose
+  tangents.
+- **Baking on the host** (`platypus_app/src/vertex_bake.rs` `bake()`). It reads a `SkinnedMeshRenderer`'s mesh and bones,
+  poses the root with `ClipRef::sample_animation` for each frame (inside `platypus_scene::api::enter`), builds each bone's
+  matrix as inverse(root world) * bone world * bind pose, and skins every vertex on the CPU. Frames are
+  `round(length * fps)`, at most 600. It returns nothing yet while the mesh or bind poses are missing (a model still
+  loading); `render_sync` keeps the request in `Cache.bakes` and retries. `resources()` runs the bakes and queues
+  `WorldViews::vertex_animation_uploads`, which `apply_world_view` in `main.rs` applies. Mesh renderers pass
+  `vertexAnimation`, its speed and offset into `MaterialExtras.vertex_animation`. Bakes are not saved with scenes.
+  `examples/crowd` key B plays one on 2000 walkers: 4.4 to 4.6 ms a frame against 34 to 40 ms with Animators (script and
+  sync 0.07 against 13 to 14 ms; RTX 4050, plugged in).
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).
 - With no cameras it returns an empty list, so only screen UI is drawn.
 
