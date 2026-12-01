@@ -202,7 +202,7 @@ the side. The lowest score wins; there is no wrap-around.
 
 `InputActions` (`platypus_engine_api/src/input_actions.rs`) is Unity's Input System in small: a game names what the player does
 ("Jump", "Move"), binds controls to it, and the player can rebind them. Example: `examples/input-actions` (a ball, and a menu on
-Tab where each binding is clicked and then rebound). Tests `M11-INP-01`..`08`.
+Tab where each binding is clicked and then rebound). Tests `M11-INP-01`..`09`.
 
 **Controls** are paths read by `input::control(path)`: `key:<Code>` (`key:Space`, `key:KeyW`; 1 held), `mouse:Left` / `Right` /
 `Middle`, `mouse:DeltaX` / `DeltaY` (pixels this frame, y down), `mouse:ScrollX` / `ScrollY` (lines), `pad:<Button>` (0..1, the most
@@ -224,6 +224,20 @@ or an incomplete binding is refused):
 Action types are `button`, `value` (also `axis`) and `vector2`. A binding is one of: a `path` (with an optional `scale`, -1 to
 invert), a 1D axis of `negative` and `positive`, a 2D vector of `up`, `down`, `left` and `right`, or a stick (`pad:LeftStick` /
 `pad:RightStick`: both axes, with a radial dead zone, 0.125 and 0.925 like Unity's defaults). A map with `"enabled": false` starts off.
+
+**Chords.** Any binding may have `"modifiers": ["key:ControlLeft|key:ControlRight"]`. It reads zero unless every modifier is held;
+each entry may list alternatives with `|`. So `{ "path": "key:KeyR", "modifiers": ["key:ControlLeft|key:ControlRight"] }` is Ctrl+R.
+`toJSON()` keeps the modifiers. Rebinding changes a binding's path and leaves its modifiers alone.
+
+**Interactions.** A button action may have `"interaction"`, a name or an object (`input_interaction.rs`, `M11-INP-09`):
+`"press"` (the default: performs as the button goes down), `"hold"` (performs once held `duration` seconds, default 0.4),
+`"tap"` (performs when let go within `duration`, default 0.2), `"doubleTap"` (two taps) and `"multiTap"`. Options go in an object:
+`{ "type": "hold", "duration": 0.6 }`, `{ "type": "multiTap", "count": 3, "tap": 0.2, "gap": 0.3 }` (`tap` is the longest a tap
+may be held, `gap` the longest between taps, default 0.3). Only button actions use interactions. The phases are `started` when the
+interaction begins, `performed` when it succeeds, and `canceled` when it fails, or when a performed press or hold is let go.
+`isPressed` is true from performing until the button is let go (press, hold), or for the one frame a tap or multi tap performs;
+`wasPressedThisFrame` is true on the frame it performs. Times are unscaled, so a paused game still reads holds. `examples/input-actions`
+has Dash (double tap Left Shift or pad West) and Respawn (Ctrl+R held 0.6 s, or pad Select).
 
 **Reading.** `InputActions.find(name)` gives an `InputAction` handle (`valid`, `name`, `map`, `kind`). `isPressed`,
 `wasPressedThisFrame` and `wasReleasedThisFrame` read a button; `readValue()` and `readVector2()` read the others. Each frame, after
