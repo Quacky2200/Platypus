@@ -32,13 +32,16 @@ fn fnv(bytes: &[u8]) -> u64 {
 // more when web-ui's local symbols went from `platypus_ts_local_*` to `web_ui_ts_local_*`
 // (2026-11-17), 2 bytes shorter each, and when the compiler moved to ts-lang as `ts_lang`
 // (2026-11-30): the module name and the local symbols (`ts_lang_local_*`) are shorter again.
+// strings.ts and classes.ts changed on 2026-12-01 with the compiler's null checks at
+// nullable-typed dereferences (a `TypeError`, so classes.ts now carries the error classes) and
+// the registration of error structs in `ts_init`; sine.ts, which has neither, did not.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
         ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 30556, 0xb989_1edb_ea6d_d5b7),
-        ("classes.ts", 16441, 0xd161_bd19_2040_bf7d),
+        ("strings.ts", 31834, 0x59ef_fccf_c306_c683),
+        ("classes.ts", 24410, 0x2989_b701_14cf_6478),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
