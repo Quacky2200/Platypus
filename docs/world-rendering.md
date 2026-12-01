@@ -703,6 +703,13 @@ object with the matching mesh and collider.
   the stats. Frames with render textures, reflection probes or mirrors first flatten the shared meshes into each view
   (`WorldView::flattened`, at the top of `render_views`), since those passes edit copies of views. Tests `M11-GPU-01`,
   `M11-GPU-02`.
+- **The renderer's copies of shared meshes** (`world/shared_cache.rs`). Each shared entry has a stamp
+  (`SharedMeshes::stamps`), new on every write, from one counter for the whole process (a store made after a reload never
+  reuses one). At the start of `render_views` the renderer brings its copies up to date: per entry its world box, batch key
+  and instance record, redone only where the stamp changed or the mesh has been uploaded since, on the worker pool. The
+  opaque pass and the shadow casters of a view whose list the copies were made from read them instead of transforming
+  boxes, keying and building records each frame. A shared entry's record and key are the same for every view: shared
+  meshes are rigid, and a frame with reflection probes flattens them. The pictures are the same either way (`M11-GPU-03`).
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).
 - With no cameras it returns an empty list, so only screen UI is drawn.
 
