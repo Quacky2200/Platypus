@@ -315,7 +315,8 @@ draws, the app reads per-thread registries and a command queue. **No change to `
 
 - **Components** (engine components like `Camera`: static `attach` / `findOn`, `gameObject`, one property per field, and a scene-file
   kind each): `Light`, `PlaneRenderer`, `MeshRenderer`, `SkinnedMeshRenderer`, `Mirror`, `ReflectionProbe`, `LODGroup`, `WorldPanel`,
-  `SpriteRenderer`, `LineRenderer2D`. The host reads them with `platypus_render_api::lights()`, `mesh_renderers()`, ... (`Vec<(Ref, Data)>`)
+  `SpriteRenderer`, `LineRenderer2D`, and the inverse kinematics components `TwoBoneIK`, `AimIK`, `ChainIK` (see
+  [animation-3d.md](animation-3d.md) "Inverse kinematics"). The host reads them with `platypus_render_api::lights()`, `mesh_renderers()`, ... (`Vec<(Ref, Data)>`)
   and removes the components of destroyed objects with `platypus_render_api::destroyed(&objects)`. `Camera` gains `clearFlags`, `rect`,
   `cullingMask`, `layerCullDistances`, `layerCullSpherical`, `antialiasing`, `targetTexture`, `targetCanvas`, `sceneGrid`. `Camera.targetCanvas` (a `UiNode`, a `ref`'s `current` of a React `<canvas>`;
   `UiNodeRef`) draws the camera into that screen UI element at its box's size in pixels, following layout changes, and the UI shows the view

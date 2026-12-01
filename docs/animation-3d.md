@@ -71,6 +71,26 @@ An `AnimatorController` is one layer of `parameters` (`float`, `int`, `bool`, `t
 `Animation` and `Animator` on active objects, then `onLateUpdate`. So scripts set Animator parameters in `onUpdate`, the pose is
 written, and late updates (a camera following a bone) read it. `dt` is the scaled frame time.
 
+## Inverse kinematics
+
+Three components bend joints so an end reaches a target (Unity Animation Rigging's two-bone, multi-aim and FABRIK chain). The
+solvers are plain maths in `platypus_math/src/ik.rs`; the components are generated like the other `platypus_render_api` ones
+(`gen/components.rs`), so `addComponent(TwoBoneIK, { ... })`, scene files and the editor see them. Example: `examples/ik`.
+
+- **`TwoBoneIK`**: `root`, `mid`, `tip`, `target`, `hint` (GameObjects), `weight` (1), `matchTargetRotation` (false). A law-of-cosines
+  solve; the middle joint is rolled towards the hint. A target out of reach points the limb straight at it.
+- **`AimIK`**: `bone` (none: its own object), `target`, `aimAxis` (a local axis, default 0, 0, 1), `weight`, `maxAngle` (degrees,
+  0 for no limit). Turns the bone so its axis points at the target.
+- **`ChainIK`**: `root`, `tip` (the joints are the tip's parents up to root, at most 64), `target`, `iterations` (10), `tolerance`
+  (0.001 m), `weight`. FABRIK solves the positions, then each joint's rotation turns its link onto the solved one.
+
+They run once a frame, after `Animation` / `Animator` and `SplineAnimate` and before the camera follow and orbit late updates
+(`late_update_ik`, called from `native_render.rs` after `spline::update`), on world positions and rotations.
+
+Each rig starts from the pose under it. A joint still holding the rotation IK wrote last frame is put back to the pose it had before
+IK, as nothing else drives it. A joint an animator has turned since keeps that rotation as its pose. So `weight` blends with the
+animated (or rest) pose, and weight 0 gives it back. The comparison allows for f32 storage (1e-6).
+
 ## Scenes
 
 `Animation` and `Animator` are built-in components. Curves, clips and controllers inside properties are
