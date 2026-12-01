@@ -2288,7 +2288,16 @@ Today (read 2026-12-01): every frame `WorldViews::views` rebuilds a `MeshInstanc
 visible mesh on the CPU, then uploads them all; consecutive equal instances become one instanced `draw_indexed`. The
 per-object CPU work, not the draw count, is what grows. Steps:
 - [x] `examples/draw-calls`: 40,000 static blocks, 2,000 movers, 16 materials (`-- --blocks N --movers N`), frame time on screen
-- [ ] Measure it (`--bench`, `PLATYPUS_PROFILE=1`, `PLATYPUS_WORLD_TIMES=1`): where a frame goes at 10k / 40k / 100k
+- [x] Measured (2026-12-01, release host at `063cd3d7`, RTX 4050 Laptop, Vulkan, 1280x720, `--fixed-dt 1/60`, 300 frames,
+  `PLATYPUS_WORLD_TIMES=1`, 2,000 movers each). Script and sync stay under 0.2 ms; the world pass is the frame, and its CPU
+  part grows linearly with objects: `views()` (rebuilding every `MeshInstance`) plus `pack` (the instance records) is
+  over half of it.
+
+  | blocks | frame ms | `views()` | `pack` | shadow cull | upload | rest (GPU wait, other) |
+  |---|---|---|---|---|---|---|
+  | 10,000 | 7.2 | 1.7 | 2.5 | 0.6 | 0.5 | 1.9 |
+  | 40,000 | 23.9 | 7.5 | 6.4 | 1.8 | 1.1 | 7.1 |
+  | 100,000 | 62.5 | 17.7 | 16.1 | 4.5 | 6.0 | 18.2 |
 - [ ] Interim CPU win: cull and build instance records on the worker pool (`par_map` over the sorted list; skinned
   meshes stay in turn: the bone pack is not shared)
 - [ ] Persistent instances: the renderer keeps instance records by renderer id across frames (`render_sync` already
