@@ -107,6 +107,36 @@ passes it (`GameObject.setParent(parent, keepWorld = true)` is declared this way
 `DataAssets` (`load`, `get`, `fromJSON`, `isLoaded`, `unload`, `loaded`, `toJSON`) keeps typed data in prefab files; see
 [scene-and-objects.md](scene-and-objects.md#data-assets).
 
+### Load progress (`Assets.pending`, `progress`, `whenAllLoaded`)
+
+Loads that run in the background report to a counter (`platypus_engine_api::loading`, keyed by strings: `begin` and `end`), so a
+load screen can show how far they are. Scripts read it through `Assets`:
+
+- `pending` is the number of files still loading.
+- `progress` is 0 to 1 over the current batch, and 1 when nothing is loading. A batch starts with the first load after everything
+  has finished, so a later load starts the bar again from 0.
+- `failedLoads` is how many loads of the batch failed.
+- `whenAllLoaded()` returns a promise that resolves once nothing is loading. It never rejects; check `failedLoads` for failures.
+
+Counted: texture files (`Texture.load`; a texture freed while it loads drops out), models (`Model.load`), and scene and prefab file
+requests (`SceneManager.loadSceneAsync`, `Prefab.load`, `DataAssets.load`). Audio is not counted yet.
+
+```ts
+function LoadBar() {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 50);
+    return () => clearInterval(id);
+  }, []);
+  if (Assets.pending === 0) return null;
+  return <text>{`Loading ${Assets.pending} file(s): ${Math.round(Assets.progress * 100)}%`}</text>;
+}
+
+await Assets.whenAllLoaded(); // then start the level
+```
+
+`examples/classics` shows a load bar.
+
 ### Save games (`SaveGame`)
 
 `SaveGame` (`platypus_scenes::save_game`) keeps save slots. A save is one JSON document:
@@ -147,7 +177,9 @@ if (SaveGame.exists("slot1")) {
 }
 ```
 
-Tests `M11-SAV-*`; `examples/data-assets` saves on F5 and loads on F9.
+Tests `M11-SAV-*`; `examples/data-assets` saves on F5 and loads on F9. `examples/save-game` has three slots holding the scene and the
+play time, a new game, and a version 1 save loaded through a migration; its bench script is `tools/bench/inputs/save-game.json`
+(it saves, loads and migrates; `--bench-shots` takes pictures).
 
 The loader does not know component classes. `platypus_kinds` is a per-thread registry of *kinds* (`create`, `on`, `save`, `load`,
 `awake`, `object`, `destroy` over raw `u64` handles). A kind may also say what its fields are for the editor's Inspector:

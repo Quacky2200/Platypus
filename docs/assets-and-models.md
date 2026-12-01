@@ -40,7 +40,8 @@ texture already has content; it returns `None`. `model_op` loads glTF / FBX mode
 atomic counter (`EngineIds::fork`). Each frame `render_sync.rs` `resources()` calls `WorldViews::finish_loads()`: it takes finished
 loads oldest first within `UPLOAD_BUDGET` (64 MB of texture bytes, the rest next frame), drops stale ones (id removed or
 re-requested), queues the uploads and returns `Finished` entries, and render_sync then calls `texture_loaded` / `model_loaded` so
-`Texture.whenLoaded`, `Model.whenLoaded` and `isLoaded` resolve as before. `needs_world()` counts pending loads. Screenshot,
+`Texture.whenLoaded`, `Model.whenLoaded` and `isLoaded` resolve as before. `needs_world()` counts pending loads. Each load also reports to `platypus_engine_api::loading` (begun when requested, ended when
+finished or failed), which scripts read as `Assets.pending` / `progress` / `whenAllLoaded()` (see `platypus-api.md`, "Load progress"). Screenshot,
 bench and headless runs call `loads::set_blocking(true)` (`args.offline()`), so they load in turn and pictures are the same
 every time; hot reloads of changed files (`reload_asset`) also load in turn.
 
