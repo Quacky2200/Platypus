@@ -123,6 +123,18 @@ fn surface(in: SurfaceIn, s: Surface) -> Surface {
 `surface`, `vertex` and `Properties` are each optional. Structure, limits and the renderer side are in
 [world-rendering.md](world-rendering.md#custom-shaders).
 
+**Material assets.** A `.mat` file (asset kind `material`, `.meta` importer type `material`) holds a material as
+JSON in the form a scene saves one: linear colours, `shader`, `properties`, and the other fields. A texture field
+(`mainTexture`, `normalMap`, `metallicGlossMap`, `occlusionMap`, `emissionMap`, `detailAlbedoMap`) is a path string
+or a texture definition object with `src`; a path in `normalMap`, `metallicGlossMap` or `occlusionMap` is read as
+linear data. `Material.load(path)` (`material_assets.rs` in `platypus_render_api`) reads the file once per path,
+through the host's asset file system (`platypus_core::read_asset`), and every later load gives the same material,
+like a Unity material asset. A failed load returns `null` and logs a line. `material.assetPath` is the file it came
+from. `Material.fromJSON(json)` makes a material from the text and `Material.toJSON(material)` writes the file form
+(textures as definitions). When a `.mat` file changes on disk, the app's asset reload (`reload_assets`) calls
+`material_assets::reload(path)`: the same material is refilled, and fields left out of the file go back to their
+defaults. A scene saves a file-loaded material as `{"src": path}`; a script-made material saves its values.
+
 `Mesh.create({ positions, normals, uvs, indices })` sends `render.mesh id ...`. `WorldViews::apply`
 builds a `MeshData`, completes it (`complete`: smooth normals, zero UVs and tangents when missing), checks it
 (`is_valid`) and keeps a copy in `mesh_data` (for mesh colliders) as well as queueing the upload.
@@ -256,7 +268,7 @@ Every asset in a game folder can have a `<file>.meta` next to it (JSON: `guid` a
 (the Bun `scripts/assets.ts` and `scripts/dev.ts` are deleted).
 
 - Assets are found by extension: textures (png, jpg, jpeg, svg, hdr), models (glb, gltf, fbx, bin), audio (wav,
-  ogg, mp3, flac), shaders (wgsl: `.meta` importer type `shader`), fonts and other JSON data. Code, builds, `node_modules`, `package.json` and other
+  ogg, mp3, flac), shaders (wgsl: `.meta` importer type `shader`), materials (`.mat`: type `material`), fonts and other JSON data. Code, builds, `node_modules`, `package.json` and other
   config are skipped.
 - A new asset gets a fresh GUID and its kind's default importer. Texture defaults are `filterMode`
   `bilinear`, `wrapMode` `repeat`, `mipmaps`, `anisoLevel` 1 and `linear: false`; models `colliders`
