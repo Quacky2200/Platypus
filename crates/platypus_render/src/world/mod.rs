@@ -30,6 +30,7 @@ pub mod shader;
 mod shadows;
 mod shared_cache;
 mod skinning;
+pub mod streaming;
 pub mod texture;
 mod tiles;
 mod upscale;
@@ -1303,6 +1304,11 @@ pub struct WorldStats {
     /// Bone matrices sent to the GPU: only those of the skinned meshes drawn, each run once
     /// however many passes draw it.
     pub bones: usize,
+    /// Streamed textures, the bytes of levels they keep on the GPU, and the bytes their draws
+    /// asked for (more than kept when over the budget).
+    pub streamed_textures: usize,
+    pub streamed_bytes: u64,
+    pub streamed_wanted: u64,
 }
 
 /// Quad, background-fill, opaque-mesh and see-through-mesh pipelines for one format.
@@ -1468,6 +1474,14 @@ pub struct WorldRenderer {
     pub msaa: u32,
     /// Generated mesh LODs keep this many times more detail (`QualitySettings.lodBias`).
     pub lod_bias: f32,
+    /// Texture streaming (`streaming.rs`, `QualitySettings.streamingMipmapsActive`): textures
+    /// set from then on keep only the mip levels their draws need on the GPU.
+    pub texture_streaming: bool,
+    /// What streamed textures may keep on the GPU, bytes.
+    pub streaming_budget: u64,
+    /// Levels finer (positive) or coarser (negative) than a texel a pixel.
+    pub streaming_bias: f32,
+    streaming: streaming::Streaming,
     /// Seconds of game time, which custom shaders read as `g.time.x` (`shader.rs`).
     pub time: f32,
     globals_layout: wgpu::BindGroupLayout,
@@ -1998,6 +2012,10 @@ impl WorldRenderer {
             msaa_targets: HashMap::new(),
             msaa: 1,
             lod_bias: 1.0,
+            texture_streaming: false,
+            streaming_budget: 512 << 20,
+            streaming_bias: 0.0,
+            streaming: streaming::Streaming::default(),
             time: 0.0,
             render_scale: 1.0,
             upscale: None,
@@ -2602,8 +2620,20 @@ impl WorldRenderer {
             );
             return false;
         }
-        self.upload_texture(gpu, id, &CookedTexture::from_data(data));
+        self.keep_texture(gpu, id, CookedTexture::from_data(data));
         true
+    }
+
+    /// Uploads a file's texture: whole, or (streaming) from the level it starts at, its chain kept.
+    fn keep_texture(&mut self, gpu: &Gpu, id: u32, data: CookedTexture) {
+        if self.texture_streaming {
+            let source = std::sync::Arc::new(data);
+            let top = self.streaming.add(id, source.clone());
+            self.upload_texture(gpu, id, &source, top);
+        } else {
+            self.streaming.remove(id);
+            self.upload_texture(gpu, id, &data, 0);
+        }
     }
 
     /// Whether the GPU takes block-compressed (BC) textures.
@@ -2624,11 +2654,18 @@ impl WorldRenderer {
         {
             return false;
         }
-        self.upload_texture(gpu, id, data);
+        if self.texture_streaming {
+            self.keep_texture(gpu, id, data.clone());
+        } else {
+            self.streaming.remove(id);
+            self.upload_texture(gpu, id, data, 0);
+        }
         true
     }
 
-    fn upload_texture(&mut self, gpu: &Gpu, id: u32, data: &CookedTexture) {
+    /// Makes texture `id` on the GPU from `data`'s levels from `top` down (0: all of them); its
+    /// size for scripts and samplers stays the full one.
+    fn upload_texture(&mut self, gpu: &Gpu, id: u32, data: &CookedTexture, top: u32) {
         // sRGB textures can also be read as data (a photo used as a bump map), and data
         // textures are the same either way.
         let (format, linear_format) = match data.format {
@@ -2657,12 +2694,13 @@ impl WorldRenderer {
                 wgpu::TextureFormat::Bc3RgbaUnorm,
             ),
         };
-        let levels = &data.mips;
+        let top = (top as usize).min(data.mips.len().saturating_sub(1));
+        let levels = &data.mips[top..];
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("world texture"),
             size: wgpu::Extent3d {
-                width: data.width,
-                height: data.height,
+                width: (data.width >> top).max(1),
+                height: (data.height >> top).max(1),
                 depth_or_array_layers: 1,
             },
             mip_level_count: levels.len() as u32,
@@ -2767,6 +2805,7 @@ impl WorldRenderer {
                 size,
             },
         );
+        self.streaming.remove(id);
         self.material_groups.clear();
     }
 
@@ -2775,7 +2814,73 @@ impl WorldRenderer {
             return;
         }
         self.textures.remove(&id);
+        self.streaming.remove(id);
         self.material_groups.clear();
+    }
+
+    /// Texture streaming's work for a frame: each draw of a streamed texture asks for the level
+    /// its size on screen needs (`target_height` physical pixels tall), then the levels kept
+    /// change within the budget. Switched off, streamed textures go back whole (keeping their
+    /// chains, so switching on again streams them).
+    fn stream_textures(&mut self, gpu: &Gpu, views: &[WorldView], target_height: u32) {
+        if !self.texture_streaming {
+            for id in self.streaming.whole() {
+                if let Some(source) = self.streaming.source(id) {
+                    self.upload_texture(gpu, id, &source, 0);
+                }
+            }
+            return;
+        }
+        self.streaming.tick();
+        if self.streaming.due() {
+            self.work_out_levels(views, target_height);
+        }
+        // Every frame: changes left over by the per-frame upload limit go up as soon as they can.
+        self.apply_streaming_plan(gpu);
+        let s = self.streaming.stats();
+        self.stats.streamed_textures = s.textures;
+        self.stats.streamed_bytes = s.resident;
+        self.stats.streamed_wanted = s.wanted;
+    }
+
+    /// Each draw of a streamed texture asks for its level, then the kept levels change.
+    fn work_out_levels(&mut self, views: &[WorldView], target_height: u32) {
+        self.streaming.begin_frame();
+        for view in views {
+            let height = view.viewport[3] * target_height as f32;
+            let camera = &view.camera;
+            let side = camera
+                .forward
+                .cross(Vec3::Y)
+                .try_normalize()
+                .unwrap_or(Vec3::X);
+            for m in view.all_meshes() {
+                if !streaming::mesh_textures(m).any(|id| self.streaming.contains(id)) {
+                    continue;
+                }
+                let Some((lo, hi)) = self.world_box(view, m) else {
+                    continue;
+                };
+                let pixels = streaming::screen_size(camera, lo, hi, side, height);
+                let tiling = m.tiling[0].abs().max(m.tiling[1].abs());
+                for id in streaming::mesh_textures(m) {
+                    if let Some(size) = self.streaming.size(id) {
+                        let level =
+                            streaming::wanted_level(size, tiling, pixels, self.streaming_bias);
+                        self.streaming.want(id, level);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Uploads the levels the streaming plan changes this frame.
+    fn apply_streaming_plan(&mut self, gpu: &Gpu) {
+        for (id, top) in self.streaming.plan(self.streaming_budget) {
+            if let Some(source) = self.streaming.source(id) {
+                self.upload_texture(gpu, id, &source, top);
+            }
+        }
     }
 
     /// A kept texture's size in pixels.
@@ -3743,6 +3848,7 @@ impl WorldRenderer {
             None => self.shared_cache.forget(),
         }
         self.stats = WorldStats::default();
+        self.stream_textures(gpu, views, target.size.1);
         self.post_time += self.grading.delta_time;
         self.post_frame = self.post_frame.wrapping_add(1);
         self.skin_boxes.get_mut().clear();

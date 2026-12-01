@@ -21,6 +21,8 @@
 //   T  texture mip limit (0 to 3)   A  anti-aliasing 4x / 2x / off   X  LOD cross-fade on or off (off: levels pop)
 //   Y  texture levels of detail on or off (off: every level uses the 512 px textures)
 //   L  geometry levels of detail on or off (off: everything at full detail)
+//   M  texture streaming on or off (on: each texture keeps on the GPU only the mip levels its size on
+//      screen needs; the panel shows what it keeps of what it would hold whole)
 //   W  wind    S  shadows    G  grass and flowers    C  pause the flight    Z  slow flight    V  height: over the crowns, through them, among the trunks    H  hide the panel
 
 import { addBush, addFlower, addTuft, makeVariants, type Variant } from "./trees.ts";
@@ -62,6 +64,9 @@ type Stats = {
   grass: boolean;
   flying: boolean;
   texMemory: string;
+  streaming: boolean;
+  streamedMb: number;
+  streamedTextures: number;
   loaded: boolean;
 };
 
@@ -155,6 +160,8 @@ class Forest extends Component {
     this.grassLayers = ["Grass", "Grass2", "Grass3"].map((n) => LayerMask.nameToLayer(n));
     this.detailLayer = LayerMask.nameToLayer("Detail");
     QualitySettings.antiAliasing = this.aa;
+    // Texture streaming, before the textures load: those loaded from now on stream.
+    QualitySettings.streamingMipmapsActive = true;
     this.setupSky();
     this.buildWorld();
     this.buildCamera();
@@ -547,6 +554,9 @@ class Forest extends Component {
       this.mip = (this.mip + 1) % 4;
       QualitySettings.globalTextureMipmapLimit = this.mip;
     }
+    if (input.getKeyDown("KeyM")) {
+      QualitySettings.streamingMipmapsActive = !QualitySettings.streamingMipmapsActive;
+    }
 
     if (this.flying) this.clock += dt * this.speed;
     const eye = this.eye;
@@ -612,6 +622,9 @@ class Forest extends Component {
         grass: this.grass,
         flying: this.flying,
         texMemory: approxMegabytes(this.texLod ? this.lodTextures : this.highTextures),
+        streaming: QualitySettings.streamingMipmapsActive,
+        streamedMb: RenderStats.streamedTextureMemory,
+        streamedTextures: RenderStats.streamedTextures,
         loaded: true,
       });
     }
@@ -643,6 +656,11 @@ function Hud() {
         <Line label="Swaying" value={`${s.swaying}`} />
         <Line label="Meshes" value={`${s.drawn} drawn, ${s.culled} culled`} />
         <Line label="Texture levels (Y)" value={`${onOff(s.texLod)}, about ${s.texMemory} MB`} hot={s.texLod} />
+        <Line
+          label="Texture streaming (M)"
+          value={s.streaming ? `on, ${s.streamedMb.toFixed(1)} MB in ${s.streamedTextures} textures` : "off: whole"}
+          hot={s.streaming}
+        />
         <Line label="Mip limit (T) / AA (A)" value={`${s.mip} / ${s.aa}x`} />
         <Line label="Geometry levels (L)" value={onOff(s.geoLod)} />
         <Line label="Near fade (K)" value={onOff(s.nearFade)} />

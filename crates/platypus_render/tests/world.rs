@@ -1512,6 +1512,7 @@ fn frustum_culling_skips_what_cameras_cant_see_but_keeps_its_shadows() {
             shadow_maps: 1,
             shadow_casters: 2,
             bones: 0,
+            ..Default::default()
         }
     );
     let pixels = target.read_pixels(&gpu).unwrap();
@@ -1624,6 +1625,116 @@ fn a_render_texture_camera_counts_for_what_was_seen() {
     monitor.target_texture = Some(3);
     world.render_views(&gpu, &rt, &[screen, monitor], &[]);
     assert_eq!(world.seen(), [7]);
+}
+
+// M11-TEX-03
+#[test]
+fn streamed_textures_keep_the_levels_their_size_on_screen_needs() {
+    use platypus_render::{MeshInstance, primitive_id};
+    let gpu = shared_gpu();
+    let size = (128, 128);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let mut world = WorldRenderer::new(&gpu);
+    world.texture_streaming = true;
+    let light = [235, 235, 225, 255];
+    let dark = [60, 90, 160, 255];
+    assert!(world.set_texture(
+        &gpu,
+        1,
+        &checker_data(1024, light, dark, TextureFilter::Trilinear, true)
+    ));
+    assert_eq!(
+        world.texture_size(1),
+        Some((1024, 1024)),
+        "scripts see the full size"
+    );
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 0.0, 5.0),
+            Vec3::ZERO,
+            Vec3::Y,
+        )
+        .inverse(),
+        60.0,
+        0.1,
+        500.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let cube = |at: Vec3, scale: f32| MeshInstance {
+        mesh: primitive_id("cube").unwrap(),
+        model: Mat4::from_scale_rotation_translation(Vec3::splat(scale), Quat::IDENTITY, at),
+        color: [1.0; 4],
+        texture: Some(WorldTexture::Asset(1)),
+        tiling: [1.0, 1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    let mut v = platypus_render::WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    let full: u64 = {
+        let mut s = 1024u64;
+        let mut b = 0;
+        loop {
+            b += s * s * 4;
+            if s == 1 {
+                break;
+            }
+            s /= 2;
+        }
+        b
+    };
+    // Far away, a few pixels across: a small level is all it keeps.
+    v.meshes = vec![cube(Vec3::new(0.0, 0.0, -300.0), 1.0)];
+    for _ in 0..4 {
+        world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    }
+    let far = world.stats();
+    assert_eq!(far.streamed_textures, 1);
+    assert!(
+        far.streamed_bytes < full / 100,
+        "far: {} of {full}",
+        far.streamed_bytes
+    );
+    // Filling the view: the finest levels come up.
+    v.meshes = vec![cube(Vec3::ZERO, 3.0)];
+    for _ in 0..4 {
+        world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    }
+    let near = world.stats();
+    assert!(
+        near.streamed_bytes > far.streamed_bytes * 20,
+        "near: {} far: {}",
+        near.streamed_bytes,
+        far.streamed_bytes
+    );
+    // A small budget holds it down however near.
+    world.streaming_budget = 32 << 10;
+    for _ in 0..4 {
+        world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    }
+    let squeezed = world.stats();
+    assert!(
+        squeezed.streamed_bytes <= 32 << 10 && squeezed.streamed_wanted > squeezed.streamed_bytes,
+        "{squeezed:?}"
+    );
+    // Switched off: it goes back whole and nothing streams.
+    world.texture_streaming = false;
+    world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    assert_eq!(world.stats().streamed_textures, 0);
+    assert_eq!(world.texture_size(1), Some((1024, 1024)));
+    // On again: it streams as before, its chain kept.
+    world.texture_streaming = true;
+    world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    let again = world.stats();
+    assert_eq!(again.streamed_textures, 1);
+    assert!(again.streamed_bytes <= 32 << 10);
 }
 
 // M5-CUL-05

@@ -348,6 +348,11 @@ pub struct Quality {
     pub texture_mip_limit: u32,
     /// The level's pipeline settings (Unity's URP asset per quality level).
     pub pipeline: PipelineAsset,
+    /// Texture streaming (`QualitySettings.streamingMipmapsActive`), its budget in megabytes and
+    /// its mip bias.
+    pub texture_streaming: bool,
+    pub streaming_budget_mb: f32,
+    pub streaming_mip_bias: f32,
 }
 
 impl Default for Quality {
@@ -363,6 +368,9 @@ impl Default for Quality {
             anisotropic: Anisotropic::Enable,
             texture_mip_limit: 0,
             pipeline: PipelineAsset::default(),
+            texture_streaming: false,
+            streaming_budget_mb: 512.0,
+            streaming_mip_bias: 0.0,
         }
     }
 }
@@ -1790,6 +1798,10 @@ impl WorldViews {
                             .map_or(usize::MAX, |n| n.min(256.0) as usize),
                         additional_light_shadows: !matches!(args.get(12), Some(Value::Bool(false))),
                     },
+                    // `streaming budgetMb mipBias` (texture streaming, off unless on).
+                    texture_streaming: matches!(args.get(14), Some(Value::Bool(true))),
+                    streaming_budget_mb: num(15).unwrap_or(512.0).max(1.0),
+                    streaming_mip_bias: num(16).unwrap_or(0.0),
                 };
             }
             // `shadowSettings 0 distance resolution cascades` (Unity's quality settings).

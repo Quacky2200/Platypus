@@ -938,6 +938,9 @@ fn apply_world_view(
     world.anisotropic = q.anisotropic;
     world.texture_mip_limit = q.texture_mip_limit;
     world.pipeline = q.pipeline;
+    world.texture_streaming = q.texture_streaming;
+    world.streaming_budget = (f64::from(q.streaming_budget_mb) * 1048576.0) as u64;
+    world.streaming_bias = q.streaming_mip_bias;
     (world.environment_intensity, world.ambient_from_sky) = view.environment;
     for (id, data) in view.texture_uploads.drain(..) {
         match data {
@@ -2623,6 +2626,9 @@ impl PlatformApp for App {
                 culled_lights: stats.culled_lights as f64,
                 shadow_maps: stats.shadow_maps as f64,
                 shadow_casters: stats.shadow_casters as f64,
+                streamed_textures: stats.streamed_textures as f64,
+                streamed_texture_memory: stats.streamed_bytes as f64 / 1048576.0,
+                desired_texture_memory: stats.streamed_wanted as f64 / 1048576.0,
             });
         }
         // Each camera's exposure (EV100 in use, and how bright it metered), when it changes.

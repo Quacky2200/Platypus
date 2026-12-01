@@ -1671,6 +1671,10 @@ pub struct Stats {
     pub culled_lights: f64,
     pub shadow_maps: f64,
     pub shadow_casters: f64,
+    pub streamed_textures: f64,
+    /// Megabytes streamed textures keep on the GPU, and what their draws asked for.
+    pub streamed_texture_memory: f64,
+    pub desired_texture_memory: f64,
 }
 
 thread_local! {
@@ -1739,6 +1743,25 @@ pub mod render_stats_api {
     #[property]
     pub fn shadow_casters() -> f64 {
         stat(|s| s.shadow_casters)
+    }
+
+    /// Textures streaming their mip levels (`QualitySettings.streamingMipmapsActive`).
+    #[property]
+    pub fn streamed_textures() -> f64 {
+        stat(|s| s.streamed_textures)
+    }
+
+    /// Megabytes of mip levels the streamed textures keep on the GPU.
+    #[property]
+    pub fn streamed_texture_memory() -> f64 {
+        stat(|s| s.streamed_texture_memory)
+    }
+
+    /// Megabytes the streamed textures' draws asked for: more than they keep when over the
+    /// budget.
+    #[property]
+    pub fn desired_texture_memory() -> f64 {
+        stat(|s| s.desired_texture_memory)
     }
 }
 

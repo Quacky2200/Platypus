@@ -2259,7 +2259,16 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   prefabs as they come; screenshot / bench / headless runs wait for each read (`M11-ASY-11`)
 - [ ] Scene files parsed off the game thread too (the JSON parse of a large scene still runs where it is built)
 - [x] Placeholder while loading: a flat texel (grey for colours, a flat normal for data), not over a texture already loaded
-- [ ] Texture streaming: mips streamed by screen size and a memory budget
+- [x] Texture streaming (`platypus_render/src/world/streaming.rs`, `QualitySettings.streamingMipmapsActive`,
+  `streamingMipmapsMemoryBudget`, `streamingMipBias`): textures loaded with it on keep on the GPU only the mip levels
+  their draws' size on screen needs (worked out every 4th frame from each mesh's world box), within the budget (the
+  biggest give up levels first, those out of view before those in view), at most 16 MB of uploads a frame; the full
+  chain stays in memory, so switching it off brings them back whole and on again streams them; `RenderStats`
+  `streamedTextures` / `streamedTextureMemory` / `desiredTextureMemory`; `examples/forest-flight` streams (M toggles)
+  (`M11-TEX-01..03`). In forest-flight's small, closely tiled textures it saves little; the debug-build cost there is
+  ~0.6 ms a frame
+- [ ] Texture streaming, later: levels read from the cooked file instead of kept in memory (the RAM saving), UV
+  density per mesh instead of one texture across the box, textures loaded before it was switched on
 - [x] World streaming (`SceneStreaming`, `platypus_scenes/src/streaming.rs`): scene cells over ground rectangles loaded
   additively within `loadDistance` of the focus (nearest first, `maxLoading` at a time) and unloaded past
   `unloadDistance`; `addGrid` from a path pattern, `addTile` (one file placed at many cells' corners); a cell left behind

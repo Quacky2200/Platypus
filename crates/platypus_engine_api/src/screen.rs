@@ -113,6 +113,13 @@ pub struct QualityState {
     pub additional_lights: i32,
     /// Whether spot and point lights cast shadows.
     pub additional_light_shadows: bool,
+    /// Texture streaming: textures loaded from then on keep only the mip levels their size on
+    /// screen needs on the GPU (Unity's `streamingMipmapsActive`).
+    pub texture_streaming: bool,
+    /// What streamed textures may keep on the GPU, megabytes.
+    pub streaming_budget_mb: f64,
+    /// Levels finer (positive) or coarser (negative) than a texel a pixel.
+    pub streaming_mip_bias: f64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -149,6 +156,9 @@ fn level(
         hdr: true,
         additional_lights: -1,
         additional_light_shadows: true,
+        texture_streaming: false,
+        streaming_budget_mb: 512.0,
+        streaming_mip_bias: 0.0,
     }
 }
 
@@ -243,6 +253,15 @@ fn apply_fields(q: &mut QualityState, o: &Value) {
     if let Some(x) = b("additionalLightShadows") {
         q.additional_light_shadows = x;
     }
+    if let Some(x) = b("streamingMipmapsActive") {
+        q.texture_streaming = x;
+    }
+    if let Some(x) = n("streamingMipmapsMemoryBudget") {
+        q.streaming_budget_mb = x.max(1.0);
+    }
+    if let Some(x) = n("streamingMipBias") {
+        q.streaming_mip_bias = x;
+    }
 }
 
 fn level_json(q: &QualityState) -> Value {
@@ -265,6 +284,9 @@ fn level_json(q: &QualityState) -> Value {
         "hdr": q.hdr,
         "additionalLights": q.additional_lights,
         "additionalLightShadows": q.additional_light_shadows,
+        "streamingMipmapsActive": q.texture_streaming,
+        "streamingMipmapsMemoryBudget": q.streaming_budget_mb,
+        "streamingMipBias": q.streaming_mip_bias,
     })
 }
 
@@ -912,6 +934,40 @@ pub mod quality_api {
 
     pub fn set_additional_light_shadows(on: bool) {
         change(|q| q.additional_light_shadows = on);
+    }
+
+    /// Texture streaming: textures loaded from then on keep on the GPU only the mip levels
+    /// their size on screen needs, within `streamingMipmapsMemoryBudget` (off unless set;
+    /// switched off, streamed textures go back whole). `RenderStats.streamedTextureMemory` says
+    /// what they keep.
+    #[property]
+    pub fn streaming_mipmaps_active() -> bool {
+        st(|s| s.quality.current.texture_streaming)
+    }
+
+    pub fn set_streaming_mipmaps_active(on: bool) {
+        change(|q| q.texture_streaming = on);
+    }
+
+    /// What streamed textures may keep on the GPU, megabytes (512 unless set): over it, the
+    /// textures holding the most give up their finest levels, those out of view first.
+    #[property]
+    pub fn streaming_mipmaps_memory_budget() -> f64 {
+        st(|s| s.quality.current.streaming_budget_mb)
+    }
+
+    pub fn set_streaming_mipmaps_memory_budget(mb: f64) {
+        change(|q| q.streaming_budget_mb = mb.max(1.0));
+    }
+
+    /// Streamed levels this many finer (positive) or coarser (negative) than a texel a pixel.
+    #[property]
+    pub fn streaming_mip_bias() -> f64 {
+        st(|s| s.quality.current.streaming_mip_bias)
+    }
+
+    pub fn set_streaming_mip_bias(bias: f64) {
+        change(|q| q.streaming_mip_bias = bias);
     }
 
     /// The sun's shadow cascades: 1, 2 or 4.
