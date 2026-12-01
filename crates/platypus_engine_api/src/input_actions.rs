@@ -28,6 +28,7 @@
 //! down and `canceled` as it comes up. A value or vector starts when it leaves zero, performs each
 //! frame it changes, and is canceled when it returns to zero.
 
+use crate::input_interaction::{Interaction, Tracker};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -85,10 +86,31 @@ struct Binding {
     shape: &'static str,
     parts: BTreeMap<String, String>,
     scale: f64,
+    /// Controls that must be held for the binding to read at all (a chord: `key:ShiftLeft` with
+    /// `key:KeyS`); each may list alternatives, `key:ShiftLeft|key:ShiftRight`.
+    modifiers: Vec<String>,
 }
 
 impl Binding {
     fn parse(v: &Value) -> Result<Self, String> {
+        let mut b = Self::parse_parts(v)?;
+        b.modifiers = v["modifiers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m.as_str().map(str::to_owned))
+            .collect();
+        Ok(b)
+    }
+
+    /// Whether every modifier is held.
+    fn chord_held(&self, control: &dyn Fn(&str) -> f64) -> bool {
+        self.modifiers
+            .iter()
+            .all(|m| m.split('|').any(|p| control(p.trim()) > PRESS_POINT))
+    }
+
+    fn parse_parts(v: &Value) -> Result<Self, String> {
         let scale = v["scale"].as_f64().unwrap_or(1.0);
         let take = |names: &[&str]| -> Option<BTreeMap<String, String>> {
             names
@@ -102,6 +124,7 @@ impl Binding {
                 shape: PATH,
                 parts,
                 scale,
+                modifiers: Vec::new(),
             });
         }
         if let Some(parts) = take(&VECTOR_PARTS) {
@@ -109,6 +132,7 @@ impl Binding {
                 shape: "vector2",
                 parts,
                 scale,
+                modifiers: Vec::new(),
             });
         }
         if let Some(parts) = take(&AXIS_PARTS) {
@@ -116,6 +140,7 @@ impl Binding {
                 shape: "axis",
                 parts,
                 scale,
+                modifiers: Vec::new(),
             });
         }
         Err(format!(
@@ -131,6 +156,9 @@ impl Binding {
         }
         if self.scale != 1.0 {
             o.insert("scale".into(), json!(self.scale));
+        }
+        if !self.modifiers.is_empty() {
+            o.insert("modifiers".into(), json!(self.modifiers));
         }
         Value::Object(o)
     }
@@ -151,6 +179,9 @@ struct Action {
     started: Listeners<()>,
     performed: Listeners<()>,
     canceled: Listeners<()>,
+    /// How a button's press becomes the action (`press` unless the file says).
+    interaction: Interaction,
+    tracker: Tracker,
 }
 
 impl Action {
@@ -166,6 +197,9 @@ impl Action {
         let mut best = [0.0, 0.0];
         let mut best_len = 0.0;
         for (i, b) in self.bindings.iter().enumerate() {
+            if !b.chord_held(control) {
+                continue;
+            }
             let at = |part: &str| self.path(i, part).map_or(0.0, control);
             let v = match b.shape {
                 "axis" => [(at("positive") - at("negative")) * b.scale, 0.0],
@@ -275,6 +309,8 @@ pub fn load(text: &str) -> Result<(), String> {
                 .flatten()
                 .map(Binding::parse)
                 .collect::<Result<Vec<_>, _>>()?;
+            let interaction = Interaction::parse(&a["interaction"])
+                .map_err(|e| format!("input actions: `{action}`: {e}"))?;
             set.actions.push(Action {
                 map: m,
                 name: action.to_string(),
@@ -288,6 +324,8 @@ pub fn load(text: &str) -> Result<(), String> {
                 started: Listeners::default(),
                 performed: Listeners::default(),
                 canceled: Listeners::default(),
+                interaction,
+                tracker: Tracker::default(),
             });
         }
     }
@@ -310,11 +348,15 @@ pub fn to_json() -> String {
                     .iter()
                     .filter(|a| a.map == m)
                     .map(|a| {
-                        json!({
+                        let mut o = json!({
                             "name": a.name,
                             "type": a.kind.name(),
                             "bindings": a.bindings.iter().map(Binding::to_json).collect::<Vec<_>>(),
-                        })
+                        });
+                        if let Some(i) = a.interaction.to_json() {
+                            o["interaction"] = i;
+                        }
+                        o
                     })
                     .collect();
                 json!({ "name": map.name, "actions": actions })
@@ -369,12 +411,15 @@ pub fn map_enabled(name: &str) -> bool {
 /// Reads every action for this frame and runs their listeners. Call once a frame after the input
 /// tick ([`crate::time::advance`] does).
 pub fn update() {
-    update_with(&crate::input::control);
+    update_with(
+        &crate::input::control,
+        crate::time::time_api::unscaled_delta_time(),
+    );
     finish_rebind(crate::input::pressed_controls());
 }
 
-/// [`update`] with controls read through `control` (tests).
-fn update_with(control: &dyn Fn(&str) -> f64) {
+/// [`update`] with controls read through `control` and a frame of `dt` unscaled seconds (tests).
+fn update_with(control: &dyn Fn(&str) -> f64, dt: f64) {
     let mut fire: Vec<Vec<Callback<()>>> = Vec::new();
     SET.with(|s| {
         let mut s = s.borrow_mut();
@@ -389,16 +434,19 @@ fn update_with(control: &dyn Fn(&str) -> f64) {
             a.released_now = false;
             match a.kind {
                 ActionKind::Button => {
-                    let pressed = len(now) > PRESS_POINT;
-                    if pressed && !a.pressed {
-                        a.pressed_now = true;
+                    let step = a.tracker.step(a.interaction, len(now) > PRESS_POINT, dt);
+                    a.pressed_now = step.pressed_now;
+                    a.released_now = step.released_now;
+                    a.pressed = step.pressed;
+                    if step.started {
                         fire.push(a.started.snapshot());
+                    }
+                    if step.performed {
                         fire.push(a.performed.snapshot());
-                    } else if !pressed && a.pressed {
-                        a.released_now = true;
+                    }
+                    if step.canceled {
                         fire.push(a.canceled.snapshot());
                     }
-                    a.pressed = pressed;
                 }
                 _ => {
                     let (from, to) = (len(was) > 0.0, len(now) > 0.0);
@@ -980,7 +1028,7 @@ mod tests {
 
     fn frame(held: &[(&str, f64)]) {
         let held: HashMap<String, f64> = held.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
-        update_with(&|p| held.get(p).copied().unwrap_or(0.0));
+        update_with(&|p| held.get(p).copied().unwrap_or(0.0), 1.0 / 60.0);
     }
 
     fn counter(action: u32, phase: Phase) -> Rc<Cell<u32>> {
@@ -1150,6 +1198,48 @@ mod tests {
         assert!(load(r#"{"format": "other"}"#).is_err());
         assert!(load(r#"{"format": "platypus.inputactions", "maps": [{"name": "P", "actions": [{"name": "A", "type": "nope"}]}]}"#).is_err());
         assert!(load(r#"{"format": "platypus.inputactions", "maps": [{"name": "P", "actions": [{"name": "A", "bindings": [{"up": "key:KeyW"}]}]}]}"#).is_err());
+    }
+
+    // M11-INP-10
+    #[test]
+    fn chords_need_their_modifiers_and_a_hold_performs_after_its_time() {
+        load(
+            r#"{ "format": "platypus.inputactions", "version": 1, "maps": [ { "name": "P", "actions": [
+              { "name": "Save", "type": "button", "bindings": [
+                { "path": "key:KeyS", "modifiers": ["key:ControlLeft|key:ControlRight"] } ] },
+              { "name": "Charge", "type": "button", "interaction": { "type": "hold", "duration": 0.05 },
+                "bindings": [ { "path": "key:KeyC" } ] } ] } ] }"#,
+        )
+        .unwrap();
+        let (save, charge) = (find("P/Save"), find("P/Charge"));
+        frame(&[("key:KeyS", 1.0)]);
+        assert!(!is_pressed(save), "S alone is not the chord");
+        frame(&[("key:KeyS", 1.0), ("key:ControlRight", 1.0)]);
+        assert!(pressed_this_frame(save), "either Control with S");
+        frame(&[]);
+        // Frames of 1/60 s: 0.05 s has passed by the fourth, and the hold performs then.
+        let performed = counter(charge, Phase::Performed);
+        frame(&[("key:KeyC", 1.0)]);
+        frame(&[("key:KeyC", 1.0)]);
+        assert!(!is_pressed(charge) && performed.get() == 0);
+        frame(&[("key:KeyC", 1.0)]);
+        frame(&[("key:KeyC", 1.0)]);
+        assert!(
+            is_pressed(charge) && performed.get() == 1,
+            "performed once, held since"
+        );
+        frame(&[]);
+        assert!(released_this_frame(charge));
+        // The file keeps both.
+        let text = to_json();
+        assert!(
+            text.contains(r#""modifiers":["key:ControlLeft|key:ControlRight"]"#),
+            "{text}"
+        );
+        assert!(
+            text.contains(r#""interaction":{"duration":0.05,"type":"hold"}"#),
+            "{text}"
+        );
     }
 
     // M11-INP-08: the engine's controls read the input state the host reports.

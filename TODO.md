@@ -2303,7 +2303,12 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   bound to `key:`, `mouse:` and `pad:` controls; 1D axis and 2D vector composites, sticks with a radial dead zone,
   `scale` (-1 inverts); maps switched on and off; `started` / `performed` / `canceled` listeners; `isPressed`,
   `wasPressedThisFrame`, `readValue`, `readVector2` (`M11-INP-01..03`, `M11-INP-08`)
-- [ ] Modifiers and interactions (hold, double tap, chords such as Shift+key)
+- [x] Modifiers and interactions: a binding's `modifiers` (a chord such as Ctrl+R; alternatives with `|`), a button
+  action's `interaction` (`press`, `hold`, `tap`, `multiTap` / `doubleTap`, unscaled time;
+  `platypus_engine_api/src/input_interaction.rs`), both kept by `toJSON`; `examples/input-actions` dashes on a double tap
+  and respawns on a held Ctrl+R (`M11-INP-09..10`)
+- [ ] Interactions for value / vector actions (a stick flick), modifiers in the rebinding menu, and a plain binding that
+  steps aside while its chord is held (Unity's `ignoreOtherBindings`)
 - [x] Rebinding at run time (`rebind`, interactive `startRebind`, Escape cancels), saved as text for `PlayerPrefs`
   (`saveOverrides` / `loadOverrides`); conflicts reported per map (`M11-INP-04..05`)
 - [x] An input actions file (JSON, `format: "platypus.inputactions"`) the editor can edit later; `toJSON` round-trips

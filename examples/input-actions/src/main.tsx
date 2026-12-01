@@ -4,7 +4,9 @@
 // Input actions: a ball you roll and jump with actions instead of keys, and a menu (Tab) where
 // every binding can be changed: click a binding, then press the key or pad button you want
 // (Escape cancels). The choices are kept in PlayerPrefs, and the prompts at the bottom name the
-// buttons of whatever you used last (keyboard, Xbox or PlayStation pad).
+// buttons of whatever you used last (keyboard, Xbox or PlayStation pad). Two actions use
+// interactions: a double tap of Shift dashes, and Ctrl+R (a chord: R with Control as its
+// modifier) held for 0.6 s puts the ball back in the middle.
 
 // The actions file, as the editor will one day write it (JSON: bindings of different shapes).
 const ACTIONS = `{
@@ -17,7 +19,11 @@ const ACTIONS = `{
         { "path": "pad:LeftStick" } ] },
       { "name": "Jump", "type": "button", "bindings": [ { "path": "key:Space" }, { "path": "pad:South" } ] },
       { "name": "Boost", "type": "button", "bindings": [ { "path": "key:ShiftLeft" }, { "path": "pad:RightTrigger" } ] },
-      { "name": "Menu", "type": "button", "bindings": [ { "path": "key:Tab" }, { "path": "pad:Start" } ] } ] },
+      { "name": "Menu", "type": "button", "bindings": [ { "path": "key:Tab" }, { "path": "pad:Start" } ] },
+      { "name": "Dash", "type": "button", "interaction": "doubleTap",
+        "bindings": [ { "path": "key:ShiftLeft" }, { "path": "pad:West" } ] },
+      { "name": "Respawn", "type": "button", "interaction": { "type": "hold", "duration": 0.6 },
+        "bindings": [ { "path": "key:KeyR", "modifiers": ["key:ControlLeft|key:ControlRight"] }, { "path": "pad:Select" } ] } ] },
     { "name": "UI", "enabled": false, "actions": [
       { "name": "Close", "type": "button", "bindings": [ { "path": "key:Escape" }, { "path": "pad:East" } ] } ] }
   ]
@@ -55,6 +61,31 @@ class Roller extends Component {
       if (!ui.menu && this.body && Math.abs(this.body.velocity.y) < 0.05) {
         this.body.addForce(new Vector3(0, 6, 0), ForceMode.Impulse);
       }
+    });
+    // Interactions: a double tap of Boost dashes; Ctrl+R (a chord) held 0.6 s puts the ball back.
+    InputActions.find("Player/Dash").onPerformed(() => {
+      if (ui.menu || !this.body) return;
+      const v = this.move.readVector2();
+      const dir = v.magnitude > 0.1 ? new Vector3(v.x, 0, -v.y).normalized : new Vector3(0, 0, -1);
+      this.body.addForce(dir.scale(7), ForceMode.Impulse);
+      ui.message = "dash";
+      refresh();
+    });
+    const respawn = InputActions.find("Player/Respawn");
+    respawn.onStarted(() => {
+      ui.message = "keep holding to respawn";
+      refresh();
+    });
+    respawn.onCanceled(() => {
+      if (!respawn.isPressed) ui.message = "";
+      refresh();
+    });
+    respawn.onPerformed(() => {
+      if (!this.body) return;
+      this.body.gameObject.transform.position = new Vector3(0, 1, 0);
+      this.body.velocity = Vector3.zero;
+      ui.message = "respawned";
+      refresh();
     });
     InputActions.find("Player/Menu").onPerformed(() => openMenu(true));
     InputActions.find("UI/Close").onPerformed(() => {
@@ -160,8 +191,9 @@ function Hud() {
   };
   return (
     <box style={{ width: "100%", height: "100%" }}>
-      <box style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 8, backgroundColor: "rgba(10,14,20,0.75)" }}>
-        <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`${name("Player/Jump")} jump  ·  ${name("Player/Boost")} boost  ·  ${name("Player/Menu")} bindings  ·  last used: ${InputActions.lastDevice}`}</text>
+      <box style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 8, backgroundColor: "rgba(10,14,20,0.75)", flexDirection: "column", gap: 4 }}>
+        <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`${name("Player/Jump")} jump  ·  ${name("Player/Boost")} boost (twice: dash)  ·  hold Ctrl+${name("Player/Respawn")} respawn  ·  ${name("Player/Menu")} bindings  ·  last used: ${InputActions.lastDevice}`}</text>
+        {!ui.menu && ui.message !== "" && <text style={{ color: "#f0c674", fontSize: 13 }}>{ui.message}</text>}
       </box>
       {ui.menu && (
         <box style={{ position: "absolute", left: "50%", top: 60, marginLeft: -300, width: 600, padding: 18, borderRadius: 12, backgroundColor: "rgba(16,22,32,0.94)", flexDirection: "column", gap: 10 }}>

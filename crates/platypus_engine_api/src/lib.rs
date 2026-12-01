@@ -29,6 +29,7 @@ pub mod event_list;
 pub mod gizmos;
 pub mod input;
 pub mod input_actions;
+mod input_interaction;
 pub mod layers;
 pub mod lightmapping;
 pub mod loading;
