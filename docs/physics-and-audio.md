@@ -149,9 +149,17 @@ music.setVolume(0.2, 1.5);
 - `audio.setListener(position, rotation)`, `audio.setMasterVolume(volume, fade)`.
 
 `audio.load` sends `audio.load id src stream`. `load_sound` in `main.rs` reads the file through the
-asset file system (`platypus_core::read_asset`: packs or the game folder, relative paths, no `..`) or decodes a `data:` URL, then
-hands the bytes to `Mixer::load`. Static sounds are decoded up front; `stream: true` decodes
-while playing and is read in windows (`Vfs::open_range` -> `Mixer::load_stream`), never whole.
+asset file system (`platypus_core::read_asset`: packs or the game folder, relative paths, no `..`) or decodes a `data:` URL.
+A static (non-streamed) clip is read and decoded on the worker pool (`platypus_jobs::Background`, `Mixer::load_background`,
+`platypus_audio/src/decode.rs`), not on the game thread. Ops that need a clip still decoding wait in order: its `play`, then
+`set` / `pause` / `resume` / `stop` / `seek` on that playback. They run when the clip arrives, in `Audio::poll`, which the app
+calls each frame with `Mixer::take_loaded()`. A clip that fails to read or decode, or is unloaded while decoding, ends its waiting
+playbacks, so scripts get `ended`. Each `audio.load` is a `sound:<id>` key in the load counter (`Assets.pending`), ended when the
+host has the clip ready (`sound_loaded` in `platypus_engine_api::audio`).
+
+`stream: true` decodes while playing and is read in windows (`Vfs::open_range` -> `Mixer::load_stream`), never whole. Streamed
+sounds, hot reloads of sound files and screenshot, bench and headless runs (`world_view::loads::blocking()`) still load in turn,
+through `Mixer::load`.
 
 ## Components on GameObjects (M5.a2)
 

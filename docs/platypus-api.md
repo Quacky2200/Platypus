@@ -119,7 +119,7 @@ load screen can show how far they are. Scripts read it through `Assets`:
 - `whenAllLoaded()` returns a promise that resolves once nothing is loading. It never rejects; check `failedLoads` for failures.
 
 Counted: texture files (`Texture.load`; a texture freed while it loads drops out), models (`Model.load`), and scene and prefab file
-requests (`SceneManager.loadSceneAsync`, `Prefab.load`, `DataAssets.load`). Audio is not counted yet.
+requests (`SceneManager.loadSceneAsync`, `Prefab.load`, `DataAssets.load`), and audio clips (each `audio.load` counts as a `sound:<id>` load until the host has the clip decoded and ready).
 
 ```ts
 function LoadBar() {
