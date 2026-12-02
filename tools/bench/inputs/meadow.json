@@ -1,0 +1,7 @@
+{
+  "warmup": 30,
+  "segments": [
+    { "name": "breeze", "frames": 60 },
+    { "name": "gale", "frames": 60, "input": [{ "frame": 0, "kind": "key", "code": "Digit3", "hold": 2 }] }
+  ]
+}

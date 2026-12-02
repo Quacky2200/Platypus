@@ -47,6 +47,7 @@ impl PropertyKind {
 pub const BUILTINS: &[(&str, &str)] = &[
     ("water", include_str!("builtin/water.wgsl")),
     ("terrain", include_str!("builtin/terrain.wgsl")),
+    ("grass", include_str!("builtin/grass.wgsl")),
 ];
 
 /// The source of the engine's shader at `path` (`builtin:water`), none for a game file.
@@ -378,5 +379,8 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         let terrain = shader_info(builtin("builtin:terrain").unwrap(), "terrain").unwrap();
         let names: Vec<&str> = terrain.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["sand", "grass", "rock", "snow", "levels", "detail"]);
+        let grass = shader_info(builtin("builtin:grass").unwrap(), "grass").unwrap();
+        let names: Vec<&str> = grass.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["root", "tip", "wind", "fade"]);
     }
 }

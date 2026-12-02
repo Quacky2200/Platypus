@@ -46,6 +46,7 @@ mod effects;
 )]
 #[allow(clippy::possible_missing_else)] // the snippets are one-liners, not formatted
 mod generated;
+mod grass;
 #[cfg(test)]
 mod ik_tests;
 mod light_meter;
@@ -186,6 +187,7 @@ pub fn manifests() -> Vec<String> {
     all.push(vertex_animation::vertex_animation_api::MANIFEST.to_json());
     all.push(water::water_core_api::MANIFEST.to_json());
     all.push(terrain::terrain_core_api::MANIFEST.to_json());
+    all.push(grass::grass_core_api::MANIFEST.to_json());
     all
 }
 
