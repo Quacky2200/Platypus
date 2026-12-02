@@ -114,6 +114,34 @@ The dialog can also be shown again for any saved report, without a game (`--plai
 build/release/platypus-app.exe --crash-report "C:\Users\you\AppData\Roaming\<company>\<title>\crash-1793151215.txt"
 ```
 
+## Sending reports
+
+A game can offer to send its crash reports to a server of its own. In `project.json`:
+
+```json
+"crashReports": { "url": "https://crash.example.com/report" }
+```
+
+Only `http:` and `https:` URLs count. Anything else (a missing `url`, a `file:` URL, a blank string) leaves the button out.
+
+With a URL, the crash dialog shows a **Send report** button. It does nothing until the player clicks it. Then it POSTs JSON
+(`Content-Type: application/json`, 15 second timeout) to the URL:
+
+```json
+{ "game": "Fox Run", "reason": "A null pointer in compiled TypeScript", "report": "Platypus crash report\n..." }
+```
+
+The dialog shows *Sending*, then *sent*, or *could not send (try again)*, and the player can click again. Nothing is ever sent
+automatically.
+
+A server needs to accept that POST and answer with any 2xx status. Any other status, a timeout or a connection error counts as
+a failure.
+
+- The plain fallback dialog has no Send button.
+- A host built without networking (`--no-default-features`, so no `webrtc` feature) shows no button, even with a URL.
+- `report` holds what the report file holds: the game, the reason, the time, the log's path, the registers, code bytes and
+  stack. The game's privacy policy should cover that. The log's path can name the player's user folder.
+
 ## When no dialog shows
 
 - **Screenshot and bench runs** (`--screenshot`, `--bench`): nobody is watching, so the report is saved (in the temp
@@ -184,6 +212,7 @@ CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --release -p platypus_a
 |---|---|
 | `--crash-report <file>` | Shows the crash dialog for a saved report, then exits (what a crashing game starts). |
 | `--plain` | With `--crash-report`: the system's plain dialog only. |
+| `--upload <url>` | With `--crash-report`: the game's `crashReports.url`, which gives the dialog its Send report button. |
 | `--crash-dialog <folder>` | Runs the dialog's own game folder (the supervisor writes it to the temp folder); works in a packaged exe and the editor too. Not for direct use. |
 | `PLATYPUS_CRASH_DIALOG` | Set in the dialog's process: a crash there opens no further dialog. |
 | `PLATYPUS_LOG_FILE` | The log file; the dialog's process logs into its temp folder. |

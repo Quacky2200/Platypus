@@ -520,7 +520,7 @@ from `EditorScene.fields`.
   edited as data: the type of each field comes from the value's shape.
 - **Schemas.** The hand-written kinds (physics, Camera, Animation, Animator, AudioSource, AudioListener, SplineAnimate)
   have field schemas, so they get typed editors, enum choices, reference kinds and docs like the generated ones.
-- **Add / Remove Component.** An Add Component button lists `EditorScene.componentKinds`; each component's header has
+- **Add / Remove Component.** An Add Component button lists `EditorScene.componentKinds`, sorted alphabetically, with a filter field to type into; each component's header has
   a Remove button. Both are undoable.
 
 ## Project Settings ([ProjectSettings.tsx](../editor/src/ProjectSettings.tsx))

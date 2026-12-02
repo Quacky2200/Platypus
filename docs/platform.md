@@ -131,14 +131,18 @@ way and then exits with code 3.
 3. The process starts `<exe> --crash-report <file> [--plain]` with no stdio and dies. The dialog never runs in the broken
    process (`crash_dialog.rs`).
 4. That supervisor process writes a small game folder to the temp folder: `project.json` and `build/game.pbundle`, whose
-   source is the constants `GAME`, `REASON`, `DETAILS` and `REPORT_PATH` followed by `crash_dialog.tsx`. It runs the folder
+   source is the constants `GAME`, `REASON`, `DETAILS`, `REPORT_PATH` and `UPLOAD_URL`, then `sendReport`, then
+   `crash_dialog.tsx` (`dialog_source`). The crashed process passes the game's `crashReports.url` as `--upload <url>`;
+   `UPLOAD_URL` is that URL, or "" with none. `sendReport` is `crash_send.tsx` (a JSON `POST` of `{ game, reason, report }`
+   through `fetch`, 15 s timeout) when the `webrtc` feature links web-ui's networking, else a stub that reports failure. The
+   dialog shows its Send report button only with a non-empty `UPLOAD_URL`, and sends only on the player's click. It runs the folder
    with `<exe> --crash-dialog <folder>`, with `PLATYPUS_CRASH_DIALOG=1` (so a crash inside it opens no dialog) and
    `PLATYPUS_LOG_FILE` in that folder. `--crash-dialog` runs the folder even from a packaged exe or the editor.
 5. The dialog's exit code decides: 0 closes, 10 opens the report's folder (`explorer /select`). Any other ending (it
    crashed, there is no GPU) or `--plain` shows the system's message box instead: `MessageBoxW` on Windows (Yes opens the
    folder), stderr elsewhere. The folder is removed afterwards.
 
-Tests: `M9-API-917` (`--crash-dialog <folder>` parses), `M9-API-918` (the dialog reads a report's game and reason), `M9-API-919` (`crates/platypus_app/tests/crash_report.rs`: a fault in compiled code writes a report naming the function).
+Tests: `M9-API-917` (`--crash-dialog <folder>` parses), `M9-API-918` (the dialog reads a report's game and reason), `M9-API-919` (`crates/platypus_app/tests/crash_report.rs`: a fault in compiled code writes a report naming the function), `M11-CRS-01` (`crashReports.url` must be http or https), `M11-CRS-02` (no URL: the stub says it could not send), `M11-CRS-03` (`sendReport` posts the report as JSON to a local server).
 
 ## Vsync and the frame cap
 

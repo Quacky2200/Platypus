@@ -116,6 +116,7 @@ A leading `//` comment line is allowed; otherwise plain JSON.
 | `prebuild` | none | a command run in the game folder before compiling (`cmd /C` on Windows, `sh -c` elsewhere), e.g. to write generated sources (`md-reader`: `bun gen-docs.ts`); a failing command stops the build; `--no-prebuild` skips it |
 | `layers`, `quality`, `display` | none | layer names, quality levels and default, window mode and size (as before in `platypus`) |
 | `fps`, `runInBackground` | on / false | FPS counter, `Application.runInBackground` |
+| `crashReports` | none | `{ "url": "https://..." }`: the crash dialog's Send report button POSTs the report there as JSON, only when the player clicks; only `http:` / `https:` URLs count ([crashes.md](crashes.md#sending-reports)) |
 | `blending` | `srgb` | how translucent UI colours combine: `srgb` (as browsers) or `linear` (light-correct, the engine's earlier look); an unknown value warns and means `srgb`; not written back when `srgb` (web-ui `docs/rendering.md`) |
 | `theme` | `system` | which theme `prefers-color-scheme` matches: `system` (the system's light/dark preference, followed live) or `light` / `dark` (forced, on every platform and every window); an unknown value warns and means `system`; not written back when `system` ([platform.md](platform.md#system-theme)) |
 | `videoSettingsPrompt` | off | ask the player once for window mode, resolution, vsync and quality before the window opens ([platform.md](platform.md#startup-video-settings-prompt)) |
