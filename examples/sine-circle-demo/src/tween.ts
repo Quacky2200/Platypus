@@ -6,23 +6,16 @@
 
 export type Easing = (t: number) => number;
 
-/** A CSS cubic-bezier easing curve, solved by bisection on x. */
+/** The original's `CubicBezierLerp` (MiniGameEngine's Utils.vb): the curve through (0,0),
+ * (x1,y1), (x2,y2), (1,1) taken at parameter `t` for both x and y, then blended by `t`. It
+ * doesn't solve for x as CSS does, so its ease-in keeps moving the whole way (0.58 at half
+ * time, where CSS's waits at 0.32 and then dashes). */
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Easing {
-  const bx = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
-  const by = (s: number) => 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
-  return (t) => {
-    let lo = 0;
-    let hi = 1;
-    for (let i = 0; i < 40; i++) {
-      const mid = (lo + hi) / 2;
-      if (bx(mid) < t) lo = mid;
-      else hi = mid;
-    }
-    return by((lo + hi) / 2);
-  };
+  const b = (p1: number, p2: number, t: number) => 3 * (1 - t) * (1 - t) * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t;
+  return (t) => (1 - t) * b(x1, x2, t) + t * b(y1, y2, t);
 }
 
-/** The easings the original used (W3C CSS curves). */
+/** The easings the original used (its W3C CSS control points, eased its way). */
 export const Easings = {
   linear: (t: number) => t,
   easeIn: cubicBezier(0.42, 0, 1, 1),
