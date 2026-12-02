@@ -275,6 +275,14 @@ Ease names (Penner's curves): `linear`, `inQuad`, `outQuad` (the default), `inOu
 `examples/tweens` shows the twelve curves side by side, a pop-and-spin on Space and a counter on real time (P pauses time).
 Tests `M11-TWN-*`.
 
+### Coroutine waits, `EventBus` and `Pool`
+
+- `Time.wait(seconds)` (game time, stretched by `timeScale`, held at 0), `Time.waitRealtime(seconds)` and `Time.nextFrame()` return promises, resolved in `time::advance` after the tweens. A reload drops pending waits. See [input-and-events.md](input-and-events.md#coroutine-waits); `M11-WAIT-01`.
+- `EventBus` (`event_bus.rs`): `on(name, fn)` gives a token, `once`, `off(token)`, `emit(name, data?)` gives how many heard it (data is a string), `listenerCount(name)`, `sent(name)`. See [input-and-events.md](input-and-events.md#event-bus); `M11-BUS-01`.
+- `Pool` (`platypus_scenes::pool`): `get(prefab)`, `release(go)`, `prewarm(prefab, n)`, `freeCount(prefab)`. See [scene-and-objects.md](scene-and-objects.md#pools); `M11-POL-01`.
+
+`examples/fountain` uses all three: a prewarmed prefab ball, waves fired from an `async` loop, a shot counter over `EventBus`, and P pauses time.
+
 ### Rewindable physics
 
 `Physics.snapshot()` returns a number for a copy of the world in memory (`crates/platypus_physics/src/rewind.rs`: every body's

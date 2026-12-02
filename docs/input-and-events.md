@@ -267,6 +267,33 @@ face buttons what the device last used shows (`A` on Xbox, `Cross` on PlayStatio
 PlayStation, and keyboard players see Xbox names). `action.bindingDisplayName(binding, part)` does it for a binding.
 `InputActions.lastDevice` is `"keyboard"`, `"mouse"`, `"xbox"`, `"playstation"` or `"gamepad"`, for choosing prompt icons.
 
+## Coroutine waits
+
+`Time.wait(seconds)`, `Time.waitRealtime(seconds)` and `Time.nextFrame()` (`platypus_engine_api::time`) return promises, so an `async` method reads like a Unity coroutine:
+
+```ts
+async fire() { while (this.running) { this.shoot(); await Time.wait(0.6); } }
+```
+
+- `wait` resolves once that much game time has passed. It is stretched by `Time.timeScale` and held while the scale is 0.
+- `waitRealtime` counts real time, so it runs while the game is paused. `nextFrame` resolves as the next frame starts.
+- Waits resolve in `time::advance`, after the tweens (`resolve_waits`). Their continuations run with the microtasks, before `onUpdate`.
+- A code reload drops pending waits (`clear_waits`); the clock keeps running. `setTimeout` and `setInterval` stay on the wall clock.
+
+Tests `M11-WAIT-01`; `examples/fountain`.
+
+## Event bus
+
+`EventBus` (`platypus_engine_api::event_bus`) is a game-wide message board for parts of a game that should not know each other.
+
+- `on(name, fn)` calls `fn(data)` each time `name` goes out and returns a token. `once` hears one event, then stops.
+- `off(token)` stops a listener. It gives false when the token is unknown or a `once` listener already heard its event.
+- `emit(name, data?)` sends `name` at once and returns how many listeners heard it. `data` is a string; use JSON for anything structured.
+- `listenerCount(name)` counts listeners. `sent(name)` counts the emits.
+- Listeners run outside the bus's state, so a listener may listen, stop or emit.
+
+Tests `M11-BUS-01`; `examples/fountain` counts shots over it.
+
 ## UI scale
 
 Screen UI is laid out in UI pixels and drawn bigger or smaller (s&box's ScreenPanel scaling), so a design for one

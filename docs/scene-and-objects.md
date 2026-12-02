@@ -480,6 +480,18 @@ Limits: no loading by GUID; a changed data file is not hot reloaded; a script ho
 path cache; `DataAssets.toJSON` of a loaded data asset gives `""` (its object is `HideAndDontSave`). Tests `M11-DAT-01`,
 `M11-DAT-02`; `examples/data-assets` (weapons and enemies in `data/*.json`) is the manual check.
 
+## Pools
+
+`Pool` (`platypus_scenes::pool`) reuses copies of a prefab instead of making and destroying them.
+
+- `Pool.get(prefab)` gives a switched-on copy: one released before, else a new `instantiate`.
+- `Pool.release(go)` switches the copy off (`onDisable` runs) and keeps it. It gives false when the object is not from a pool or is already back.
+- `Pool.prewarm(prefab, n)` makes copies until `n` wait, so the first `get`s do not build them mid-game. `Pool.freeCount(prefab)` counts those waiting.
+- A waiting copy that was destroyed meanwhile is skipped.
+- The caller places the copy and resets what needs it, such as a body's velocity.
+
+Tests `M11-POL-01`; `examples/fountain` (a prefab ball, 40 prewarmed).
+
 ## Save games
 
 `SaveGame` writes the loaded scenes (as `Scene.toJSON` gives them) and a data string of the game's into a slot file, and loads
