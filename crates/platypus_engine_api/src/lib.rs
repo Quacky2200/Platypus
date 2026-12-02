@@ -44,6 +44,7 @@ pub mod steam;
 pub mod steam_events;
 pub mod steam_memory;
 pub mod time;
+pub mod tween;
 pub mod ui_inspector;
 pub mod ui_resources;
 pub mod ui_scale;
@@ -80,6 +81,7 @@ pub fn manifests() -> Vec<String> {
         clock::time_until_api::MANIFEST.to_json(),
         input::input_api::MANIFEST.to_json(),
         input_actions::input_actions_api::MANIFEST.to_json(),
+        tween::tween_api::MANIFEST.to_json(),
         input_actions::input_action_api::MANIFEST.to_json(),
         gizmos::gizmos_api::MANIFEST.to_json(),
         camera::camera_api::MANIFEST.to_json(),

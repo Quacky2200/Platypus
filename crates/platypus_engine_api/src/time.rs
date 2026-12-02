@@ -47,6 +47,9 @@ pub fn advance(unscaled_dt: f64) {
     // actions read it.
     crate::input::tick();
     crate::input_actions::update();
+    // Tweens move their objects before the frame's `onUpdate` sees them.
+    let t = state();
+    crate::tween::update(t.delta_time, t.unscaled_delta_time);
 }
 
 pub fn state() -> TimeState {

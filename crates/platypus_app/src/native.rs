@@ -766,6 +766,7 @@ impl Native {
         ));
         platypus_engine_api::input::reset();
         platypus_engine_api::input_actions::reset();
+        platypus_engine_api::tween::reset();
         platypus_engine_api::assets::reset();
         platypus_engine_api::app::reset();
         platypus_engine_api::screen::reset();
@@ -876,6 +877,7 @@ impl Native {
         ));
         platypus_engine_api::input::reset();
         platypus_engine_api::input_actions::reset();
+        platypus_engine_api::tween::reset();
         platypus_engine_api::assets::reset();
         platypus_engine_api::app::reset();
         platypus_engine_api::screen::reset();
