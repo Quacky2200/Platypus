@@ -244,7 +244,7 @@ has Dash (double tap Left Shift or pad West) and Respawn (Ctrl+R held 0.6 s, or 
 `input::tick()` (`time::advance` calls `input_actions::update()`), every enabled action takes the binding pushed furthest. A button is
 pressed past 0.5. `onStarted`, `onPerformed` and `onCanceled` take a callback and give a token for `off(token)`: a button starts
 and performs as it goes down and cancels as it comes up; a value or vector starts when it leaves zero, performs each frame it
-changes, and cancels when it returns to zero.
+changes, and cancels when it returns to zero. Tweens run next in `time::advance` (after the input actions, before scripts' `onUpdate`; see [platypus-api.md](platypus-api.md#tweens)).
 
 **Maps.** `enableMap(name)`, `disableMap(name)` and `isMapEnabled(name)`. Disabling a map while one of its actions is held releases it.
 

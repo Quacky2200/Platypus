@@ -251,6 +251,30 @@ puts the 18 classes into `platypus_kinds` for scene files and `instantiate`).
 0 = free). `setActive(root, on)` goes limp or back to kinematic, `isActive`, `restore` and `remove` finish the set.
 Details in [physics-and-audio.md](physics-and-audio.md#ragdolls).
 
+### Tweens
+
+`Tween` (`crates/platypus_engine_api/src/tween.rs`, DOTween in small) eases things from where they are to where they should be.
+Static calls: `Tween.move(go, to, seconds, ease?)` (world position), `moveLocal`, `rotate(go, toQuaternion, ...)` (world),
+`rotateLocal`, `scale(go, toLocalScale, ...)`, `value(from, to, seconds, onUpdate(v), ease?)` for any number, `killAll(go?)`
+(no object: all tweens), `count()` and `evaluate(ease, t)`.
+
+Each call gives a handle. Chain `delay(s)`, `ease(name)`, `loops(count, "restart" | "yoyo")` (-1 loops for ever), `unscaled()`
+and `onComplete(fn)`. Then `pause()`, `play()` and `kill()` control it, and `active` and `progress` read it. `onComplete` is not
+called when a tween is killed.
+
+Ease names (Penner's curves): `linear`, `inQuad`, `outQuad` (the default), `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`,
+`inSine`, `outSine`, `inOutSine`, `inExpo`, `outExpo`, `inOutExpo`, `inBack`, `outBack`, `inOutBack`, `outElastic`, `outBounce`.
+
+- A tween starts from the value it finds when its delay ends, so an object moved during the delay starts from there.
+- Rotations slerp, and stop at the target for curves that overshoot.
+- A yoyo with an even count ends back at the start.
+- A tween whose object is destroyed ends quietly.
+- Tweens run once a frame in `time::advance`, after the input actions and before scripts' `onUpdate`. They use scaled time
+  unless `unscaled()` is set, so an `unscaled()` tween plays while `Time.timeScale` is 0.
+
+`examples/tweens` shows the twelve curves side by side, a pop-and-spin on Space and a counter on real time (P pauses time).
+Tests `M11-TWN-*`.
+
 ### Rewindable physics
 
 `Physics.snapshot()` returns a number for a copy of the world in memory (`crates/platypus_physics/src/rewind.rs`: every body's
