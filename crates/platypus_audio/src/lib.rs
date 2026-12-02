@@ -13,8 +13,10 @@
 //! [`Audio::poll`] reports instances that finished, so scripts can drop them.
 
 mod decode;
+pub mod dynamics;
 mod fx;
 mod live;
+mod music;
 mod offline;
 
 pub use decode::{Loaded, ReadBytes};
@@ -203,6 +205,18 @@ pub struct Audio<B: Backend = DefaultBackend> {
     decodes: decode::Decodes,
     /// Clips that arrived since the host last asked ([`Audio::take_loaded`]).
     loaded: Vec<Loaded>,
+    /// Music players (`musicCreate`).
+    music: HashMap<ScriptId, music::Music>,
+}
+
+/// What the mixer tells scripts each frame (see [`Audio::meters`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Meters {
+    /// Each music player's beats since its first section started.
+    pub music: Vec<(ScriptId, f64)>,
+    /// How far each track with the full chain (0: the master) is turned down by its
+    /// compressor and limiter, dB (0 or less).
+    pub reduction: Vec<(ScriptId, f32)>,
 }
 
 impl Audio<DefaultBackend> {
@@ -234,6 +248,7 @@ where
             max_cutoff: 19_500.0,
             decodes: decode::Decodes::default(),
             loaded: Vec::new(),
+            music: HashMap::new(),
         })
     }
 
@@ -660,9 +675,82 @@ where
                     Tween::default(),
                 );
             }
+            // `compressor track [threshold ratio attack release makeup]` (track 0: the master)
+            "compressor" => {
+                let [threshold_db, ratio, attack, release, makeup_db] = a.floats::<5>(1)?;
+                self.dynamics(a.id(0)?)?
+                    .set_compressor(dynamics::Compressor {
+                        threshold_db,
+                        ratio,
+                        attack,
+                        release,
+                        makeup_db,
+                    });
+            }
+            // `limiter track ceiling|null release`
+            "limiter" => {
+                let release = a.opt_num(2).unwrap_or(0.05);
+                self.dynamics(a.id(0)?)?.set_limiter(a.opt_num(1), release);
+            }
+            "musicCreate" => {
+                let bpm = f64::from(a.num(1)?);
+                let beats = a.opt_num(2).unwrap_or(4.0).max(1.0) as u64;
+                self.music_create(a.id(0)?, bpm, beats, a.opt_id(3))?;
+            }
+            "musicPlay" => {
+                let stems = a
+                    .list(2)
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(|s| match s {
+                        Value::Array(s) => {
+                            let s = Args(s);
+                            Some((s.str(0).ok()?.to_owned(), s.id(1).ok()?, s.num(2).ok()?))
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                let at = a.opt_num(3).unwrap_or(2.0) as u8;
+                let fade = f64::from(a.opt_num(4).unwrap_or(0.0));
+                self.music_play(a.id(0)?, &stems, at, fade)?;
+            }
+            "musicStem" => {
+                let fade = f64::from(a.opt_num(3).unwrap_or(0.0));
+                self.music_stem(a.id(0)?, a.str(1)?, a.num(2)?, fade)?;
+            }
+            "musicStop" => {
+                let at = a.opt_num(1).unwrap_or(0.0) as u8;
+                let fade = f64::from(a.opt_num(2).unwrap_or(0.0));
+                self.music_stop(a.id(0)?, at, fade)?;
+            }
+            "musicRemove" => self.music_remove(a.id(0)?),
             other => return Err(format!("unknown audio op `{other}`")),
         }
         Ok(())
+    }
+
+    /// The compressor and limiter of track `id` (0: the master), which needs the full chain.
+    fn dynamics(&self, id: ScriptId) -> Result<&dynamics::DynamicsHandle, String> {
+        match self.fx.get(&id).and_then(Fx::dynamics) {
+            Some(d) => Ok(d),
+            None if id == 0 || self.tracks.contains_key(&id) => {
+                Err(format!("track {id} was made without effects"))
+            }
+            None => Err(format!("no bus or emitter {id}")),
+        }
+    }
+
+    /// What scripts read back each frame: the music players' beats and how far each track's
+    /// compressor and limiter turn it down.
+    pub fn meters(&self) -> Meters {
+        Meters {
+            music: self.music_beats(),
+            reduction: self
+                .fx
+                .iter()
+                .filter_map(|(&id, fx)| fx.dynamics().map(|d| (id, d.reduction_db())))
+                .collect(),
+        }
     }
 
     fn listener_mut(&mut self) -> Result<&mut ListenerHandle, String> {
@@ -820,6 +908,8 @@ pub trait Mixer {
     fn set_muted(&mut self, muted: bool);
     /// The microphone's level, whether it runs, and its last error (see [`Audio::mic_status`]).
     fn mic_status(&self) -> (f32, bool, String);
+    /// See [`Audio::meters`].
+    fn meters(&self) -> Meters;
     /// Plays a live feed (see [`Audio::play_live`]).
     fn play_live(
         &mut self,
@@ -855,6 +945,9 @@ impl Mixer for Audio<DefaultBackend> {
     }
     fn mic_status(&self) -> (f32, bool, String) {
         Audio::mic_status(self)
+    }
+    fn meters(&self) -> Meters {
+        Audio::meters(self)
     }
     fn play_live(
         &mut self,
@@ -896,6 +989,9 @@ impl Mixer for Audio<OfflineBackend> {
     }
     fn mic_status(&self) -> (f32, bool, String) {
         Audio::mic_status(self)
+    }
+    fn meters(&self) -> Meters {
+        Audio::meters(self)
     }
     fn play_live(
         &mut self,

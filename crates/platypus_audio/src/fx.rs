@@ -49,6 +49,7 @@ pub(crate) struct Full {
     pub(crate) high: FilterHandle,
     pub(crate) reverb: ReverbHandle,
     pub(crate) echo: DelayHandle,
+    pub(crate) dynamics: crate::dynamics::DynamicsHandle,
 }
 
 /// The echo's repeat time in seconds: a cave's slap.
@@ -82,7 +83,14 @@ macro_rules! add_fx {
                 let reverb = $builder
                     .add_effect(kira::effect::reverb::ReverbBuilder::new().mix(kira::Mix::DRY));
                 let echo = $builder.add_effect(crate::fx::echo_builder());
-                crate::fx::Full { high, reverb, echo }
+                // Last, so the reverb's and echo's tails are held under the ceiling too.
+                let dynamics = $builder.add_effect(crate::dynamics::DynamicsBuilder);
+                crate::fx::Full {
+                    high,
+                    reverb,
+                    echo,
+                    dynamics,
+                }
             });
             Some(crate::fx::Fx::new(low, full, max_cutoff))
         }
@@ -98,6 +106,11 @@ pub(crate) fn echo_builder() -> DelayBuilder {
 }
 
 impl Fx {
+    /// The compressor and limiter of a full chain.
+    pub(crate) fn dynamics(&self) -> Option<&crate::dynamics::DynamicsHandle> {
+        self.full.as_ref().map(|f| &f.dynamics)
+    }
+
     pub(crate) fn set_max_cutoff(&mut self, max: f64) {
         self.max_cutoff = max;
     }

@@ -67,6 +67,12 @@ impl App {
         }
     }
 
+    pub(super) fn native_music_beats(&mut self, beats: &[(u32, f64)]) {
+        if let Some(n) = self.native.as_mut() {
+            n.music_beats(&mut self.scene.scene, &mut self.ui, beats);
+        }
+    }
+
     /// What the program asked of `Application` and `PlayerPrefs`, applied. Runs after each call into the program.
     pub(super) fn native_requests(&mut self) {
         if self.native.is_none() {

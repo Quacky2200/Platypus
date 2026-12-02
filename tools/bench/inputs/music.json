@@ -1,0 +1,10 @@
+{
+  "warmup": 30,
+  "segments": [
+    { "name": "explore", "frames": 100 },
+    { "name": "layers", "frames": 30, "input": [{ "frame": 0, "kind": "key", "code": "KeyE", "hold": 2 }, { "frame": 4, "kind": "key", "code": "KeyR", "hold": 2 }] },
+    { "name": "switching", "frames": 6, "input": [{ "frame": 0, "kind": "key", "code": "Digit2", "hold": 2 }] },
+    { "name": "fight", "frames": 150 },
+    { "name": "boom", "frames": 8, "input": [{ "frame": 0, "kind": "key", "code": "Space", "hold": 2 }] }
+  ]
+}

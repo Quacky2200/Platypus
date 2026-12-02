@@ -1,0 +1,85 @@
+.page {
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.title {
+  font-size: 40px;
+  font-weight: 700;
+  color: #f2cc8f;
+}
+
+.small {
+  font-size: 13px;
+  color: #8f9bb0;
+}
+
+.label {
+  font-size: 15px;
+  color: #c8d4e4;
+}
+
+.dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background-color: #3a4456;
+}
+
+.dot.first {
+  background-color: #4d5a72;
+}
+
+.dot.on {
+  background-color: #f0c674;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+}
+
+.btn {
+  padding: 10px 16px;
+  border-radius: 8px;
+  background-color: #2c3547;
+  border: 1px solid #3f4b63;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background-color: #36415a;
+}
+
+.btn.on {
+  background-color: #2a9d8f;
+  border-color: #4cc3b4;
+}
+
+.btn.waiting {
+  border-color: #f0c674;
+}
+
+.btn.stem {
+  min-width: 110px;
+  align-items: center;
+}
+
+.btn.boom {
+  background-color: #8a3b2c;
+  border-color: #c4553f;
+}
+
+.btn-text {
+  font-size: 15px;
+  color: #ffffff;
+}
+
+.meter {
+  width: 240px;
+  height: 14px;
+  border-radius: 4px;
+  background-color: #2c3547;
+}

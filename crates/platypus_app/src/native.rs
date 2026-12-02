@@ -720,6 +720,15 @@ impl Native {
         self.after_script(scene, ui);
     }
 
+    /// The music players' beats: `Music.onBeat` / `onBar` closures hear new ones.
+    pub fn music_beats(&mut self, scene: &mut Scene, ui: &mut UiTree, beats: &[(u32, f64)]) {
+        {
+            let _scope = platypus_scene::api::enter(scene);
+            platypus_engine_api::music::set_beats(beats);
+        }
+        self.after_script(scene, ui);
+    }
+
     /// Focus or pause changed: `Application.onFocusChanged` closures and the components'
     /// `onApplicationFocus` / `onApplicationPause`.
     pub fn focus_changed(

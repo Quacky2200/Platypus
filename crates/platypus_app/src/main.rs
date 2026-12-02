@@ -1447,6 +1447,8 @@ impl App {
         mixer.advance(elapsed);
         let (level, running, error) = mixer.mic_status();
         platypus_engine_api::audio::set_mic_status(f64::from(level), running, &error);
+        let meters = mixer.meters();
+        platypus_engine_api::audio::set_reduction(&meters.reduction);
         let ended = mixer.poll();
         for (id, result) in mixer.take_loaded() {
             if let Err(e) = &result {
@@ -1456,6 +1458,9 @@ impl App {
         }
         if !ended.is_empty() {
             self.native_audio_ended(&ended);
+        }
+        if !meters.music.is_empty() {
+            self.native_music_beats(&meters.music);
         }
     }
 

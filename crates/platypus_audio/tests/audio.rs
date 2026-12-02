@@ -484,3 +484,211 @@ fn a_live_feed_plays_through_a_bus_with_effects_and_stops() {
     // A missing bus is an error, not a hang.
     assert!(a.play_live(21, feed, Some(99), 1.0).is_err());
 }
+
+/// The loudest sample of either channel.
+fn peak(frames: &[[f32; 2]]) -> f32 {
+    frames
+        .iter()
+        .fold(0.0f32, |m, f| m.max(f[0].abs()).max(f[1].abs()))
+}
+
+fn reduction(a: &Audio<OfflineBackend>, track: u32) -> f32 {
+    a.meters()
+        .reduction
+        .iter()
+        .find(|(t, _)| *t == track)
+        .map_or(0.0, |r| r.1)
+}
+
+// M11-DYN-01
+#[test]
+fn a_limiter_holds_a_bus_under_its_ceiling_and_lets_go_when_removed() {
+    let mut a = audio();
+    a.load_frames(1, RATE, tone(4.0));
+    // Played at 1.5 times: 0.75 (under full scale, where the output clips) into a bus with
+    // the full chain (the playback's volume, not the bus's: a track's volume comes after its
+    // effects).
+    op(
+        &mut a,
+        "bus",
+        vec![num(5.0), Value::Null, num(1.0), num(2.0)],
+    );
+    op(
+        &mut a,
+        "play",
+        vec![num(1.0), num(1.0), num(5.0), arr(&[1.5, 1.0, 0.0, 1.0])],
+    );
+    a.backend_mut().render(400);
+    let loud = peak(&a.backend_mut().render(400));
+    assert!(loud > 0.74, "unlimited: {loud}");
+    assert_eq!(reduction(&a, 5), 0.0);
+
+    // A ceiling of -6 dB (0.501): not one sample gets past it, from the first block on.
+    op(&mut a, "limiter", vec![num(5.0), num(-6.0), num(0.05)]);
+    let limited = a.backend_mut().render(800);
+    assert!(peak(&limited) <= 0.502, "limited: {}", peak(&limited));
+    assert!(peak(&limited) > 0.49, "held at the ceiling, not below it");
+    let down = reduction(&a, 5);
+    assert!((down + 3.5).abs() < 0.2, "3.5 dB down: {down}");
+
+    // Off again: back to full level.
+    op(&mut a, "limiter", vec![num(5.0), Value::Null]);
+    a.backend_mut().render(400);
+    assert!(peak(&a.backend_mut().render(400)) > 0.74);
+    assert_eq!(reduction(&a, 5), 0.0);
+
+    // The master has the chain too; a bus without effects has none.
+    op(&mut a, "limiter", vec![num(0.0), num(-1.0)]);
+    op(&mut a, "bus", vec![num(6.0), Value::Null, num(1.0)]);
+    assert!(a.apply("limiter", &[num(6.0), num(-1.0)]).is_err());
+    assert!(a.apply("limiter", &[num(9.0), num(-1.0)]).is_err());
+}
+
+// M11-DYN-02
+#[test]
+fn a_compressor_turns_what_is_over_its_threshold_down_by_its_ratio() {
+    let mut a = audio();
+    a.load_frames(1, RATE, tone(4.0));
+    op(
+        &mut a,
+        "bus",
+        vec![num(5.0), Value::Null, num(1.0), num(2.0)],
+    );
+    op(
+        &mut a,
+        "play",
+        vec![num(1.0), num(1.0), num(5.0), arr(&[1.0, 1.0, 0.0, 1.0])],
+    );
+    // 0.5 is -6 dB: 12 dB over a -18 dB threshold, 4:1 leaves 3 dB over, so -15 dB (0.178).
+    op(
+        &mut a,
+        "compressor",
+        vec![num(5.0), arr(&[-18.0, 4.0, 0.005, 0.1, 0.0])],
+    );
+    a.backend_mut().render(800);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.178).abs() < 0.01, "compressed: {l}");
+    assert!(
+        (reduction(&a, 5) + 9.0).abs() < 0.3,
+        "9 dB: {}",
+        reduction(&a, 5)
+    );
+    // Makeup gain lifts it back by 6 dB.
+    op(
+        &mut a,
+        "compressor",
+        vec![num(5.0), arr(&[-18.0, 4.0, 0.005, 0.1, 6.0])],
+    );
+    a.backend_mut().render(400);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.355).abs() < 0.015, "made up: {l}");
+    // A ratio of 1 is off.
+    op(
+        &mut a,
+        "compressor",
+        vec![num(5.0), arr(&[-18.0, 1.0, 0.005, 0.1, 0.0])],
+    );
+    a.backend_mut().render(400);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.5).abs() < 1e-3, "off: {l}");
+}
+
+fn beats(a: &Audio<OfflineBackend>, music: u32) -> f64 {
+    a.meters()
+        .music
+        .iter()
+        .find(|(m, _)| *m == music)
+        .map_or(-1.0, |b| b.1)
+}
+
+fn stem(name: &str, sound: f64, volume: f64) -> Value {
+    Value::Array(vec![name.into(), num(sound), num(volume)])
+}
+
+// M11-MUS-01
+#[test]
+fn a_new_section_starts_on_the_next_bar_and_stems_fade_by_name() {
+    let mut a = audio();
+    // Two looping "stems": 0.5 and 0.25 of DC, so the mix says which section is playing.
+    a.load_frames(1, RATE, tone(0.8));
+    a.load_frames(
+        2,
+        RATE,
+        tone(0.8).into_iter().map(|_| [0.25, 0.25]).collect(),
+    );
+    // 600 beats a minute: a beat is 0.1 s, a bar of four 0.4 s.
+    op(
+        &mut a,
+        "musicCreate",
+        vec![num(1.0), num(600.0), num(4.0), Value::Null],
+    );
+    assert_eq!(beats(&a, 1), -1.0, "not counting before it plays");
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "calm".into(),
+            Value::Array(vec![stem("pad", 1.0, 1.0)]),
+            num(2.0),
+            num(0.0),
+        ],
+    );
+    a.backend_mut().render(400); // 0.05 s
+    let [l, _] = level(&a.backend_mut().render(400)); // to 0.1 s
+    assert!(
+        (l - 0.5).abs() < 1e-3,
+        "the first section starts at once: {l}"
+    );
+
+    // Asked for at 0.1 s (beat 1), the second section waits for the bar (0.4 s).
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "fight".into(),
+            Value::Array(vec![stem("pad", 2.0, 1.0), stem("drums", 1.0, 0.0)]),
+            num(2.0),
+            num(0.0),
+        ],
+    );
+    a.backend_mut().render(800); // to 0.2 s
+    let [l, _] = level(&a.backend_mut().render(1200)); // to 0.35 s
+    assert!((l - 0.5).abs() < 1e-3, "still the first section: {l}");
+    a.backend_mut().render(800); // to 0.45 s
+    let [l, _] = level(&a.backend_mut().render(400)); // to 0.5 s
+    assert!(
+        (l - 0.25).abs() < 1e-3,
+        "the second section from the bar: {l}"
+    );
+    // The clock's time is published as a block starts: a one-frame block brings it up to date.
+    a.backend_mut().render(1);
+    let b = beats(&a, 1);
+    assert!((b - 5.0).abs() < 0.1, "five beats in: {b}");
+
+    // Stems by name: drums in, pad out.
+    op(
+        &mut a,
+        "musicStem",
+        vec![num(1.0), "drums".into(), num(1.0), num(0.0)],
+    );
+    op(
+        &mut a,
+        "musicStem",
+        vec![num(1.0), "pad".into(), num(0.0), num(0.0)],
+    );
+    a.backend_mut().render(400);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.5).abs() < 1e-3, "drums only: {l}");
+
+    // Stopping now silences it; the clock keeps counting.
+    op(&mut a, "musicStop", vec![num(1.0), num(0.0), num(0.0)]);
+    a.backend_mut().render(400);
+    assert!(level(&a.backend_mut().render(400))[0] < 1e-3);
+    assert!(beats(&a, 1) > 6.0);
+    // Stems never show up as ended playbacks.
+    assert!(a.poll().is_empty());
+    op(&mut a, "musicRemove", vec![num(1.0)]);
+    assert_eq!(beats(&a, 1), -1.0);
+}

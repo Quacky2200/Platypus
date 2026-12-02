@@ -130,6 +130,48 @@ pub enum AudioCommand {
         position: [f64; 3],
         rotation: [f64; 4],
     },
+    /// The compressor of a track with the full chain (0: the master): threshold dB, ratio
+    /// (1 is off), attack and release seconds, makeup dB.
+    Compressor {
+        track: u32,
+        settings: [f64; 5],
+    },
+    /// The limiter of a track with the full chain (0: the master): its ceiling in dB (`None`
+    /// turns it off) and release seconds.
+    Limiter {
+        track: u32,
+        ceiling: Option<f64>,
+        release: f64,
+    },
+    /// A music player: a clock at `bpm` beats a minute, playing on `bus` (the master if none).
+    MusicCreate {
+        music: u32,
+        bpm: f64,
+        beats_per_bar: u32,
+        bus: Option<u32>,
+    },
+    /// Starts `section`'s stems (name, sound, volume) together `at` the next beat (1), bar
+    /// (2) or now (0), the section before fading out over `fade` seconds from then.
+    MusicPlay {
+        music: u32,
+        section: String,
+        stems: Vec<(String, SoundRef, f64)>,
+        at: u8,
+        fade: f64,
+    },
+    /// A stem of the playing section, by name, to `volume` over `fade` seconds.
+    MusicStem {
+        music: u32,
+        stem: String,
+        volume: f64,
+        fade: f64,
+    },
+    MusicStop {
+        music: u32,
+        at: u8,
+        fade: f64,
+    },
+    MusicRemove(u32),
 }
 
 impl AudioCommand {
@@ -233,6 +275,61 @@ impl AudioCommand {
             AudioCommand::Listener { position, rotation } => {
                 ("listener", vec![json!(position), json!(rotation)])
             }
+            AudioCommand::Compressor { track, settings } => {
+                ("compressor", vec![json!(track), json!(settings)])
+            }
+            AudioCommand::Limiter {
+                track,
+                ceiling,
+                release,
+            } => (
+                "limiter",
+                vec![json!(track), json!(ceiling), json!(release)],
+            ),
+            AudioCommand::MusicCreate {
+                music,
+                bpm,
+                beats_per_bar,
+                bus,
+            } => (
+                "musicCreate",
+                vec![json!(music), json!(bpm), json!(beats_per_bar), id(*bus)],
+            ),
+            AudioCommand::MusicPlay {
+                music,
+                section,
+                stems,
+                at,
+                fade,
+            } => {
+                let stems = stems
+                    .iter()
+                    .map(|(name, sound, volume)| json!([name, sound.0, volume]))
+                    .collect::<Vec<_>>();
+                (
+                    "musicPlay",
+                    vec![
+                        json!(music),
+                        json!(section),
+                        Value::Array(stems),
+                        json!(at),
+                        json!(fade),
+                    ],
+                )
+            }
+            AudioCommand::MusicStem {
+                music,
+                stem,
+                volume,
+                fade,
+            } => (
+                "musicStem",
+                vec![json!(music), json!(stem), json!(volume), json!(fade)],
+            ),
+            AudioCommand::MusicStop { music, at, fade } => {
+                ("musicStop", vec![json!(music), json!(at), json!(fade)])
+            }
+            AudioCommand::MusicRemove(m) => ("musicRemove", vec![json!(m)]),
         })
     }
 }
@@ -294,6 +391,40 @@ struct State {
     /// The microphone as the host last reported it: level, running, last error.
     mic: (f64, bool, String),
     mic_playback: Option<PlaybackRef>,
+    /// How far each track's compressor and limiter turned it down (dB), as the host last said.
+    reduction: HashMap<u32, f64>,
+}
+
+/// Queues a command for the host (the music player's, `crate::music`).
+pub(crate) fn push_command(c: AudioCommand) {
+    st(|s| s.commands.push(c));
+}
+
+/// The host reports each frame how far each track with the full chain (0: the master) is
+/// turned down by its compressor and limiter (music beats go to `music::set_beats`).
+pub fn set_reduction(reduction: &[(u32, f32)]) {
+    st(|s| {
+        s.reduction = reduction
+            .iter()
+            .map(|&(t, db)| (t, f64::from(db)))
+            .collect();
+    });
+}
+
+fn gain_reduction(track: u32) -> f64 {
+    st(|s| s.reduction.get(&track).copied().unwrap_or(0.0))
+}
+
+fn set_compressor(track: u32, settings: [f64; 5]) {
+    push_command(AudioCommand::Compressor { track, settings });
+}
+
+fn set_limiter(track: u32, ceiling: Option<f64>, release: f64) {
+    push_command(AudioCommand::Limiter {
+        track,
+        ceiling,
+        release,
+    });
 }
 
 thread_local! {
@@ -348,6 +479,7 @@ pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::default());
     st(|s| s.master = 1.0);
     crate::audio_components::reset();
+    crate::music::reset();
 }
 
 /// Playbacks that finished (played out or were stopped), as `Mixer::poll` reports them:
@@ -711,6 +843,39 @@ pub mod audio_api {
         st(|s| s.master)
     }
 
+    /// The master mix's compressor (see `Bus.setCompressor`).
+    #[optional(threshold = -18, ratio = 4, attack = 0.01, release = 0.15, makeup = 0)]
+    pub fn set_master_compressor(
+        threshold: f64,
+        ratio: f64,
+        attack: f64,
+        release: f64,
+        makeup: f64,
+    ) {
+        super::set_compressor(0, [threshold, ratio, attack, release, makeup]);
+    }
+
+    pub fn remove_master_compressor() {
+        super::set_compressor(0, [-18.0, 1.0, 0.01, 0.15, 0.0]);
+    }
+
+    /// Holds the whole mix under `ceiling` dB, so a pile of loud sounds never clips (the
+    /// master volume comes after it).
+    #[optional(ceiling = -1, release = 0.05)]
+    pub fn set_master_limiter(ceiling: f64, release: f64) {
+        super::set_limiter(0, Some(ceiling), release);
+    }
+
+    pub fn remove_master_limiter() {
+        super::set_limiter(0, None, 0.05);
+    }
+
+    /// How far the master's compressor and limiter are turning the mix down, in dB.
+    #[property]
+    pub fn master_gain_reduction() -> f64 {
+        super::gain_reduction(0)
+    }
+
     /// Sounds loaded so far.
     #[property]
     pub fn sound_count() -> f64 {
@@ -925,6 +1090,42 @@ pub mod audio_api {
         #[optional(fade = 0)]
         pub fn set_echo(self, wet: f64, fade: f64) {
             super::set_fx(self.0, "echo", wet, fade);
+        }
+
+        /// Evens the bus out: what goes over `threshold` dB is turned down to `1 / ratio` of
+        /// the excess, reacting over `attack` and letting go over `release` seconds, then
+        /// lifted by `makeup` dB. Needs a bus made with `effects`. Its volume comes after.
+        #[optional(threshold = -18, ratio = 4, attack = 0.01, release = 0.15, makeup = 0)]
+        pub fn set_compressor(
+            self,
+            threshold: f64,
+            ratio: f64,
+            attack: f64,
+            release: f64,
+            makeup: f64,
+        ) {
+            super::set_compressor(self.0, [threshold, ratio, attack, release, makeup]);
+        }
+
+        pub fn remove_compressor(self) {
+            super::set_compressor(self.0, [-18.0, 1.0, 0.01, 0.15, 0.0]);
+        }
+
+        /// Holds the bus under `ceiling` dB (0 is full scale): peaks are caught at once and
+        /// let go over `release` seconds. Needs a bus made with `effects`.
+        #[optional(ceiling = -1, release = 0.05)]
+        pub fn set_limiter(self, ceiling: f64, release: f64) {
+            super::set_limiter(self.0, Some(ceiling), release);
+        }
+
+        pub fn remove_limiter(self) {
+            super::set_limiter(self.0, None, 0.05);
+        }
+
+        /// How far its compressor and limiter are turning it down, in dB (0 or less).
+        #[property]
+        pub fn gain_reduction(self) -> f64 {
+            super::gain_reduction(self.0)
         }
     }
 

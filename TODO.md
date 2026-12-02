@@ -2528,7 +2528,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [ ] Bug: `GameObject.createPrimitive` makes no collider in a running game: `set_primitive_collider_hook` is only
   installed by tests, never by `platypus-app` (examples add their own `BoxCollider` / `SphereCollider` for now). Decide:
   install the hook (Unity's behaviour; examples that add their own would then have two) or document primitives as mesh only
-- [ ] Audio: compressor / limiter, a music system (stems, transitions on the beat)
+- [x] Audio: a compressor and a brickwall limiter (`platypus_audio/src/dynamics.rs`, one kira effect last in every full
+  chain: the master and buses made with `effects`; linked stereo, instant limiter attack; `Bus.setCompressor` /
+  `setLimiter` / `gainReduction`, `audio.setMasterCompressor` / `setMasterLimiter` / `masterGainReduction`) (`M11-DYN-01..02`)
+- [x] Audio: adaptive music (`platypus_audio/src/music.rs` over a kira clock a beat a tick, script `Music` in
+  `platypus_engine_api/src/music.rs`: sections of looping stems, `play(section, { at: "bar" | "beat" | "now", fade })`
+  starting every stem on one tick and fading the old section from it, `setStemVolume` carried across sections by name,
+  `beat` / `bar` / `onBeat` / `onBar`); `examples/music` (stems synthesised by its `tools/make_stems.rs`) (`M11-MUS-01..02`)
+- [ ] Audio, rest: a lookahead limiter (this one catches peaks at once, which can distort hard transients), ducking
+  (sidechain: music under dialogue), tempo changes and stingers (one-shots on the beat), transition segments between
+  sections, `Music` beats read a block late (kira publishes its clock as each block starts, ~10 ms on a device)
 - [ ] Shipping: crash report upload, a mod story (script mods, sandbox), Steam Workshop, leaderboards, Steam Cloud
 
 ## M10 — Optional extras
