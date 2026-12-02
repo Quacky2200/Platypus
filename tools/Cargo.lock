@@ -4705,6 +4705,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ts_build"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "editpe",
+ "image",
+ "serde_json",
+ "ts_lang",
+]
+
+[[package]]
 name = "ts_lang"
 version = "0.1.0"
 dependencies = [
@@ -5075,10 +5086,8 @@ name = "web_ui_build"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "editpe",
- "image",
  "serde_json",
- "web_ui_core",
+ "ts_build",
  "web_ui_ts",
 ]
 
