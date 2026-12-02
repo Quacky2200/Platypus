@@ -737,7 +737,11 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   shadowed form casting a physics ray to each, so `platypus_render_api` depends on `platypus_physics_api`; `measureIlluminance` is a
   `#[promise]` that resolves after the next physics step, through `Physics.afterNextStep`, as the TypeScript tier does;
   `M9-API-1645`). **`FogVolume`** is a component (`size`, `density`, `color`,
-  `blendDistance`, `shape`).
+  `blendDistance`, `shape`). **`Decal`** is a component that projects an image onto the meshes in its box
+  (`docs/world-rendering.md`, "Decals"): `texture`, `color` (multiplies the image, linear), `opacity` (0 to 1, how strongly
+  it covers), `size` (width, height, depth in metres, before the object's scale) and `angleFade` (degrees, 70: how far a
+  surface may turn from facing it before it fades). It projects along the object's forward (-z), so put one on a
+  surface with `Quaternion.lookRotation(-normal, up)`, as `examples/decals` does. Albedo only for now.
 - **`QualitySettings`** also has `autoExposure`, `volumetricFog`, `hdr`, `additionalLights`, `additionalLightShadows` (per level in
   `project.json`'s `quality.levels`; Low has no light shafts) and `softShadowQuality` `medium`. Texture streaming
   (off by default; `docs/rendering.md`, "Texture streaming") has `streamingMipmapsActive`, `streamingMipmapsMemoryBudget` (MB, 512)

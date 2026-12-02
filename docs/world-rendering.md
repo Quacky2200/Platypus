@@ -650,6 +650,31 @@ world: 16x16-column chunk meshes, recycled around a wandering camera, with linea
 distance and a spare ring of chunks past the fog to show fog culling. In a release build with vsync off,
 culling drew 45-50 meshes against 65-73 (16-20 hidden by fog), about 2.2 against 2.7 ms a frame. It has presets on 1-4 (very small, 2 chunks; medium, 6; large, 10; far: no fog, 14), Space to pause, a time budget for chunk building, and log lines with chunks, meshes drawn and culled and a pop-in count (chunks missing inside the fog). Chunks are built into reused typed arrays and `WorldStats` counts what the fog hid during culling itself.
 
+## Decals
+
+Forward decals (`world/decals.rs`, `world.wgsl`): an image projected onto the meshes inside a box, lit with the surface.
+
+- **Shader.** The mesh shader's `with_decals` loops over the frame's decals after the surface (and any custom `surface`)
+  and before lighting. A pixel inside a decal's box (a unit cube through its `model`) mixes the decal's colour, times
+  its atlas image, into the base colour by the coverage, and zeroes `metallic` by the same amount. The cover fades
+  by `angleFade` (the cosine sits in `dir.w`) on surfaces turned away from the decal, and near the box's two ends
+  along its projection axis (-z). Glowing meshes and beams get no decals.
+- **Data.** A uniform at group 0 binding 8 (16 bytes plus 112 a decal, up to `MAX_DECALS` = 64; the fragment stage's
+  storage buffers are spent). The atlas is binding 9: 2048 square, in 256-pixel slots. A slot is drawn from the
+  renderer's own texture by a blit on first use, from the mip nearest the slot's size. When the atlas is full, a
+  slot no current decal uses is reused. It is sampled at level 0 with `env_samp`.
+- **Views.** `WorldView.decals`. A render uses the first view's non-empty list, so every camera draws the same decals.
+  A decal whose image hasn't loaded is skipped until it has. `WorldRenderer::decal_count()` is how many the last render drew.
+- **App.** The `decal` op (`decal component object texture [r g b a] opacity [sx sy sz] angleFade`) keeps each
+  component's settings; `world_view/decals.rs` builds the boxes each frame from the active objects (the object's
+  matrix times `size`, opacity in the colour's alpha), one list for every camera.
+- **Limits.** Albedo only (no normal or smoothness decals yet), no per-camera layers, no tiled culling, no atlas mips.
+
+`examples/decals` is a room with an arrow, a tag, a hazard band that stays off the wall (angle fade) and paint
+sprayed where rays land, each decal placed with `Quaternion.lookRotation(-normal, up)`. Tests: `M11-DCL-01` (atlas
+slots and uniform size), `M11-DCL-02` (golden: colour and textured decals, none on the turned-away side) and
+`M11-DCL-03` (a script's `Decal` reaching every view as a box; `world_view.rs`).
+
 ## Render textures
 
 A `RenderTexture(width, height)` is a `Texture` that
