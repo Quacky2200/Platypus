@@ -1,0 +1,5 @@
+{
+  "name": "languages",
+  "title": "Platypus - Languages",
+  "description": "A title screen in four languages: string tables, fallbacks, placeholders, plurals and a font per language (Localization)."
+}

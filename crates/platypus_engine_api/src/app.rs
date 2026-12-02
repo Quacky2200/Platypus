@@ -228,6 +228,11 @@ fn app<R>(f: impl FnOnce(&AppInfo) -> R) -> R {
     STATE.with(|s| f(&s.borrow().app))
 }
 
+/// The player's language as the system names it (`en-GB`).
+pub fn system_language() -> String {
+    sys(|s| s.language.clone())
+}
+
 fn sys<R>(f: impl FnOnce(&SystemInfo) -> R) -> R {
     STATE.with(|s| f(&s.borrow().system))
 }

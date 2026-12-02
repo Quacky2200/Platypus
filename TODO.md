@@ -2512,7 +2512,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
   (`M11-TL-01`)
 - [ ] Cinematics, rest: animation clip tracks (an `Animator` state or clip over a span), a timeline file format the
   editor can make, blending between keyframed and gameplay transforms
-- [ ] Localization: string tables, locale switching, font fallback per language
+- [x] Localization (`platypus_engine_api/src/localization.rs`, `Localization.load` / `locale` (the system language
+  until set) / `defaultLocale` / `get` / `has` / `format` (`{0}`, `{name}`) / `plural` (`.zero` / `.one` / `.other`) /
+  `onChanged` / `setFont` / `font`): regional locales fall back to their language, then to the default, and a missing key
+  shows itself; `examples/languages` (English, French, German, Japanese) (`M11-LOC-01`)
+- [ ] Localization, rest: plural rules per language (CLDR: Russian, Polish, Arabic forms), loading tables from files by
+  path, right-to-left layout, number and date formats per locale
 - [ ] Physics: vehicles (wheel collider / raycast vehicle), convex decomposition for dynamic concave colliders
 - [ ] Audio: compressor / limiter, a music system (stems, transitions on the beat)
 - [ ] Shipping: crash report upload, a mod story (script mods, sandbox), Steam Workshop, leaderboards, Steam Cloud

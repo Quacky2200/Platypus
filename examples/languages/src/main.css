@@ -1,0 +1,20 @@
+.btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  background-color: #34405a;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background-color: #46557a;
+}
+
+.btn.on {
+  background-color: #c8813b;
+}
+
+.btn.wide {
+  width: 240px;
+}
