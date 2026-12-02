@@ -273,6 +273,8 @@ fn posting_a_handle_is_a_compile_error() {
     let manifests: Vec<String> = {
         let mut all = vec![platypus_scene::api::scene_api::MANIFEST.to_json()];
         all.extend(platypus_engine_api::manifests());
+        // `new GameObject("x")` sets `name`: the host manifest says so.
+        all.extend(platypus_components::manifests());
         all
     };
     let Err(e) = web_ui_ts::compile_with_manifests(src, "speed", "bad_", 7500, &manifests) else {
@@ -683,6 +685,8 @@ fn named_events_refuse_handles_and_ask_needs_its_reply_type() {
     let manifests: Vec<String> = {
         let mut all = vec![platypus_scene::api::scene_api::MANIFEST.to_json()];
         all.extend(platypus_engine_api::manifests());
+        // `new GameObject("x")` sets `name`: the host manifest says so.
+        all.extend(platypus_components::manifests());
         all
     };
     let compile =

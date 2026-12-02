@@ -11,6 +11,27 @@ use web_ui_ts::lower::frontend::{Frontend, Library};
 /// The name the frontend is installed under.
 pub const NAME: &str = "platypus";
 
+/// The names web-ui's UI types had in Platypus (old, new): deprecated aliases so games and the
+/// editor keep compiling (`web_ui_ts::ui_dts::install_type_aliases`, in the declarations, the
+/// compiled prelude and `@platypus/react`). Remove an entry once nothing uses the old name.
+pub const LEGACY_TYPE_NAMES: &[(&str, &str)] = &[
+    ("PlatypusElement", "UIElement"),
+    ("PlatypusStyle", "CSSProperties"),
+    ("PlatypusProps", "UIAttributes"),
+    ("PlatypusEvent", "Event"),
+    ("PlatypusPointerEvent", "PointerEvent"),
+    ("PlatypusWheelEvent", "WheelEvent"),
+    ("PlatypusKeyboardEvent", "KeyboardEvent"),
+    ("PlatypusInputEvent", "InputEvent"),
+    ("PlatypusFocusEvent", "FocusEvent"),
+    ("PlatypusTransitionEvent", "TransitionEvent"),
+    ("PlatypusAnimationEvent", "AnimationEvent"),
+    ("PlatypusDragEvent", "DragEvent"),
+    ("PlatypusScrollEvent", "ScrollEvent"),
+    ("PlatypusDataTransfer", "DataTransfer"),
+    ("PlatypusDroppedFile", "DroppedFile"),
+];
+
 pub struct Platypus;
 
 impl Frontend for Platypus {
@@ -35,7 +56,7 @@ impl Frontend for Platypus {
     fn dts_modules(&self) -> Vec<(String, Vec<String>)> {
         vec![(
             "@platypus/react".to_string(),
-            web_ui_ts::ui_dts::platypus_react_exports(),
+            web_ui_ts::ui_dts::ui_exports(),
         )]
     }
 }

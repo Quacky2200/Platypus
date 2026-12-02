@@ -23,6 +23,7 @@ pub fn manifests() -> Vec<String> {
     web_ui_ts::lower::ext::install(compile::EXTENSION, &compile::Platypus);
     // First Platypus's frontend, then web-ui's (JSX): the declarations keep that order.
     web_ui_ts::lower::frontend::install(frontend::NAME, &frontend::Platypus);
+    web_ui_ts::ui_dts::install_type_aliases(frontend::LEGACY_TYPE_NAMES);
     web_ui_ts::install();
     let host = serde_json::json!({
         "declarations": compile::declarations(),
@@ -32,13 +33,21 @@ pub fn manifests() -> Vec<String> {
             "object": "GameObject",
             "objectField": "gameObject",
             "prelude": PRELUDE,
+            "register": "register",
             "methods": {
                 "get": "getComponent",
                 "getAll": "getComponents",
                 "add": "addComponent",
                 "remove": "removeComponent",
                 "findAny": "findObjectOfType",
+                "destroy": "destroy",
+                "find": "findOn",
+                "attach": "attach",
             },
+            // `new GameObject("Main Camera", { parent, position })`: the name, and the parent
+            // before the position (which is local to it).
+            "nameProperty": "name",
+            "firstOptions": ["parent"],
             "hooks": HOOK_LIST,
         }
     });

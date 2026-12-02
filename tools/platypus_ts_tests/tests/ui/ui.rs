@@ -444,6 +444,9 @@ fn style_property_types_come_from_the_declared_style() {
             assert_eq!((r.x, r.y, r.width), (12.0, y, w), "absolute: {abs}");
         }
     });
+    // `PlatypusStyle` is Platypus's old name of `CSSProperties`.
+    web_ui_ts::ui_dts::install_type_aliases(platypus_components::frontend::LEGACY_TYPE_NAMES);
+    web_ui_ts::install();
     let src =
         "type W = PlatypusStyle[\"nope\"];\nexport function f(w: W): UiElement { return <box />; }";
     let e = web_ui_ts::lower::lower_source(src).err().unwrap();
