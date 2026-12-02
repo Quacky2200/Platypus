@@ -14,6 +14,7 @@
 //! Design: `docs/research/platypus-native-engine.md`; usage: `docs/platypus-api.md`.
 
 use platypus_engine_api::color::Rgba;
+use platypus_engine_api::spline::SplineRef;
 use platypus_kinds::{AssetKind, Kind, asset_handle, asset_ref, component_ref, object_ref};
 use platypus_math::{M4, Rect, V2, V3};
 use platypus_scene::ObjectId;

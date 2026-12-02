@@ -5,13 +5,14 @@
 // `CameraBrain`, which always shows the live `VirtualCamera` with the highest priority and blends
 // (1.2 s) when that changes. 1 is a wide shot from a tower, 2 rides behind the cart (its offset
 // turns with it, damped), 3 is a handheld close-up from the infield (noise, a narrow lens, kept
-// inside the infield box). Space shakes the camera; the shake fades by itself.
+// inside the infield box), 4 runs on a dolly track (`setTrack`: a curved rail outside the ring,
+// `autoDolly` keeping level with the cart). Space shakes the camera; the shake fades by itself.
 //
 // C plays a cutscene (`Timeline`): a drone flies over the track on position keys while the
 // timeline switches two cutscene shots on in turn (their high priority takes over the brain, which
 // blends between them), shows captions from its events, and hands back when it ends.
 
-const SHOTS = ["wide", "chase", "handheld"];
+const SHOTS = ["wide", "chase", "handheld", "dolly"];
 const hud = { shot: 0, caption: "" };
 let refresh = () => {};
 
@@ -77,7 +78,21 @@ class Track extends Component {
       follow: cart, lookAt: cart, offset: new Vector3(-4, 1.4, 0), damping: 0.6, fieldOfView: 35, priority: 0,
       noiseAmplitude: 0.12, noiseFrequency: 0.6, confine: true, confineMin: new Vector3(-6, 0.5, -6), confineMax: new Vector3(6, 4, 6),
     });
-    this.shots = [wide, chase, hand];
+    // A dolly on a curved rail outside the far side of the ring, keeping level with the cart
+    // (`autoDolly`) and parking at the rail's end while the cart is round the other side.
+    const rail: Vector3[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const a = Math.PI * (1.15 + (i / 6) * 0.7);
+      rail.push(new Vector3(Math.cos(a) * 14, 1.2, Math.sin(a) * 14));
+    }
+    for (const p of rail) {
+      const sleeper = GameObject.createPrimitive("cube", { position: new Vector3(p.x, 0.05, p.z), scale: new Vector3(0.8, 0.1, 0.8) });
+      sleeper.getComponent(MeshRenderer)!.material = new Material(Color.hex("#6b4f3a"), Color.black, 0.2);
+    }
+    const dollyGo = new GameObject("Dolly shot");
+    const dolly = dollyGo.addComponent(VirtualCamera, { follow: cart, lookAt: cart, autoDolly: true, damping: 0.4, fieldOfView: 45, priority: 0 });
+    dolly.setTrack(Spline.create(rail, false, 0.5, "auto"));
+    this.shots = [wide, chase, hand, dolly];
 
     const cam = new GameObject("Main Camera", { position: new Vector3(0, 16, 18) });
     cam.addComponent(Camera, { fieldOfView: 50, backgroundColor: Color.hex("#a9c6dc") });
@@ -93,7 +108,7 @@ class Track extends Component {
   }
 
   override onUpdate(dt: number) {
-    for (let i = 0; i < 3; i++) if (input.getKeyDown(`Digit${i + 1}`)) this.pick(i);
+    for (let i = 0; i < SHOTS.length; i++) if (input.getKeyDown(`Digit${i + 1}`)) this.pick(i);
     if (input.getKeyDown("Space")) this.brain?.shake(0.4, 0.5);
     if (input.getKeyDown("KeyC")) this.cutscene?.play();
     // Round the ring, facing the way it goes (forward is -z).

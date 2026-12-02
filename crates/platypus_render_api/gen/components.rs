@@ -3394,19 +3394,63 @@ pub fn update_sprite_animators(dt: f64) {
                 default: Dv::Tuple(&[10.0, 10.0, 10.0]),
                 doc: r#""#,
             },
+            Field {
+                ts: r#"trackPosition"#,
+                rs: r#"track_position"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"On a dolly track (`setTrack`): where along it the camera rides, 0 at its start to 1 at its end, by distance. Tween it for a dolly move."#,
+            },
+            Field {
+                ts: r#"autoDolly"#,
+                rs: r#"auto_dolly"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(false),
+                doc: r#"On a dolly track: ride to the point of the track nearest `follow` instead of `trackPosition` (a camera running alongside a corridor)."#,
+            },
+            Field {
+                ts: r#"trackContainer"#,
+                rs: r#"track_container"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The object whose space the track's points are in (none: the world)."#,
+            },
         ],
         skip_save: &[],
         save_if_changed: &[],
         set_hook: &[],
-        extra_fields: &[r#"pub at: Option<[f64; 3]>,"#, r#"pub velocity: [f64; 3],"#],
-        extra_defaults: &[r#"at: None,"#, r#"velocity: [0.0; 3],"#],
+        extra_fields: &[
+            r#"pub at: Option<[f64; 3]>,"#,
+            r#"pub velocity: [f64; 3],"#,
+            r#"pub track: u32,"#,
+        ],
+        extra_defaults: &[r#"at: None,"#, r#"velocity: [0.0; 3],"#, r#"track: 0,"#],
         extra_save: None,
         extra_load: None,
-        extra_handles: &[],
+        extra_handles: &[r#"Spline = SplineRef"#],
         extra_records: &[],
         extra_value_types: &[],
         items: None,
-        api: None,
+        api: Some(
+            r#"
+        /// Puts it on a dolly track: instead of sitting at `offset` from `follow`, it rides `spline`
+        /// (in `trackContainer`'s space), at `trackPosition` or, with `autoDolly`, the point nearest
+        /// `follow`. It still eases there with `damping` and faces `lookAt`. Not saved with the scene.
+        pub fn set_track(self, spline: SplineRef) {
+            with_virtual_camera(self, |d| d.track = spline.0);
+        }
+
+        /// The dolly track it rides (none: it isn't on one).
+        pub fn track(self) -> SplineRef {
+            SplineRef(with_virtual_camera(self, |d| d.track).unwrap_or(0))
+        }
+
+        /// Takes it off its dolly track, back to following at `offset`.
+        pub fn clear_track(self) {
+            with_virtual_camera(self, |d| d.track = 0);
+        }
+"#,
+        ),
         remove_hook: None,
         awake_hook: None,
         attach_hook: None,
@@ -3468,18 +3512,55 @@ fn camera_noise(t: f64, seed: f64) -> f64 {
     ((t * 1.0 + seed).sin() * 0.5 + (t * 2.31 + seed * 1.7).sin() * 0.3 + (t * 4.77 + seed * 2.9).sin() * 0.2).clamp(-1.0, 1.0)
 }
 
+/// Where a virtual camera on a dolly track wants to be: `trackPosition` along it, or with
+/// `autoDolly` the point nearest `follow`; none off a track (or on a destroyed spline).
+fn dolly_point(d: &VirtualCameraData) -> Option<V3> {
+    use platypus_scene::api::scene_api as scene;
+    if d.track == 0 {
+        return None;
+    }
+    let live = |o: Option<ObjectId>| o.filter(|o| platypus_scene::api::with_scene(|s| s.contains(*o)).unwrap_or(false));
+    let container = live(d.track_container);
+    let to_world = |p: V3| match container {
+        Some(c) => {
+            let s = scene::lossy_scale(c);
+            scene::position(c).add(scene::rotation(c).rotate(V3 { x: s.x * p.x, y: s.y * p.y, z: s.z * p.z }))
+        }
+        None => p,
+    };
+    let to_local = |p: V3| match container {
+        Some(c) => {
+            let s = scene::lossy_scale(c);
+            let q = scene::rotation(c).inverse().rotate(p.sub(scene::position(c)));
+            V3 { x: q.x / s.x, y: q.y / s.y, z: q.z / s.z }
+        }
+        None => p,
+    };
+    let follow = live(d.follow).filter(|_| d.auto_dolly);
+    platypus_engine_api::spline::with_spline(SplineRef(d.track), |s| {
+        let t = match follow {
+            Some(f) => s.nearest(to_local(scene::position(f))).t,
+            None => d.track_position,
+        };
+        to_world(s.evaluate(t))
+    })
+}
+
 /// Where a virtual camera wants to be this frame: position, rotation and field of view (its
 /// position eased towards its goal with `damping`).
 fn virtual_camera_pose(r: VirtualCameraRef, d: &VirtualCameraData, dt: f64, clock: f64) -> (V3, platypus_math::Q, f64) {
     use platypus_math::mathf_api::smooth_damp;
     use platypus_scene::api::scene_api as scene;
     let live = |o: Option<ObjectId>| o.filter(|o| platypus_scene::api::with_scene(|s| s.contains(*o)).unwrap_or(false));
-    let goal = match live(d.follow) {
-        Some(f) => {
-            let offset = if d.offset_in_target_space { scene::rotation(f).rotate(d.offset) } else { d.offset };
-            scene::position(f).add(offset)
-        }
-        None => scene::position(d.object),
+    let goal = match dolly_point(d) {
+        Some(p) => p,
+        None => match live(d.follow) {
+            Some(f) => {
+                let offset = if d.offset_in_target_space { scene::rotation(f).rotate(d.offset) } else { d.offset };
+                scene::position(f).add(offset)
+            }
+            None => scene::position(d.object),
+        },
     };
     let mut at = d.at.map_or(goal, |a| V3 { x: a[0], y: a[1], z: a[2] });
     let mut velocity = d.velocity;

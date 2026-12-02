@@ -246,3 +246,54 @@ fn a_camera_brain_shows_the_top_virtual_camera_blends_to_a_new_one_and_shakes() 
     }
     assert!(near(scene::position(cam_go), rest), "settled again");
 }
+
+// M11-CAM-02
+#[test]
+fn a_virtual_camera_on_a_dolly_track_rides_it_or_keeps_level_with_its_target() {
+    use platypus_math::spline::{Spline, Tangent};
+    let mut s = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut s);
+    crate::reset();
+    platypus_engine_api::camera::reset();
+    platypus_engine_api::spline::reset();
+    // A straight 10 m track along x, two metres up.
+    let track = platypus_engine_api::spline::add_spline(Spline::new(
+        &[v3(0.0, 2.0, 0.0), v3(10.0, 2.0, 0.0)],
+        false,
+        0.5,
+        Tangent::Linear,
+    ));
+    let target = scene::create();
+    scene::set_position(target, v3(3.0, 0.0, -5.0));
+    let shot_go = scene::create();
+    let shot = attach_virtual_camera(shot_go);
+    with_virtual_camera(shot, |d| {
+        (d.follow, d.look_at, d.damping, d.track_position) =
+            (Some(target), Some(target), 0.0, 0.25);
+    });
+    shot.set_track(track);
+    assert_eq!(shot.track(), track);
+    let cam_go = scene::create();
+    attach_camera_brain(cam_go);
+    late_update_camera_brains(0.016);
+    assert!(
+        near(scene::position(cam_go), v3(2.5, 2.0, 0.0)),
+        "a quarter of the way along: {:?}",
+        scene::position(cam_go)
+    );
+    // Auto dolly: level with the target as it walks along.
+    with_virtual_camera(shot, |d| d.auto_dolly = true);
+    scene::set_position(target, v3(7.0, 0.0, -5.0));
+    late_update_camera_brains(0.016);
+    assert!(near(scene::position(cam_go), v3(7.0, 2.0, 0.0)));
+    // A track in a container's space moves with it.
+    let rig = scene::create();
+    scene::set_position(rig, v3(0.0, 0.0, 4.0));
+    with_virtual_camera(shot, |d| d.track_container = Some(rig));
+    late_update_camera_brains(0.016);
+    assert!(near(scene::position(cam_go), v3(7.0, 2.0, 4.0)));
+    // Off the track: back to following at its offset.
+    shot.clear_track();
+    late_update_camera_brains(0.016);
+    assert!(near(scene::position(cam_go), v3(7.0, 3.0, 1.0)));
+}
