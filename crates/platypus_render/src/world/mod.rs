@@ -16,6 +16,7 @@ pub mod baked;
 pub mod bloom;
 mod bone_pack;
 pub mod cull;
+mod decals;
 pub mod environment;
 mod fill;
 pub mod frame_times;
@@ -48,6 +49,7 @@ use crate::{Color, Gpu, RenderTarget};
 pub use bloom::{
     AutoExposure, Bloom, ExposureReading, Grading, MAX_CURVE_POINTS, Metering, Tonemapping,
 };
+pub use decals::{Decal, MAX_DECALS};
 pub use environment::Sky;
 pub use fill::{FillRule, tessellate_fill};
 pub use mesh::{MeshData, MeshLod, primitive};
@@ -625,6 +627,9 @@ pub struct WorldView {
     /// Boxes of fog in their own colours (mist over a pond, a cloud layer), whether or not
     /// there's `fog`; the first [`MAX_FOG_VOLUMES`] count.
     pub fog_volumes: Vec<FogVolume>,
+    /// Images projected onto the meshes in boxes (`decals.rs`). Every view of a render draws the
+    /// first view's list that has any (the first [`MAX_DECALS`]).
+    pub decals: Vec<Decal>,
     /// Whose exposure the view uses (its camera's id): each camera adapts on its own.
     pub exposure_key: u32,
     /// Meshes the host left out because they are out of this view (counted as culled in
@@ -985,6 +990,7 @@ impl WorldView {
             shapes: Vec::new(),
             fog: None,
             fog_volumes: Vec::new(),
+            decals: Vec::new(),
             exposure_key: 0,
             precull: 0,
             clouds: None,
@@ -1506,6 +1512,8 @@ pub struct WorldRenderer {
     skinning: Option<skinning::ComputeSkin>,
     /// Baked vertex animations, one texture for all (`vertex_animation.rs`).
     vat_atlas: vertex_animation::VertexAtlas,
+    /// The frame's decals and the atlas of their images (`decals.rs`).
+    decals: decals::DecalAtlas,
     /// The sun's cascades and the spot / point lights' maps.
     sun_shadows: ShadowArray,
     local_shadows: ShadowArray,
@@ -1747,6 +1755,28 @@ impl WorldRenderer {
                     },
                     count: None,
                 },
+                // The frame's decals (a uniform: the fragment stage's storage buffers are spent)
+                // and their images' atlas (`decals.rs`).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 9,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         // A draw's textures: the main one and its sampler, then the material's maps
@@ -1940,6 +1970,7 @@ impl WorldRenderer {
             bone_pack: Default::default(),
             skinning: skinning::enabled().then(|| skinning::ComputeSkin::new(gpu)),
             vat_atlas: vertex_animation::VertexAtlas::new(gpu),
+            decals: decals::DecalAtlas::new(gpu),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
             local_shadows: ShadowArray::new(gpu, "light shadows", 1, 1),
             shadow_plan: shadows::ShadowPlan::default(),
@@ -2888,6 +2919,11 @@ impl WorldRenderer {
         self.textures.get(&id).map(|t| t.size)
     }
 
+    /// How many decals the last render drew (those whose image had loaded).
+    pub fn decal_count(&self) -> usize {
+        self.decals.count
+    }
+
     /// Sets (or clears) the sky: the environment reflections and sky light come from, and
     /// what views with `skybox` show behind everything. Redrawn on the next render.
     pub fn set_sky(&mut self, sky: Option<Sky>) {
@@ -3243,6 +3279,14 @@ impl WorldRenderer {
                     binding: 7,
                     resource: wgpu::BindingResource::TextureView(&self.vat_atlas.view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: self.decals.buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::TextureView(&self.decals.view),
+                },
             ],
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -3340,6 +3384,14 @@ impl WorldRenderer {
                     wgpu::BindGroupEntry {
                         binding: 7,
                         resource: wgpu::BindingResource::TextureView(&self.vat_atlas.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: self.decals.buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: wgpu::BindingResource::TextureView(&self.decals.view),
                     },
                 ],
             })
@@ -4267,6 +4319,15 @@ impl WorldRenderer {
         if size.0 == 0 || size.1 == 0 {
             return;
         }
+        let decals = views
+            .iter()
+            .find(|v| !v.decals.is_empty())
+            .map_or(&[][..], |v| &v.decals[..]);
+        if !decals.is_empty() || self.decals.count > 0 {
+            let textures = &self.textures;
+            self.decals
+                .update(gpu, decals, &|id| textures.get(&id).map(|t| t.srgb.clone()));
+        }
         // With post-processing, the world goes into an HDR texture first.
         let bloom = self
             .bloom
@@ -5104,6 +5165,14 @@ impl WorldRenderer {
                         wgpu::BindGroupEntry {
                             binding: 7,
                             resource: wgpu::BindingResource::TextureView(&self.vat_atlas.view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 8,
+                            resource: self.decals.buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 9,
+                            resource: wgpu::BindingResource::TextureView(&self.decals.view),
                         },
                     ],
                 })

@@ -83,6 +83,7 @@ pub const TAGS: &[(&str, Tier)] = &[
     // The 3D world.
     ("CameraOrbit", Tier::World3d),
     ("Cloth", Tier::World3d),
+    ("Decal", Tier::World3d),
     ("FogVolume", Tier::World3d),
     ("Gizmos", Tier::World3d),
     ("GraphicsSettings", Tier::World3d),

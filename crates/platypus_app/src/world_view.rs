@@ -26,6 +26,7 @@ use platypus_scene::{ScriptObject, ScriptScene};
 use crate::particles::{self, ParticleSystem};
 
 mod bake;
+mod decals;
 pub mod loads;
 mod lod_bounds;
 pub(crate) mod shaders;
@@ -260,6 +261,7 @@ pub(crate) enum Kind {
     Probe,
     Lod,
     Particles,
+    Decal,
 }
 
 /// A `LineRenderer2D` as the `stroke` op gives it ([`WorldViews::set_stroke`]).
@@ -470,6 +472,7 @@ struct FogBox {
 pub struct WorldViews {
     cameras: BTreeMap<u32, Camera>,
     fog_volumes: BTreeMap<u32, FogBox>,
+    decals: BTreeMap<u32, decals::DecalSpec>,
     planes: BTreeMap<u32, Plane>,
     renderers: BTreeMap<u32, Renderer>,
     lights: BTreeMap<u32, LightComponent>,
@@ -588,6 +591,7 @@ impl Default for WorldViews {
         Self {
             cameras: BTreeMap::new(),
             fog_volumes: BTreeMap::new(),
+            decals: BTreeMap::new(),
             planes: BTreeMap::new(),
             renderers: BTreeMap::new(),
             lights: BTreeMap::new(),
@@ -1174,6 +1178,9 @@ impl WorldViews {
             Kind::FogVolume => {
                 self.fog_volumes.remove(&id);
             }
+            Kind::Decal => {
+                self.decals.remove(&id);
+            }
             Kind::Renderer => {
                 self.renderers.remove(&id);
                 self.shared.get_mut().mark_changed(id);
@@ -1209,6 +1216,7 @@ impl WorldViews {
         self.cameras.clear();
         self.lights.clear();
         self.fog_volumes.clear();
+        self.decals.clear();
         self.renderers.clear();
         self.shared.get_mut().clear();
         self.skins.clear();
@@ -1979,6 +1987,10 @@ impl WorldViews {
                     },
                 );
             }
+            // `decal component object texture [r g b a] opacity [sx sy sz] angleFade`
+            "decal" => {
+                self.decals.insert(id, decals::DecalSpec::parse(args)?);
+            }
             // `ambient 0 [r g b]`
             "ambient" => {
                 self.ambient = nums::<3>(args.get(1)).ok_or("ambient needs [r, g, b]")?;
@@ -1986,6 +1998,7 @@ impl WorldViews {
             "remove" => {
                 self.cameras.remove(&id);
                 self.fog_volumes.remove(&id);
+                self.decals.remove(&id);
                 self.planes.remove(&id);
                 self.renderers.remove(&id);
                 self.shared.get_mut().mark_changed(id);
@@ -2400,6 +2413,8 @@ impl WorldViews {
             && !lights
                 .iter()
                 .any(|l| l.shadows.is_some_and(|s| s.strength > 0.0));
+        // Decals: one list for every camera (the renderer draws a render's first non-empty one).
+        let frame_decals = decals::frame_decals(&self.decals, scene, world);
         // Fog volumes in the world: centred on their objects, stretched by their scale.
         let fog_volumes: Vec<Tagged<FogVolume>> = self
             .fog_volumes
@@ -2634,6 +2649,7 @@ impl WorldViews {
                     fog: self.fog.filter(|_| camera.fog),
                     clouds: self.clouds.map(|(c, _)| c),
                     exposure_key: camera_id,
+                    decals: frame_decals.clone(),
                     fog_volumes: if camera.fog {
                         // The nearest ones the camera's layers show, up to the renderer's limit.
                         let mut near: Vec<FogVolume> = fog_volumes

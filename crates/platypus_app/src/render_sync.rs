@@ -373,6 +373,7 @@ struct Sent {
     exposure_resets: HashMap<u32, f64>,
     lights: Track<platypus_render_api::LightData>,
     fog_volumes: Track<platypus_render_api::FogVolumeData>,
+    decals: Track<platypus_render_api::DecalData>,
     renderers: Track<(
         platypus_render_api::MeshRendererData,
         platypus_render_api::MaterialData,
@@ -660,7 +661,35 @@ fn components(
         });
         t.sweep(views, Kind::FogVolume);
     }
-    lap.mark("lights, fog volumes");
+    let t = &mut sent.decals;
+    if t.stale([api::decals_version(), 0, 0]) {
+        api::for_each_decal(|r, d| {
+            let object = scene.adopt(d.object);
+            t.update(
+                views,
+                Kind::Decal,
+                r.0,
+                |k| k == d,
+                || d.clone(),
+                |views| {
+                    views.apply(
+                        "decal",
+                        &[
+                            n(f64::from(r.0)),
+                            n(f64::from(object)),
+                            tex(d.texture),
+                            rgba(d.color),
+                            n(d.opacity),
+                            arr(&[d.size.x, d.size.y, d.size.z]),
+                            n(d.angle_fade),
+                        ],
+                    )
+                },
+            );
+        });
+        t.sweep(views, Kind::Decal);
+    }
+    lap.mark("lights, fog volumes, decals");
     let materials = api::materials_version();
     let t = &mut sent.renderers;
     if t.stale([api::mesh_renderers_version(), materials, uploads]) {
@@ -1995,6 +2024,50 @@ mod tests {
         assert_eq!(
             views.views(&scene, (200, 100), &[])[0].post[0].shader.id,
             id
+        );
+    }
+
+    // M11-DCL-03
+    #[test]
+    fn decals_reach_every_view_as_boxes_on_their_objects() {
+        platypus_render_api::reset();
+        reset();
+        let mut scene = ScriptScene::new();
+        let mut ui = UiTree::new(100.0, 100.0);
+        let bundle = Bundle {
+            source: "class Stage extends Component {
+                override onStart(): void {
+                  new GameObject(\"Cam\").addComponent(Camera);
+                  const mark = new GameObject(\"Mark\", { position: new Vector3(2, 0, -3), scale: new Vector3(2, 1, 1) });
+                  mark.addComponent(Decal, { size: new Vector3(1.5, 0.5, 0.25), color: new Color(1, 0, 0, 1), opacity: 0.5, angleFade: 45 });
+                  const off = new GameObject(\"Off\");
+                  off.addComponent(Decal);
+                  off.enabled = false;
+                }
+              }
+              register(Stage);"
+                .into(),
+            ..Default::default()
+        };
+        let mut native = Native::load(bundle, &mut scene.scene, &mut ui).unwrap();
+        native.frame(&mut scene.scene, &mut ui, 0.016, 16.0);
+        let mut views = WorldViews::default();
+        sync(&mut views, &mut scene, Path::new("."));
+        scene.scene.update_world();
+        let v = views.views(&scene, (200, 100), &[]);
+        assert_eq!(v[0].decals.len(), 1, "the inactive one is left out");
+        let d = &v[0].decals[0];
+        assert_eq!(d.texture, None);
+        assert_eq!(d.angle_fade, 45.0);
+        assert!((d.color[3] - 0.5).abs() < 1e-6, "opacity in alpha");
+        // The object's matrix times the size: a unit cube corner lands 1.5 * 2 / 2 across.
+        let corner = d
+            .model
+            .transform_point3(platypus_core::glam::Vec3::splat(0.5));
+        assert!((corner.x - (2.0 + 1.5)).abs() < 1e-4, "{corner}");
+        assert!(
+            (corner.y - 0.25).abs() < 1e-4 && (corner.z - (-3.0 + 0.125)).abs() < 1e-4,
+            "{corner}"
         );
     }
 

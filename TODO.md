@@ -2481,8 +2481,14 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `bias`, `power`; three passes: twelve golden-angle samples per pixel from positions rebuilt from depth (`view_pos`, the
   post uniform's new `proj`), then a depth-aware blur along x and y; on the HDR picture by default, so before tonemapping);
   `examples/postfx` has it on `[` (`M11-AO-01`)
-- [ ] Rendering, rest: decals, terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights,
-  light cookies; AO that darkens only the ambient light (it darkens the whole picture now), at half resolution
+- [x] Rendering: decals (`Decal`: `texture`, `color`, `opacity`, `size`, `angleFade`; a box on its object projecting along
+  its -z). Forward decals: the mesh shader loops over the frame's decals (a uniform of up to 64, `world/decals.rs`) and mixes
+  each into the surface's base colour before lighting, so they are lit and shadowed; images share a 2048 atlas of 256 slots
+  drawn on first use; `examples/decals` sprays paint where rays land (`M11-DCL-01..03`)
+- [ ] Decals, rest: normal and smoothness decals, per-camera layers (every camera draws the same list now), tiled culling
+  of the decal loop, atlas mips, sorting by a priority
+- [ ] Rendering, rest: terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights, light
+  cookies; AO that darkens only the ambient light (it darkens the whole picture now), at half resolution
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;

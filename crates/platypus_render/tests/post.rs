@@ -522,7 +522,8 @@ fn ambient_occlusion_darkens_contacts_and_leaves_the_open_alone() {
         let mut v = scene([0.0, 0.0, 1.0, 1.0]);
         v.meshes.push(MeshInstance {
             mesh: primitive_id("cube").unwrap(),
-            model: Mat4::from_translation(Vec3::new(1.2, 0.4, 1.5)) * Mat4::from_scale(Vec3::splat(0.8)),
+            model: Mat4::from_translation(Vec3::new(1.2, 0.4, 1.5))
+                * Mat4::from_scale(Vec3::splat(0.8)),
             color: [0.7, 0.6, 0.45, 1.0],
             ..Default::default()
         });

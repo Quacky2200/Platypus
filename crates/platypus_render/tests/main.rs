@@ -5,5 +5,6 @@
 //! (dozens of test executables linking at once used up the machine's memory). Each file is a
 //! module; run one with `cargo test -p platypus_render <file>::`.
 
+mod decals;
 mod post;
 mod world;

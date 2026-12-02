@@ -155,6 +155,21 @@ struct Light {
 // frames start, vertex count, frame count, frames a second), then the frames, two texels a vertex.
 @group(0) @binding(7) var vat_atlas: texture_2d<f32>;
 
+// Decals (`decals.rs`): a box each (world to its unit cube), a colour, the image's place in the
+// atlas (width 0: none) and the way it projects (xyz) with the cosine where its angle fade ends.
+struct Decal {
+    to_box: mat4x4<f32>,
+    color: vec4<f32>,
+    rect: vec4<f32>,
+    dir: vec4<f32>,
+};
+struct Decals {
+    count: vec4<u32>,
+    items: array<Decal, 64>,
+};
+@group(0) @binding(8) var<uniform> decals: Decals;
+@group(0) @binding(9) var decal_atlas: texture_2d<f32>;
+
 fn vat_texel(i: u32) -> vec4<f32> {
     return textureLoad(vat_atlas, vec2<i32>(i32(i % 4096u), i32(i / 4096u)), 0);
 }
@@ -1396,6 +1411,34 @@ fn standard_surface(in: SurfaceIn, t: Texels) -> Surface {
     return s;
 }
 
+// The decals over a surface at `world` (its geometric normal `n`, facing the viewer) mixed into
+// its base colour, in order. A decal fades towards the two faces of its box it projects through,
+// and on surfaces turned away from it.
+fn with_decals(s0: Surface, world: vec3<f32>, n: vec3<f32>) -> Surface {
+    var s = s0;
+    for (var i = 0u; i < decals.count.x; i++) {
+        let d = decals.items[i];
+        let b = (d.to_box * vec4<f32>(world, 1.0)).xyz;
+        if (any(abs(b) > vec3<f32>(0.5))) {
+            continue;
+        }
+        let facing = dot(n, -d.dir.xyz);
+        let turned = smoothstep(d.dir.w, min(d.dir.w + 0.2, 1.0), facing);
+        let ends = 1.0 - smoothstep(0.4, 0.5, abs(b.z));
+        var c = d.color;
+        if (d.rect.z > 0.0) {
+            // x across the image, y up it.
+            let uv = d.rect.xy + vec2<f32>(b.x + 0.5, 0.5 - b.y) * d.rect.zw;
+            c *= textureSampleLevel(decal_atlas, env_samp, uv, 0.0);
+        }
+        let a = clamp(c.a * turned * ends, 0.0, 1.0);
+        s.albedo = mix(s.albedo, c.rgb, a);
+        // Paint is not metal.
+        s.metallic = mix(s.metallic, 0.0, a);
+    }
+    return s;
+}
+
 // The surface at a pixel: the material's own, through the shader's `surface`. Called before any
 // discard (sampling needs uniform control flow).
 fn surface_at(in: MeshOut, front: bool) -> Surface {
@@ -1789,9 +1832,13 @@ fn fs_mesh_depth(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0
 fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let m = meshes[in.instance];
     // The surface first (its maps sampled), then the discards: sampling needs uniform control flow.
-    let s = surface_at(in, front);
+    var s = surface_at(in, front);
     if (dropped(in)) {
         discard;
+    }
+    // Decals on what is lit or unlit, not on glows and beams.
+    if (decals.count.x > 0u && m.params.y < 0.5) {
+        s = with_decals(s, in.world, select(-1.0, 1.0, front) * normalize(in.normal));
     }
     let mode = m.layer.z;
     let mirror = m.params.w > 0.5;

@@ -1,0 +1,7 @@
+{
+  "warmup": 30,
+  "segments": [
+    { "name": "placed", "frames": 30 },
+    { "name": "sprayed", "frames": 60, "input": [{ "frame": 0, "kind": "key", "code": "Space", "hold": 2 }, { "frame": 20, "kind": "key", "code": "Space", "hold": 2 }] }
+  ]
+}
