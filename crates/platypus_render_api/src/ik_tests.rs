@@ -1,7 +1,8 @@
 // Copyright 2026 The Platypus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The IK components on a scene's hierarchy (`M11-IK-04`).
+//! The IK components on a scene's hierarchy (`M11-IK-04`), and the `SpriteAnimator` flipbook
+//! (`M11-SPR-01`).
 
 use crate::*;
 use platypus_math::{V3, v3};
@@ -120,4 +121,42 @@ fn ik_components_move_their_joints_to_reach_and_aim() {
         "{:?}",
         scene::position(arm[2])
     );
+}
+
+// M11-SPR-01
+#[test]
+fn a_sprite_animator_steps_through_its_sheet_and_stops_at_the_end_when_not_looping() {
+    let mut s = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut s);
+    crate::reset();
+    // A 64 x 32 sheet of 4 x 2 cells of 16 px, loaded.
+    let sheet = load_texture("sheet.png", "", "", false, f64::NAN, false);
+    texture_loaded(sheet, 64, 32);
+    let o = scene::create();
+    let sr = attach_sprite_renderer(o);
+    let a = attach_sprite_animator(o);
+    with_sprite_animator(a, |d| {
+        d.texture = sheet.0;
+        (d.columns, d.rows, d.fps) = (4.0, 2.0, 10.0);
+    });
+    let rect = || {
+        let sprite = with_sprite_renderer(sr, |d| d.sprite).unwrap();
+        with_sprite(SpriteRef(sprite), |d| d.rect).unwrap()
+    };
+    update_sprite_animators(0.05);
+    assert_eq!(rect(), [0.0, 16.0, 16.0, 16.0], "cell 0: top left");
+    update_sprite_animators(0.1);
+    assert_eq!(rect(), [16.0, 16.0, 16.0, 16.0], "cell 1");
+    // Past the top row: cell 4 is the bottom row's first.
+    update_sprite_animators(0.3);
+    assert_eq!(rect(), [0.0, 0.0, 16.0, 16.0]);
+    // Looping: after 8 cells it starts over.
+    update_sprite_animators(0.4);
+    assert_eq!(rect(), [0.0, 16.0, 16.0, 16.0]);
+    // Cells 5 to 7 once: it stops on 7.
+    a.play(5.0, 3.0, f64::NAN);
+    with_sprite_animator(a, |d| d.looping = false);
+    update_sprite_animators(1.0);
+    assert_eq!(rect(), [48.0, 0.0, 16.0, 16.0], "the last cell");
+    assert!(!with_sprite_animator(a, |d| d.playing).unwrap(), "finished");
 }

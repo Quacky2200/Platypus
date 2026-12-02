@@ -3085,4 +3085,198 @@ pub fn late_update_ik() {
         attach_hook: None,
         kind_on_filter: None,
     },
+    Component {
+        name: r#"SpriteAnimator"#,
+        low: r#"sprite_animator"#,
+        reference: r#"SpriteAnimatorRef"#,
+        store: r#"SPRITE_ANIMATORS"#,
+        data: r#"SpriteAnimatorData"#,
+        asset: false,
+        shared: false,
+        create_name: None,
+        fields: &[
+            Field {
+                ts: r#"texture"#,
+                rs: r#"texture"#,
+                ty: r#"texture"#,
+                default: Dv::None,
+                doc: r#"The sprite sheet: equal cells, read left to right, top to bottom."#,
+            },
+            Field {
+                ts: r#"columns"#,
+                rs: r#"columns"#,
+                ty: r#"f64"#,
+                default: Dv::Float(1.0),
+                doc: r#""#,
+            },
+            Field {
+                ts: r#"rows"#,
+                rs: r#"rows"#,
+                ty: r#"f64"#,
+                default: Dv::Float(1.0),
+                doc: r#""#,
+            },
+            Field {
+                ts: r#"firstFrame"#,
+                rs: r#"first_frame"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"The cell the animation starts at."#,
+            },
+            Field {
+                ts: r#"frameCount"#,
+                rs: r#"frame_count"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"Cells it plays (0: every cell from `firstFrame` on)."#,
+            },
+            Field {
+                ts: r#"fps"#,
+                rs: r#"fps"#,
+                ty: r#"f64"#,
+                default: Dv::Float(12.0),
+                doc: r#"Frames a second."#,
+            },
+            Field {
+                ts: r#"loop"#,
+                rs: r#"looping"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(true),
+                doc: r#"Starts over at the end; otherwise it stops on the last frame."#,
+            },
+            Field {
+                ts: r#"playing"#,
+                rs: r#"playing"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(true),
+                doc: r#""#,
+            },
+            Field {
+                ts: r#"pixelsPerUnit"#,
+                rs: r#"pixels_per_unit"#,
+                ty: r#"f64"#,
+                default: Dv::Float(100.0),
+                doc: r#"Texels to a metre."#,
+            },
+            Field {
+                ts: r#"time"#,
+                rs: r#"time"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"Seconds into the animation."#,
+            },
+        ],
+        skip_save: &[],
+        save_if_changed: &[],
+        set_hook: &[],
+        extra_fields: &[
+            r#"pub frames: Vec<u32>,"#,
+            r#"pub frames_key: (u32, u64, u64, u64),"#,
+        ],
+        extra_defaults: &[r#"frames: Vec::new(),"#, r#"frames_key: (0, 0, 0, 0),"#],
+        extra_save: None,
+        extra_load: None,
+        extra_handles: &[],
+        extra_records: &[],
+        extra_value_types: &[],
+        items: Some(
+            r#"
+/// The cell a `SpriteAnimator` shows `time` seconds in: its index among the cells it plays, and
+/// whether a non-looping one has finished.
+pub fn sprite_animator_frame(time: f64, fps: f64, count: usize, looping: bool) -> (usize, bool) {
+    if count == 0 {
+        return (0, false);
+    }
+    let n = (time.max(0.0) * fps.max(0.0)).floor() as usize;
+    if looping {
+        (n % count, false)
+    } else {
+        (n.min(count - 1), n >= count)
+    }
+}
+
+/// Runs every `SpriteAnimator`: moves its clock on by `dt` and puts the cell it is at on the
+/// object's `SpriteRenderer` (its sprites made the first time, once the sheet has loaded). The host
+/// calls it once a frame with the scaled delta time.
+pub fn update_sprite_animators(dt: f64) {
+    for (r, d) in sprite_animators() {
+        let (w, h) = super::texture_size(TextureRef(d.texture));
+        if d.texture == 0 || w <= 0.0 || h <= 0.0 {
+            continue;
+        }
+        let (columns, rows) = (d.columns.max(1.0).floor(), d.rows.max(1.0).floor());
+        let cells = (columns * rows) as usize;
+        let key = (d.texture, columns as u64, rows as u64, d.pixels_per_unit.to_bits());
+        let frames = if d.frames_key == key && d.frames.len() == cells {
+            d.frames.clone()
+        } else {
+            let made: Vec<u32> = (0..cells)
+                .map(|i| {
+                    let s = SpriteRef::grid_cell(TextureRef(d.texture), columns, rows, i as f64);
+                    with_sprite(s, |sd| sd.pixels_per_unit = d.pixels_per_unit);
+                    s.0
+                })
+                .collect();
+            with_sprite_animator(r, |d| {
+                d.frames = made.clone();
+                d.frames_key = key;
+            });
+            made
+        };
+        let first = (d.first_frame.max(0.0) as usize).min(cells - 1);
+        let count = if d.frame_count >= 1.0 { (d.frame_count as usize).min(cells - first) } else { cells - first };
+        let time = if d.playing { d.time + dt } else { d.time };
+        let (i, done) = sprite_animator_frame(time, d.fps, count, d.looping);
+        with_sprite_animator(r, |d| {
+            d.time = time;
+            if done {
+                d.playing = false;
+            }
+        });
+        let sprite = frames[first + i];
+        for sr in sprite_renderers_on(d.object) {
+            with_sprite_renderer(sr, |s| {
+                if s.sprite != sprite {
+                    s.sprite = sprite;
+                }
+            });
+        }
+    }
+}
+"#,
+        ),
+        api: Some(
+            r#"
+        /// Plays cells `first` to `first + count - 1` from the start (Unity's `Animator.Play` for a
+        /// flipbook): `count` 0 plays every cell from `first` on.
+        #[optional(count, fps)]
+        pub fn play(self, first: f64, count: f64, fps: f64) {
+            with_sprite_animator(self, |d| {
+                d.first_frame = first.max(0.0);
+                d.frame_count = if count.is_nan() { 0.0 } else { count.max(0.0) };
+                if !fps.is_nan() {
+                    d.fps = fps;
+                }
+                d.time = 0.0;
+                d.playing = true;
+            });
+        }
+
+        /// The cell it shows now, counted from `firstFrame`.
+        pub fn frame(self) -> f64 {
+            with_sprite_animator(self, |d| {
+                let cells = (d.columns.max(1.0).floor() * d.rows.max(1.0).floor()) as usize;
+                let first = (d.first_frame.max(0.0) as usize).min(cells.saturating_sub(1));
+                let count = if d.frame_count >= 1.0 { (d.frame_count as usize).min(cells - first) } else { cells - first };
+                super::sprite_animator_frame(d.time, d.fps, count, d.looping).0 as f64
+            })
+            .unwrap_or(0.0)
+        }
+"#,
+        ),
+        remove_hook: None,
+        awake_hook: None,
+        attach_hook: None,
+        kind_on_filter: None,
+    },
 ];

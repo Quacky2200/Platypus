@@ -99,11 +99,6 @@ class Fox extends Component {
 }
 
 class Coin extends Component {
-  private t = Math.random() * 4;
-  override onUpdate(dt: number) {
-    this.t += dt;
-    this.getComponent(SpriteRenderer)!.sprite = COIN[Math.floor(this.t * 8) % 4]!;
-  }
   onTriggerEnter2D(other: Collider2D) {
     if (other.gameObject.name !== "fox") return;
     score++;
@@ -207,6 +202,8 @@ class Level extends Component {
     ] as const) {
       const coin = sprite("coin", COIN[0]!, new Vector3(x, y, 0), 2);
       coin.addComponent(CircleCollider2D, { radius: 0.35, isTrigger: true });
+      // The spin is a flipbook: the sheet's four cells at 8 frames a second, each coin at its own point in it.
+      coin.addComponent(SpriteAnimator, { texture: coinSheet, columns: 4, rows: 1, fps: 8, pixelsPerUnit: PPU * 1.6, time: Math.random() * 4 });
       coin.addComponent(Coin);
     }
 

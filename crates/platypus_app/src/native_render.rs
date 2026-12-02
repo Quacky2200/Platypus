@@ -119,6 +119,8 @@ impl App {
             platypus_engine_api::spline::update(dt);
             // IK components adjust the pose the animators left.
             platypus_render_api::late_update_ik();
+            // `SpriteAnimator` flipbooks show their frame.
+            platypus_render_api::update_sprite_animators(dt);
             platypus_render_api::late_update_camera_follows(dt);
             platypus_render_api::late_update_camera_orbits(dt);
         }
