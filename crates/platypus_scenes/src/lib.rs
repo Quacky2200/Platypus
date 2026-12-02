@@ -26,6 +26,7 @@ mod kinds;
 #[cfg(test)]
 mod kinds_tests;
 mod manager;
+pub mod pool;
 pub mod save_game;
 pub mod streaming;
 

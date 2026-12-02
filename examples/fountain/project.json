@@ -1,0 +1,5 @@
+{
+  "name": "fountain",
+  "title": "Platypus - Fountain",
+  "description": "Pooled balls fired in waves by a coroutine (await Time.wait), counted over the EventBus (Pool, Time.wait, EventBus)."
+}

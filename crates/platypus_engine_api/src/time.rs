@@ -50,6 +50,40 @@ pub fn advance(unscaled_dt: f64) {
     // Tweens move their objects before the frame's `onUpdate` sees them.
     let t = state();
     crate::tween::update(t.delta_time, t.unscaled_delta_time);
+    // `await Time.wait(..)` code carries on (its continuation runs with the microtasks).
+    resolve_waits();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::rc::Rc;
+
+    // M11-WAIT-01
+    #[test]
+    fn waits_resolve_on_game_time_real_time_and_the_next_frame() {
+        reset();
+        let log = Rc::new(std::cell::RefCell::new(Vec::<&str>::new()));
+        let cb = |name: &'static str| {
+            let l = log.clone();
+            ts_api::Callback::from_fn(move |()| l.borrow_mut().push(name))
+        };
+        let nothing = || ts_api::Callback::from_fn(|(_,): (String,)| {});
+        time_api::wait(1.0, cb("game"), nothing());
+        time_api::wait_realtime(1.0, cb("real"), nothing());
+        time_api::next_frame(cb("frame"), nothing());
+        advance(0.5);
+        assert_eq!(*log.borrow(), ["frame"]);
+        // Paused: real time goes on, game time doesn't.
+        time_api::set_time_scale(0.0);
+        advance(0.6);
+        assert_eq!(*log.borrow(), ["frame", "real"]);
+        time_api::set_time_scale(1.0);
+        advance(0.5);
+        assert_eq!(*log.borrow(), ["frame", "real", "game"]);
+        assert_eq!(pending_waits(), 0);
+        reset();
+    }
 }
 
 pub fn state() -> TimeState {
@@ -71,11 +105,90 @@ pub fn restore(time: f64, unscaled_time: f64, frame_count: u32, time_scale: f64)
 /// Back to the start (a new game, or a test).
 pub fn reset() {
     STATE.with(|s| s.set(START));
+    WAITS.with(|w| w.borrow_mut().clear());
+}
+
+/// What a wait (`Time.wait`, `waitRealtime`, `nextFrame`) waits for (`M11-WAIT-01`).
+enum Until {
+    /// Game time reaches this.
+    Time(f64),
+    /// Unscaled time reaches this.
+    Realtime(f64),
+    /// The frame count passes this.
+    Frame(u32),
+}
+
+thread_local! {
+    /// Promises waiting on the clock, so `async` code can pause like a coroutine.
+    static WAITS: std::cell::RefCell<Vec<(Until, ts_api::Callback<()>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn wait_until(until: Until, resolve: ts_api::Callback<()>) {
+    WAITS.with(|w| w.borrow_mut().push((until, resolve)));
+}
+
+/// Resolves the waits that are due (called as each frame starts, after the clock moved).
+fn resolve_waits() {
+    let t = state();
+    let due: Vec<ts_api::Callback<()>> = WAITS.with(|w| {
+        let mut w = w.borrow_mut();
+        let (ready, left): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut *w)
+                .into_iter()
+                .partition(|(u, _)| match u {
+                    Until::Time(at) => t.time >= *at,
+                    Until::Realtime(at) => t.unscaled_time >= *at,
+                    Until::Frame(f) => t.frame_count > *f,
+                });
+        *w = left;
+        ready.into_iter().map(|(_, r)| r).collect()
+    });
+    for r in due {
+        r.call(());
+    }
+}
+
+/// Drops the pending waits (a code reload: the old program's promises go with it; the clock
+/// keeps running).
+pub fn clear_waits() {
+    WAITS.with(|w| w.borrow_mut().clear());
+}
+
+/// Waits still pending (tests).
+pub fn pending_waits() -> usize {
+    WAITS.with(|w| w.borrow().len())
 }
 
 #[ts_api(namespace = "Time")]
 pub mod time_api {
-    use super::{STARTED, STATE};
+    use super::{STARTED, STATE, Until, wait_until};
+    use ts_api::Callback;
+
+    /// A promise that resolves once `seconds` of game time have passed (a coroutine's
+    /// `WaitForSeconds`: `await Time.wait(1)`); stretched by `timeScale`, held while it is 0.
+    #[promise]
+    pub fn wait(seconds: f64, resolve: Callback<()>, reject: Callback<(String,)>) {
+        drop(reject);
+        let now = STATE.with(|s| s.get().time);
+        wait_until(Until::Time(now + seconds.max(0.0)), resolve);
+    }
+
+    /// A promise that resolves once `seconds` of real time have passed (`WaitForSecondsRealtime`).
+    #[promise]
+    pub fn wait_realtime(seconds: f64, resolve: Callback<()>, reject: Callback<(String,)>) {
+        drop(reject);
+        let now = STATE.with(|s| s.get().unscaled_time);
+        wait_until(Until::Realtime(now + seconds.max(0.0)), resolve);
+    }
+
+    /// A promise that resolves as the next frame starts (`yield return null`).
+    #[promise]
+    pub fn next_frame(resolve: Callback<()>, reject: Callback<(String,)>) {
+        drop(reject);
+        let frame = STATE.with(|s| s.get().frame_count);
+        wait_until(Until::Frame(frame), resolve);
+    }
 
     /// Seconds of game time since the start (scaled by `timeScale`).
     #[property]

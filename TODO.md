@@ -2483,8 +2483,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;
   `examples/tweens` (`M11-TWN-01..02`)
-- [ ] Gameplay, rest: object pooling, behaviour trees, utility AI, perception (sight cones), coroutines / `setInterval`, a
-  global event bus; tween sequences and colour / material tweens
+- [x] Coroutine waits on the game clock: `Time.wait(seconds)` (scaled, held at time scale 0), `waitRealtime`,
+  `nextFrame` as promises for `async` code (`setTimeout` / `setInterval` already run on wall-clock time); cleared on a
+  code reload (`M11-WAIT-01`)
+- [x] A game-wide event bus (`EventBus.on` / `once` / `off` / `emit`, `listenerCount`, `sent`; string data) (`M11-BUS-01`)
+- [x] Object pools (`Pool.get` / `release` / `prewarm` / `freeCount` over prefabs: released copies switched off and handed
+  back first, destroyed ones skipped) (`M11-POL-01`); `examples/fountain` uses all three
+- [ ] Gameplay, rest: behaviour trees, utility AI, perception (sight cones), tween sequences and colour / material tweens
 - [ ] Cameras: virtual cameras (blends, priorities, shake, confiners, dolly tracks)
 - [ ] Cinematics: a timeline / sequencer (animation, audio, cameras, events)
 - [ ] Localization: string tables, locale switching, font fallback per language

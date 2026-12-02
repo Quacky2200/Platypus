@@ -35,6 +35,7 @@ pub fn manifests() -> Vec<String> {
         crate::data_assets::data_assets_api::MANIFEST.to_json(),
         crate::save_game::save_game_api::MANIFEST.to_json(),
         crate::streaming::scene_streaming_api::MANIFEST.to_json(),
+        crate::pool::pool_api::MANIFEST.to_json(),
     ]
 }
 

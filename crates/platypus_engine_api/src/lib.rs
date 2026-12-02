@@ -25,6 +25,7 @@ pub mod color;
 pub mod cursor;
 pub mod datetime;
 pub mod editor;
+pub mod event_bus;
 pub mod event_list;
 pub mod gizmos;
 pub mod input;
@@ -82,6 +83,7 @@ pub fn manifests() -> Vec<String> {
         input::input_api::MANIFEST.to_json(),
         input_actions::input_actions_api::MANIFEST.to_json(),
         tween::tween_api::MANIFEST.to_json(),
+        event_bus::event_bus_api::MANIFEST.to_json(),
         input_actions::input_action_api::MANIFEST.to_json(),
         gizmos::gizmos_api::MANIFEST.to_json(),
         camera::camera_api::MANIFEST.to_json(),

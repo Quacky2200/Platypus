@@ -161,6 +161,7 @@ pub fn reset() {
     crate::data_assets::reset();
     crate::save_game::reset();
     crate::streaming::reset();
+    crate::pool::reset();
 }
 
 /// Makes objects created from now on belong to the active scene. Called by every entry point.
