@@ -1,0 +1,8 @@
+{
+  "warmup": 30,
+  "segments": [
+    { "name": "crimson", "frames": 20 },
+    { "name": "both", "frames": 20, "input": [{ "frame": 0, "kind": "key", "code": "Digit2", "hold": 2 }] },
+    { "name": "none", "frames": 20, "input": [{ "frame": 0, "kind": "key", "code": "Digit1", "hold": 2 }, { "frame": 6, "kind": "key", "code": "Digit2", "hold": 2 }] }
+  ]
+}

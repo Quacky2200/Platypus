@@ -368,6 +368,10 @@ impl Backend for SteamBackend {
         scores::cloud::files(&self.api)
     }
 
+    fn workshop_items(&mut self) -> Vec<platypus_engine_api::steam::WorkshopItem> {
+        scores::workshop::items(&self.api)
+    }
+
     fn pump(&mut self) {
         self.api.pump();
         for polled in self.api.take_lobby_events() {

@@ -47,6 +47,7 @@ mod mem_trace;
 pub(crate) mod mesh_lods;
 pub(crate) mod models;
 mod models_fbx;
+mod mods;
 mod native;
 mod native_pump;
 mod native_render;
@@ -640,6 +641,15 @@ fn run() -> Result<()> {
             }),
     );
     info.set("prefs", serde_json::Value::Object(prefs.all().clone()));
+    // Content mods (`mods/` beside the assets) laid over the game's assets, the ones the player
+    // turned off left out (`mods.rs`).
+    let mods = mods::Mods::scan(
+        &vfs,
+        &asset_root,
+        prefs.get(platypus_engine_api::mods::DISABLED_KEY),
+    );
+    let vfs = mods.vfs();
+    platypus_core::set_asset_fs(Some(std::sync::Arc::new(vfs.clone())));
     // Assets' GUIDs and importer settings from their `.meta` files.
     info.set("assets", asset_db::scan_vfs(&vfs, &asset_root));
     info.set("assetIndex", asset_db::index(&vfs));
@@ -745,6 +755,7 @@ fn run() -> Result<()> {
         ime_area: None,
         asset_root,
         vfs,
+        mods,
         code_root: code_root.clone(),
         gfx: None,
         gles: None,
@@ -1051,8 +1062,11 @@ struct App {
     ui: UiTree,
     /// Where textures, models, sounds, fonts and scenes are read from.
     asset_root: PathBuf,
-    /// The assets' file system (also installed for the loaders through `platypus_core`).
+    /// The assets' file system (also installed for the loaders through `platypus_core`), with the
+    /// enabled mods over the game's own.
     vfs: platypus_pack::Vfs,
+    /// The content mods (`mods.rs`): a change makes `vfs` again.
+    mods: mods::Mods,
     /// Where the game's code, `package.json` and CSS are (the asset root, except in a packaged exe).
     code_root: PathBuf,
     gfx: Option<Gfx>,

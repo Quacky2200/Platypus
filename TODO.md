@@ -2503,8 +2503,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
   it, balls rolling down) (`M11-WAT-01` covers the shader)
 - [ ] Terrain, rest: heights from a heightmap image, painted splat layers with textures, holes, level of detail (chunks)
   and a heightfield collider, the editor's sculpt and paint brushes
-- [ ] Rendering, rest: foliage and grass instancing, area lights; AO that darkens only the ambient light (it darkens the
-  whole picture now), at half resolution
+- [x] Rendering: grass and foliage (`Grass.create(width, length, density, heightAt, keep)`, `setWind` / `setColors` /
+  `setFade`, `Grass.scatter(count, width, length, seed, heightAt, keep, place)`; TypeScript in `grass_facade.ts`: tufts of
+  blade triangles merged into a mesh per 16 m chunk on the built-in shader `builtin:grass`: gusting wind bending tips,
+  root-to-tip colour, a dithered distance fade); `examples/meadow` (`M11-WAT-01` covers the shader)
+- [x] Rendering: area lights (`LightKind::Area`, `Light.type = "area"` with `areaSize`): a rectangle lighting from its
+  front by the representative-point method (diffuse from its nearest point, the highlight from where the mirror ray meets
+  it, so glossy floors show its shape), `area / (area + d²)`; no shadows, bakes as a point (`M11-AREA-01`)
+- [ ] Rendering, rest: area light shadows and soft LTC shading, tube and disc lights; grass interaction (bending round the
+  player), grass on painted masks; AO that darkens only the ambient light (it darkens the whole picture now), at half
+  resolution
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;
@@ -2572,8 +2580,14 @@ per-object CPU work, not the draw count, is what grows. Steps:
   files; `platypus_steam/src/scores.rs` over the flat API, looked up on first use; `MemoryBackend` has both for tests;
   `examples/steam` posts a score, reads the top five and saves a cloud file) (`M11-STM-01..03`). Not yet run against a real
   Steam app (needs the game's own app id with a leaderboard set up: posting to another game's boards would be public)
-- [ ] Shipping, rest: a mod story (script mods, sandbox), Steam Workshop, leaderboard details and attached UGC, cloud files
-  as bytes and a `SaveGame` slot that syncs through Steam Cloud
+- [x] Shipping: content mods (`Mods.list` / `setEnabled` / `addFolder` / `enabledCount`; the host's `mods.rs` mounts the
+  enabled folders of `mods/` (and added ones) over the game's assets in the `Vfs`, a later one winning, the disabled ids
+  kept in `PlayerPrefs`; a change makes a new file system for what loads next); Steam Workshop items
+  (`Steam.workshopItems()`: the subscribed items with their install folders, to pass to `Mods.addFolder`);
+  `examples/mods` (`M11-MOD-01..02`, `M11-STM-04`)
+- [ ] Shipping, rest: script mods with a sandbox (a restricted manifest: no `fs` / `process`), publishing to the Workshop
+  (create, update, preview), subscribing from the game, leaderboard details and attached UGC, cloud files as bytes and a
+  `SaveGame` slot that syncs through Steam Cloud
 - [x] Compiler gap (fixed in ts-lang db25c0d, 2026-12-02): an options object to a `#[promise]` function with `#[optional]`
   parameters (`Steam.uploadScore(b, s, { keepBest })`) was rejected, and left-out optional parameters didn't get the API's
   defaults; `examples/steam` uses the options form again

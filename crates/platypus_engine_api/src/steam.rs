@@ -19,7 +19,7 @@ use ts_api::ts_api;
 
 pub use crate::steam_events::{Event, LeftReason};
 pub use crate::steam_memory::{MEMORY_USER, MemoryBackend, MemoryWorld};
-pub use crate::steam_scores::{Answer, ScoreEntry, ScoreRange};
+pub use crate::steam_scores::{Answer, ScoreEntry, ScoreRange, WorkshopItem};
 
 /// Who can find and join a lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +213,11 @@ pub trait Backend {
     }
     /// The game's cloud files: names and sizes in bytes.
     fn cloud_files(&self) -> Vec<(String, u64)> {
+        Vec::new()
+    }
+
+    /// The Workshop items the player is subscribed to, with where they are installed.
+    fn workshop_items(&mut self) -> Vec<WorkshopItem> {
         Vec::new()
     }
 
@@ -539,6 +544,13 @@ pub mod steam_api {
     pub fn cloud_files() -> String {
         crate::steam_scores::files_json(&with(|b| b.cloud_files()).unwrap_or_default())
     }
+
+    /// The Steam Workshop items the player is subscribed to, as JSON: `[{ "id", "folder",
+    /// "size", "updated", "installed", "needsUpdate", "downloading" }]`. An installed item's
+    /// files are in `folder` (mods, levels, skins: what a game does with them is its own).
+    pub fn workshop_items() -> String {
+        crate::steam_scores::workshop_json(&with(|b| b.workshop_items()).unwrap_or_default())
+    }
 }
 
 #[cfg(test)]
@@ -766,5 +778,39 @@ mod tests {
         assert_eq!(steam::cloud_files(), "[]");
         install(None);
         assert!(!steam::cloud_enabled() && !steam::cloud_write("a", "b"));
+    }
+
+    // M11-STM-04
+    #[test]
+    fn workshop_items_list_where_they_are_installed() {
+        let mut m = MemoryBackend::new();
+        m.workshop = vec![
+            WorkshopItem {
+                id: 2001234567890,
+                folder: "C:/Steam/workshop/content/480/2001234567890".into(),
+                size: 4096,
+                updated: 1_700_000_000,
+                state: 1 | 4,
+            },
+            WorkshopItem {
+                id: 2009,
+                folder: String::new(),
+                size: 0,
+                updated: 0,
+                state: 1 | 16,
+            },
+        ];
+        install(Some(Box::new(m)));
+        let items: Value = serde_json::from_str(&steam::workshop_items()).unwrap();
+        assert_eq!(items[0]["id"], "2001234567890", "ids as strings");
+        assert_eq!(items[0]["installed"], true);
+        assert_eq!(
+            items[0]["folder"],
+            "C:/Steam/workshop/content/480/2001234567890"
+        );
+        assert_eq!(items[1]["installed"], false);
+        assert_eq!(items[1]["downloading"], true);
+        install(None);
+        assert_eq!(steam::workshop_items(), "[]");
     }
 }

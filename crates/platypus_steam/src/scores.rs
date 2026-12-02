@@ -410,6 +410,75 @@ pub(crate) mod cloud {
     }
 }
 
+/// `ISteamUGC` calls: the Workshop items the player is subscribed to.
+pub(crate) mod workshop {
+    use super::*;
+    use platypus_engine_api::steam::WorkshopItem;
+
+    // Newer interfaces add a trailing `bool includeLocallyDisabled` to the first two; it is always
+    // passed (false). On x64 an argument a function doesn't take is ignored, and one it takes but
+    // isn't given reads an unused register, so both the older and the newer versions work.
+    type CountFn = unsafe extern "C" fn(Ptr, bool) -> u32;
+    type ListFn = unsafe extern "C" fn(Ptr, *mut u64, u32, bool) -> u32;
+    type StateFn = unsafe extern "C" fn(Ptr, u64) -> u32;
+    type InstallFn = unsafe extern "C" fn(Ptr, u64, *mut u64, *mut c_char, u32, *mut u32) -> bool;
+
+    pub fn items(api: &Api) -> Vec<WorkshopItem> {
+        let Ok(ugc) = api.interface_of(&[
+            "SteamAPI_SteamUGC_v021",
+            "SteamAPI_SteamUGC_v020",
+            "SteamAPI_SteamUGC_v018",
+            "SteamAPI_SteamUGC_v017",
+            "SteamAPI_SteamUGC_v016",
+        ]) else {
+            return Vec::new();
+        };
+        let (Ok(count), Ok(list), Ok(state), Ok(install)) = (
+            api.symbol::<CountFn>("SteamAPI_ISteamUGC_GetNumSubscribedItems"),
+            api.symbol::<ListFn>("SteamAPI_ISteamUGC_GetSubscribedItems"),
+            api.symbol::<StateFn>("SteamAPI_ISteamUGC_GetItemState"),
+            api.symbol::<InstallFn>("SteamAPI_ISteamUGC_GetItemInstallInfo"),
+        ) else {
+            return Vec::new();
+        };
+        let n = unsafe { count(ugc, false) }.min(4096);
+        let mut ids = vec![0u64; n as usize];
+        let got = unsafe { list(ugc, ids.as_mut_ptr(), n, false) }.min(n);
+        ids.truncate(got as usize);
+        ids.into_iter()
+            .map(|id| {
+                let mut size = 0u64;
+                let mut updated = 0u32;
+                let mut folder = vec![0 as c_char; 1024];
+                let installed = unsafe {
+                    install(
+                        ugc,
+                        id,
+                        &mut size,
+                        folder.as_mut_ptr(),
+                        folder.len() as u32,
+                        &mut updated,
+                    )
+                };
+                let folder = if installed {
+                    unsafe { std::ffi::CStr::from_ptr(folder.as_ptr()) }
+                        .to_string_lossy()
+                        .into_owned()
+                } else {
+                    String::new()
+                };
+                WorkshopItem {
+                    id,
+                    folder,
+                    size,
+                    updated,
+                    state: unsafe { state(ugc, id) },
+                }
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

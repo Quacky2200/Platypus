@@ -92,6 +92,15 @@ impl App {
                 Request::ShowVideoSettings => self.open_video_settings(),
             }
         }
+        // Mods turned on or off (or added): the assets' file system again, for what loads next.
+        // Before the prefs below, which carry the saved list of disabled mods.
+        if let Some(vfs) = self.mods.update() {
+            platypus_core::set_asset_fs(Some(std::sync::Arc::new(vfs.clone())));
+            self.vfs = vfs;
+            self.info
+                .set("assetIndex", super::asset_db::index(&self.vfs));
+            seed_asset_index(&self.info);
+        }
         for c in platypus_engine_api::prefs::take_changes() {
             match c {
                 Change::Set(k, Pref::Num(n)) => self.prefs.set(&k, serde_json::json!(n)),

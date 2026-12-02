@@ -115,6 +115,39 @@ pub(crate) fn forget() {
     WAITING.with(|w| w.borrow_mut().clear());
 }
 
+/// A Steam Workshop item the player is subscribed to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkshopItem {
+    pub id: u64,
+    /// Where Steam put its files (empty while it isn't installed).
+    pub folder: String,
+    /// Bytes on disk.
+    pub size: u64,
+    /// When it was last updated (Unix seconds).
+    pub updated: u32,
+    /// Steam's state flags: 1 subscribed, 4 installed, 8 needs an update, 16 downloading.
+    pub state: u32,
+}
+
+/// The JSON of `Steam.workshopItems()`.
+pub(crate) fn workshop_json(items: &[WorkshopItem]) -> String {
+    json!(
+        items
+            .iter()
+            .map(|i| json!({
+                "id": i.id.to_string(),
+                "folder": i.folder,
+                "size": i.size,
+                "updated": i.updated,
+                "installed": i.state & 4 != 0 && !i.folder.is_empty(),
+                "needsUpdate": i.state & 8 != 0,
+                "downloading": i.state & 16 != 0,
+            }))
+            .collect::<Vec<_>>()
+    )
+    .to_string()
+}
+
 /// The JSON of `Steam.cloudFiles()`.
 pub(crate) fn files_json(files: &[(String, u64)]) -> String {
     json!(

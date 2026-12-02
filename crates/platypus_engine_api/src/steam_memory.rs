@@ -138,6 +138,8 @@ pub struct MemoryBackend {
     pub overlay_on: bool,
     /// The player's cloud files.
     pub cloud: BTreeMap<String, Vec<u8>>,
+    /// The Workshop items the player is subscribed to (a test sets them).
+    pub workshop: Vec<crate::steam_scores::WorkshopItem>,
     /// Leaderboard answers waiting for the next `take_answers`, and the last request id.
     answers: Vec<(u64, Result<Answer, String>)>,
     requests: u64,
@@ -173,6 +175,7 @@ impl MemoryBackend {
             opened: Vec::new(),
             overlay_on: false,
             cloud: BTreeMap::new(),
+            workshop: Vec::new(),
             answers: Vec::new(),
             requests: 0,
         }
@@ -578,6 +581,10 @@ impl Backend for MemoryBackend {
 
     fn cloud_delete(&mut self, name: &str) -> bool {
         self.cloud.remove(name).is_some()
+    }
+
+    fn workshop_items(&mut self) -> Vec<crate::steam_scores::WorkshopItem> {
+        self.workshop.clone()
     }
 
     fn cloud_files(&self) -> Vec<(String, u64)> {

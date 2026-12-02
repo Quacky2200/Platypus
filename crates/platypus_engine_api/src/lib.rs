@@ -36,6 +36,7 @@ pub mod lightmapping;
 pub mod loading;
 pub mod localization;
 pub mod log;
+pub mod mods;
 pub mod music;
 pub mod network;
 pub mod objects;
@@ -90,6 +91,7 @@ pub fn manifests() -> Vec<String> {
         timeline::timeline_api::MANIFEST.to_json(),
         localization::localization_api::MANIFEST.to_json(),
         music::music_api::MANIFEST.to_json(),
+        mods::mods_api::MANIFEST.to_json(),
         event_bus::event_bus_api::MANIFEST.to_json(),
         input_actions::input_action_api::MANIFEST.to_json(),
         gizmos::gizmos_api::MANIFEST.to_json(),

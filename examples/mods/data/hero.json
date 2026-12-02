@@ -1,0 +1,20 @@
+{
+  "format": "platypus.prefab",
+  "version": 1,
+  "name": "Hero",
+  "root": {
+    "id": 1,
+    "name": "Hero",
+    "components": [
+      {
+        "id": 2,
+        "type": "Hero",
+        "properties": {
+          "title": "The Knight",
+          "size": 1,
+          "color": { "$type": "Color", "value": [0.55, 0.62, 0.72, 1] }
+        }
+      }
+    ]
+  }
+}
