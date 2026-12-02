@@ -257,13 +257,14 @@ class SineDemo extends Component {
     this.sine.type = type;
     if (fast) {
       this.radius.duration = 1;
-      this.frequency.duration = 1;
+      // Frequency at half the original's speed: whole-number steps of it read as jumps.
+      this.frequency.duration = 2;
       this.depth.duration = 2;
       this.position.duration = 0.8;
       this.rotation.duration = 3;
     } else {
       this.radius.duration = 10;
-      this.frequency.duration = 10;
+      this.frequency.duration = 20;
       this.depth.duration = 10;
       this.rotation.duration = 6;
       this.position.duration = 4;
