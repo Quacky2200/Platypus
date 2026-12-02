@@ -3,7 +3,7 @@
 
 // Tweens: twelve cubes slide back and forth, each with its own easing curve (`Tween.move(..)
 // .loops(-1, "yoyo")`), a cube in front pops and spins when Space is pressed (`Tween.scale` with
-// `outBack`, `Tween.rotate` with `outElastic`), the counter counts up with `Tween.value`, and a
+// `outBack`, `Tween.rotate` with `outElastic`, a white flash fading out with `Tween.color`), the counter counts up with `Tween.value`, and a
 // cube on the left leaps and rolls over and over, its tweens one after another (`TweenSequence`).
 // P pauses time (`Time.timeScale = 0`): the eased cubes stop, the counter's unscaled tween goes on.
 
@@ -18,12 +18,15 @@ function hueColor(hue: number): Color {
   return new Color(channel(0), channel(2 / 3), channel(1 / 3), 1);
 }
 
+const POP_COLOR = Color.hex("#f2a541");
 const hud = { count: 0, paused: false };
 let refresh = () => {};
 
 class Showcase extends Component {
   private popper: GameObject | null = null;
   private hopper: GameObject | null = null;
+  private popMaterial: Material | null = null;
+  private flash: Tween | null = null;
   private turns = 0;
 
   override onStart() {
@@ -43,7 +46,8 @@ class Showcase extends Component {
     });
 
     const popper = GameObject.createPrimitive("cube", { position: new Vector3(0, 0.8, 3), scale: Vector3.one.scale(0.2) });
-    popper.getComponent(MeshRenderer)!.material = new Material(Color.hex("#f2a541"), Color.black, 0.6);
+    this.popMaterial = new Material(POP_COLOR, Color.black, 0.6);
+    popper.getComponent(MeshRenderer)!.material = this.popMaterial;
     this.popper = popper;
     this.pop();
 
@@ -78,6 +82,14 @@ class Showcase extends Component {
     this.turns++;
     Tween.scale(p, Vector3.one.scale(1.1), 0.6, "outBack");
     Tween.rotate(p, Quaternion.euler(0, this.turns * 90, 0), 1.2, "outElastic");
+    // A white flash fading back to its own colour.
+    const mat = this.popMaterial;
+    if (mat) {
+      this.flash?.kill();
+      this.flash = Tween.color(Color.white, POP_COLOR, 0.8, (c) => {
+        mat.color = c;
+      }, "outQuad");
+    }
     // The counter climbs to the next hundred, on real time.
     const from = hud.count;
     Tween.value(from, from + 100, 1.5, (v) => {

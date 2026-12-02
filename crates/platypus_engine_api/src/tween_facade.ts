@@ -1,6 +1,13 @@
-// facade-when: TweenSequence
+// facade-when: TweenSequence Tween.color
 // Copyright 2026 The Platypus Authors
 // SPDX-License-Identifier: Apache-2.0
+
+/** Eases a colour from `from` to `to`, calling `onUpdate(color)` each frame (blended channel by
+ * channel, alpha too): `Tween.color(mat.color, Color.red, 0.5, c => (mat.color = c))` fades a
+ * material, a light or a UI tint. */
+function __xt_Tween_color(from: Color, to: Color, seconds: number, onUpdate: (color: Color) => void, ease?: Ease): Tween {
+  return Tween.value(0, 1, seconds, (t: number) => onUpdate(from.lerp(to, t)), ease);
+}
 
 /** Tweens one after another (DOTween's sequence): `new TweenSequence().append(Tween.move(a, p, 0.4))
  * .append(Tween.scale(a, big, 0.2)).join(Tween.rotate(a, q, 0.2)).interval(0.5).append(...)`.
