@@ -275,6 +275,14 @@ Ease names (Penner's curves): `linear`, `inQuad`, `outQuad` (the default), `inOu
 `examples/tweens` shows the twelve curves side by side, a pop-and-spin on Space and a counter on real time (P pauses time).
 Tests `M11-TWN-*`.
 
+### Timelines
+
+`Timeline` (`crates/platypus_engine_api/src/timeline.rs`, Unity's Timeline in small) is a cutscene on one clock. `Timeline.create()`,
+then chain `positionKey(go, time, position, ease?)`, `rotationKey(...)`, `active(go, start, end)` (a prop, or a `VirtualCamera`'s
+object to cut to its shot), `event(time, fn)`, `sound(time, path, volume?)` and `onFinished(fn)`. Control it with `play()`,
+`pause()`, `stop()` and `destroy()`; read or set `time` (scrubbing fires no events), `duration`, `speed`, `looping` and `playing`.
+It runs in `time::advance` right after the tweens, on game time. See [animation-3d.md](animation-3d.md#timelines); `M11-TL-01`.
+
 ### Coroutine waits, `EventBus` and `Pool`
 
 - `Time.wait(seconds)` (game time, stretched by `timeScale`, held at 0), `Time.waitRealtime(seconds)` and `Time.nextFrame()` return promises, resolved in `time::advance` after the tweens. A reload drops pending waits. See [input-and-events.md](input-and-events.md#coroutine-waits); `M11-WAIT-01`.

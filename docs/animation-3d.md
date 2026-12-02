@@ -91,6 +91,26 @@ Each rig starts from the pose under it. A joint still holding the rotation IK wr
 IK, as nothing else drives it. A joint an animator has turned since keeps that rotation as its pose. So `weight` blends with the
 animated (or rest) pose, and weight 0 gives it back. The comparison allows for f32 storage (1e-6).
 
+## Timelines
+
+`Timeline` (`crates/platypus_engine_api/src/timeline.rs`, Unity's Timeline in small) runs a cutscene on one clock. Make one with
+`Timeline.create()`, add tracks with chainable calls, then `play()`. Example: the cutscene in `examples/cameras` (key C).
+
+- `positionKey(go, time, position, ease?)` and `rotationKey(go, time, rotation, ease?)`: keys for an object. Between two keys the
+  object eases from one to the next with the later key's ease (a `Tween` ease name, `inOutSine` by default). Before the first key
+  it sits at the first, after the last at the last.
+- `active(go, start, end)`: the object is on in that window and off otherwise. Use it for a prop, or for a `VirtualCamera`'s
+  object to cut to its shot: the `CameraBrain` shows the live shot with the highest priority.
+- `event(time, fn)` calls a function at a time. `sound(time, path, volume?)` plays a sound.
+- `onFinished(fn)` is called when it reaches the end.
+
+Playback: `play()` (from the start again once finished), `pause()`, `stop()` (back to 0, objects put where the start says) and
+`destroy()`. Properties: `time` (setting it scrubs: keys and activations follow, but events and sounds do not fire), `duration`
+(the last moment of any track unless set), `speed`, `looping` (wraps, firing the events it passes again) and `playing`.
+
+Timelines run once a frame in `time::advance`, after the tweens, on game time. An event at time 0 fires on the first frame.
+Test `M11-TL-01`.
+
 ## Scenes
 
 `Animation` and `Animator` are built-in components. Curves, clips and controllers inside properties are
