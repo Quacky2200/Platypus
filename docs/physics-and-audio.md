@@ -335,6 +335,18 @@ mixes stereo frames on demand, which is how the audio tests measure output. `adv
 an offline mixer renders and drops that much audio, so sounds still progress and end (and
 `__platypus_audio` still fires) with no device.
 
+## Perception
+
+`Perception` (`platypus_physics_api/src/perception.rs`) answers "can this guard see that?":
+
+- `Perception.canSee(eye, target, fov = 90, range = 20, layerMask = all)`: the target is within `range`, inside a cone `fov`
+  degrees wide around the eye's `transform.forward` (-z), and no collider on the mask lies between them. The eye's and the
+  target's own objects and their children don't block (the test is `segment_objects`).
+- `Perception.seen(eye, targets[], ...)`: the targets `canSee` accepts.
+- `Perception.inCone(eye, point, fov, range)`: the cone and range only, walls left out.
+
+Test `M11-PER-01`. Behaviour trees that use it: [platypus-api.md](platypus-api.md#bot-ai-navgrid-and-steering-platypus_ai-platypus_engine_apiai), `examples/guards`.
+
 ## Known limits
 
 - Colliders follow scale changes: setting `localScale` or reparenting calls `scaleListeners`

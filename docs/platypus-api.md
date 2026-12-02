@@ -651,6 +651,27 @@ the script side:
   `setSeparation`. An agent found standing in a blocked cell (a gate closed on it) is moved to the nearest free
   cell at the start of the step, so a changing grid never leaves agents stuck. `examples/rats` is a maze of 300 to 800 rats. Tests `AI-40`..`47` (Rust),
   `AI-26` (script API).
+- **Behaviour trees and utility AI** (`ai_facade.ts`, M11.i): written in TypeScript, not Rust. The file is the facade of a
+  hidden native namespace (`#[ts_api(namespace = "AiCore", facade = "ai_facade.ts")]` in `ai.rs`) and is compiled into a game
+  only when it uses a name on the facade's `facade-when:` line. It is the first Platypus engine crate with a facade (the
+  mechanism web-ui's store and router use). The reason: a tree's leaves are the game's own functions that return a status, and
+  the engine's callbacks have no return values to carry that back.
+  - `BtStatus` is `"success" | "failure" | "running"`. Leaves: `Bt.action(dt => status)`, `Bt.condition(() => bool)`,
+    `Bt.wait(seconds)`. Composites: `Bt.sequence([..])` (in order; a running child resumes next tick, and the conditions before
+    it are checked again every tick, so `[condition(sees), action(chase)]` stops as soon as the condition fails),
+    `Bt.selector([..])` (the first child that doesn't fail; it starts from the first each tick, so a higher branch interrupts a
+    running lower one, which is reset), `Bt.parallel([..], "all" | "one")`. Decorators: `Bt.invert`, `Bt.repeat(times, child)`
+    (-1 for ever), `Bt.cooldown(seconds, child)` (fails while cooling down).
+  - `new BehaviorTree(root)`: `tick(dt)` once a frame, `status`, `reset()`.
+  - Utility AI: `new UtilityAction(name, score: () => number, run: (dt) => void)` with optional `enter` / `exit`;
+    `new UtilityBrain(actions)`: `tick(dt)` runs the action with the highest score (the current one gets `stickiness`, 0.1, so
+    near ties don't flip every frame) and calls `exit` / `enter` on a switch; `current`. `Utility.linear / power / logistic /
+    inverse(x, min, max[, power])` are response curves onto 0..1.
+  - `Perception` (`platypus_physics_api::perception`, see [physics-and-audio.md](physics-and-audio.md#perception)) gives the
+    sight test. `examples/guards`: a guard on a tree (chase while `Perception.canSee`, search where the player was last seen
+    for 4 s, patrol), a deer on a utility brain (flee by distance, drink by thirst, graze), and a player that walks a loop on
+    its own until WASD takes over. Tests `M11-BT-01`..`04` (compiled programs: `tools/platypus_ts_tests/bench/ai.ts`,
+    `tests/engine_api/ai.rs`).
 
 ## Fog, light shafts and exposure in native games (2026-10-21)
 

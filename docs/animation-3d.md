@@ -79,7 +79,7 @@ solvers are plain maths in `platypus_math/src/ik.rs`; the components are generat
 
 - **`TwoBoneIK`**: `root`, `mid`, `tip`, `target`, `hint` (GameObjects), `weight` (1), `matchTargetRotation` (false). A law-of-cosines
   solve; the middle joint is rolled towards the hint. A target out of reach points the limb straight at it.
-- **`AimIK`**: `bone` (none: its own object), `target`, `aimAxis` (a local axis, default 0, 0, 1), `weight`, `maxAngle` (degrees,
+- **`AimIK`**: `bone` (none: its own object), `target`, `aimAxis` (a local axis, default 0, 0, -1, the engine's forward; `examples/ik`'s head sets 0, 0, 1 because its nose is on +z), `weight`, `maxAngle` (degrees,
   0 for no limit). Turns the bone so its axis points at the target.
 - **`ChainIK`**: `root`, `tip` (the joints are the tip's parents up to root, at most 64), `target`, `iterations` (10), `tolerance`
   (0.001 m), `weight`. FABRIK solves the positions, then each joint's rotation turns its link onto the solved one.
