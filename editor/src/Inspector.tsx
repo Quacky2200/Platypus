@@ -251,7 +251,12 @@ function inspectKey(go: GameObject): string {
 function AddComponent({ objects, exec }: { objects: GameObject[]; exec: (c: Command | null) => void }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
-  const kinds = open ? EditorScene.componentKinds().filter((k) => k.toLowerCase().includes(filter.toLowerCase())) : [];
+  // Alphabetical, as kinds register in no useful order (and a long list runs past the panel).
+  const kinds = open
+    ? EditorScene.componentKinds()
+        .filter((k) => k.toLowerCase().includes(filter.toLowerCase()))
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    : [];
   return (
     <box className="platypus-add-component">
       <box className="platypus-button" onClick={() => setOpen(!open)}>

@@ -548,7 +548,8 @@ fn deletes_duplicates_and_moves_in_the_hierarchy_undo_and_redo() {
 }
 
 /// The Inspector: Point Light's intensity typed as 5 (Backspace, 5, Enter), then undone; a
-/// component added (Add Component > AudioSource) and the add undone.
+/// component added (Add Component, "audios" typed into its filter, AudioSource: the whole list
+/// runs past the panel) and the add undone.
 const INSPECT_SPEC: &str = r#"{ "warmup": 30, "segments": [
   { "name": "light", "frames": 20, "input": [
     { "frame": 0, "kind": "clickText", "text": "Point Light" }
@@ -560,7 +561,7 @@ const INSPECT_SPEC: &str = r#"{ "warmup": 30, "segments": [
     { "frame": 10, "kind": "key", "code": "Enter" },
     { "frame": 16, "kind": "moveToText", "text": "Set Light.intensity" }
   ] },
-  { "name": "undone", "frames": 60, "input": [
+  { "name": "undone", "frames": 76, "input": [
     { "frame": 0, "kind": "clickText", "text": "Point Light" },
     { "frame": 4, "kind": "keyDown", "code": "ControlLeft" },
     { "frame": 5, "kind": "key", "code": "KeyZ" },
@@ -568,8 +569,15 @@ const INSPECT_SPEC: &str = r#"{ "warmup": 30, "segments": [
     { "frame": 12, "kind": "moveToText", "text": "Undid Set Light.intensity" },
     { "frame": 14, "kind": "clickText", "text": "Cube" },
     { "frame": 20, "kind": "clickText", "text": "Add Component" },
-    { "frame": 26, "kind": "clickText", "text": "AudioSource" },
-    { "frame": 32, "kind": "moveToText", "text": "Add AudioSource" }
+    { "frame": 26, "kind": "click", "x": 1420, "y": 515 },
+    { "frame": 29, "kind": "key", "code": "KeyA", "key": "a" },
+    { "frame": 31, "kind": "key", "code": "KeyU", "key": "u" },
+    { "frame": 33, "kind": "key", "code": "KeyD", "key": "d" },
+    { "frame": 35, "kind": "key", "code": "KeyI", "key": "i" },
+    { "frame": 37, "kind": "key", "code": "KeyO", "key": "o" },
+    { "frame": 39, "kind": "key", "code": "KeyS", "key": "s" },
+    { "frame": 44, "kind": "clickText", "text": "AudioSource" },
+    { "frame": 50, "kind": "moveToText", "text": "Add AudioSource" }
   ] }
 ] }"#;
 
