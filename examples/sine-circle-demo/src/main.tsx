@@ -69,6 +69,14 @@ const lerpColor = (a: Color, b: Color, t: number) =>
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
+/** VB's `CInt`: to the nearest whole number, halves to the even one. The original stores the
+ * curve's frequency, depth and rotation as Integers and its points as whole pixels, so a whole
+ * number of waves always fits round the circle and it closes without a kink. */
+const cint = (x: number): number => {
+  const r = Math.round(x);
+  return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
+};
+
 // ---- The beat ----
 
 /** The song's tempo: measured from the file (an onset comb peaks at 119.75; 16 bars of 120 are
@@ -84,9 +92,10 @@ const BEAT_SECONDS = 60 / BPM;
 /** A sine circle in form pixels: its radius wobbles by `depth` at `frequency` around `center`. */
 class SineCircle {
   radius = FORM_H / 3;
+  /** Whole numbers, as the original's Integers (set through `cint`). */
   frequency = 40;
   depth = 40;
-  /** Degrees. */
+  /** Whole degrees, 0 to 360. */
   rotation = 0;
   center = { x: CENTER.x, y: CENTER.y };
   type: SineType = "normal";
@@ -104,7 +113,7 @@ class SineCircle {
     switch (this.type) {
       case "normal": {
         const r = R + k * Math.sin(f * (rad + rot));
-        return { x: r * Math.cos(rad) + this.center.x, y: r * Math.sin(rad) + this.center.y };
+        return { x: cint(r * Math.cos(rad) + this.center.x), y: cint(r * Math.sin(rad) + this.center.y) };
       }
       case "pi":
         tr = R + f * Math.cos(Math.PI * rad) * Math.cos(Math.PI + k * rad);
@@ -116,7 +125,7 @@ class SineCircle {
         tr = R + f * Math.cos(k * d + d) * Math.sin(k * d - d);
         break;
     }
-    return { x: this.center.x + tr * Math.cos(rad + rot), y: this.center.y + tr * Math.sin(rad + rot) };
+    return { x: cint(this.center.x + tr * Math.cos(rad + rot)), y: cint(this.center.y + tr * Math.sin(rad + rot)) };
   }
 
   /**
@@ -347,9 +356,11 @@ class SineDemo extends Component {
   private applyFrame(): void {
     const s = this.sine;
     s.radius = this.radius.value;
-    s.frequency = this.frequency.value;
-    s.depth = this.depth.value;
-    s.rotation = this.rotation.value % 360;
+    // Rounded as the original's Integer properties are (`CInt`), the rotation clamped as its
+    // GameObject's is.
+    s.frequency = cint(this.frequency.value);
+    s.depth = cint(this.depth.value);
+    s.rotation = Math.min(360, Math.max(0, cint(this.rotation.value)));
     s.center = { x: this.position.value.x, y: this.position.value.y };
     s.color = this.colour.value;
     this.draw();
