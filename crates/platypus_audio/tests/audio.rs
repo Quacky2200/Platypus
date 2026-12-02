@@ -692,3 +692,45 @@ fn a_new_section_starts_on_the_next_bar_and_stems_fade_by_name() {
     op(&mut a, "musicRemove", vec![num(1.0)]);
     assert_eq!(beats(&a, 1), -1.0);
 }
+
+// M11-MUS-03
+#[test]
+fn a_stinger_waits_for_the_bar_plays_once_and_stops() {
+    let mut a = audio();
+    // A silent stem keeps the clock; the stinger is 0.2 s of 0.5.
+    a.load_frames(1, RATE, vec![[0.0, 0.0]; (0.8 * RATE as f32) as usize]);
+    a.load_frames(2, RATE, tone(0.2));
+    op(
+        &mut a,
+        "musicCreate",
+        vec![num(1.0), num(600.0), num(4.0), Value::Null],
+    );
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "quiet".into(),
+            Value::Array(vec![stem("bed", 1.0, 1.0)]),
+            num(0.0),
+            num(0.0),
+        ],
+    );
+    a.backend_mut().render(800); // to 0.1 s
+    // Asked at beat 1: it waits for the bar at 0.4 s.
+    op(
+        &mut a,
+        "musicStinger",
+        vec![num(1.0), num(2.0), num(2.0), num(1.0)],
+    );
+    a.backend_mut().render(800); // to 0.2 s
+    let [l, _] = level(&a.backend_mut().render(1200)); // to 0.35 s
+    assert!(l < 1e-3, "not before the bar: {l}");
+    a.backend_mut().render(600); // to 0.425 s
+    let [l, _] = level(&a.backend_mut().render(800)); // to 0.525 s
+    assert!((l - 0.5).abs() < 1e-3, "from the bar: {l}");
+    a.backend_mut().render(1600); // to 0.725 s
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!(l < 1e-3, "once, not looped: {l}");
+    assert!(a.poll().is_empty(), "not a playback");
+}

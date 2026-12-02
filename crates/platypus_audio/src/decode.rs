@@ -64,7 +64,8 @@ impl Decodes {
     pub fn hold(&mut self, name: &str, args: &[Value], ready: impl Fn(ScriptId) -> bool) -> bool {
         let id = |i: usize| args.get(i).and_then(Value::as_f64).map(|v| v as ScriptId);
         let clip = match name {
-            "play" => id(1).filter(|&c| self.decoding(c) && !ready(c)),
+            // A stinger names its clip in the same place a play does.
+            "play" | "musicStinger" => id(1).filter(|&c| self.decoding(c) && !ready(c)),
             "set" | "pause" | "resume" | "stop" | "seek" => {
                 id(0).and_then(|p| self.playbacks.get(&p).copied())
             }

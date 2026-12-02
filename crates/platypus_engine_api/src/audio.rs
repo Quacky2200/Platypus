@@ -171,6 +171,13 @@ pub enum AudioCommand {
         at: u8,
         fade: f64,
     },
+    /// A one-shot `sound` on the music's bus `at` the next beat (1), bar (2) or now (0).
+    MusicStinger {
+        music: u32,
+        sound: SoundRef,
+        at: u8,
+        volume: f64,
+    },
     MusicRemove(u32),
 }
 
@@ -329,6 +336,15 @@ impl AudioCommand {
             AudioCommand::MusicStop { music, at, fade } => {
                 ("musicStop", vec![json!(music), json!(at), json!(fade)])
             }
+            AudioCommand::MusicStinger {
+                music,
+                sound,
+                at,
+                volume,
+            } => (
+                "musicStinger",
+                vec![json!(music), json!(sound.0), json!(at), json!(volume)],
+            ),
             AudioCommand::MusicRemove(m) => ("musicRemove", vec![json!(m)]),
         })
     }

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use kira::backend::Backend;
 use kira::clock::{ClockHandle, ClockSpeed, ClockTime};
+use kira::sound::PlaybackState;
 use kira::{StartTime, Tween};
 
 use crate::{Audio, Instance, ScriptId, Sound, Track, gain_to_db, stop, stream_data};
@@ -21,6 +22,8 @@ pub(crate) struct Music {
     /// The bus it plays on (the master if none).
     track: Option<ScriptId>,
     stems: Vec<(String, Instance)>,
+    /// Stingers playing (or waiting for their beat): kept until they finish.
+    stingers: Vec<Instance>,
 }
 
 /// When a change asked for `at` (0 now, 1 the next beat, 2 the next bar) lands.
@@ -72,6 +75,7 @@ where
                 beats_per_bar: beats_per_bar.max(1),
                 track,
                 stems: Vec::new(),
+                stingers: Vec::new(),
             },
         ) {
             for (_, s) in old.stems {
@@ -112,7 +116,7 @@ where
         }
         let mut started = Vec::new();
         for (name, sound, volume) in stems {
-            match self.start_stem(*sound, track, *volume, start, fade) {
+            match self.start_stem(*sound, track, *volume, start, fade, true) {
                 Ok(i) => started.push((name.clone(), i)),
                 Err(e) => tracing::warn!("music {id}: stem `{name}`: {e}"),
             }
@@ -123,6 +127,7 @@ where
         Ok(())
     }
 
+    /// Plays `sound` on `track` from `start` (looping for a stem, once for a stinger).
     fn start_stem(
         &mut self,
         sound: ScriptId,
@@ -130,6 +135,7 @@ where
         volume: f32,
         start: StartTime,
         fade: f64,
+        looped: bool,
     ) -> Result<Instance, String> {
         let sound = self
             .sounds
@@ -147,11 +153,10 @@ where
         let volume = gain_to_db(volume);
         Ok(match sound {
             Sound::Static(data) => {
-                let data = data
-                    .volume(volume)
-                    .start_time(start)
-                    .fade_in_tween(fade_in)
-                    .loop_region(..);
+                let mut data = data.volume(volume).start_time(start).fade_in_tween(fade_in);
+                if looped {
+                    data = data.loop_region(..);
+                }
                 Instance::Static(
                     match track {
                         Some(Track::Bus(t)) => t.play(data),
@@ -162,12 +167,14 @@ where
                 )
             }
             Sound::Stream(src) => {
-                let data = stream_data(src)
+                let mut data = stream_data(src)
                     .map_err(|e| e.to_string())?
                     .volume(volume)
                     .start_time(start)
-                    .fade_in_tween(fade_in)
-                    .loop_region(..);
+                    .fade_in_tween(fade_in);
+                if looped {
+                    data = data.loop_region(..);
+                }
                 Instance::Stream(
                     match track {
                         Some(Track::Bus(t)) => t.play(data),
@@ -213,6 +220,43 @@ where
         let start = boundary(&music.clock, at, music.beats_per_bar);
         for (_, s) in std::mem::take(&mut music.stems) {
             stop(s, fade_from(start, fade));
+        }
+        Ok(())
+    }
+
+    /// `musicStinger id sound at volume`: a one-shot (a hit, a fanfare) on the music's bus, on
+    /// the next beat (1), bar (2) or now (0); the clock starts if it hasn't (on its first beat).
+    pub(crate) fn music_stinger(
+        &mut self,
+        id: ScriptId,
+        sound: ScriptId,
+        at: u8,
+        volume: f32,
+    ) -> Result<(), String> {
+        let music = self
+            .music
+            .get_mut(&id)
+            .ok_or_else(|| format!("no music {id}"))?;
+        // The ones that finished go.
+        music.stingers.retain(|s| match s {
+            Instance::Static(h) => h.state() != PlaybackState::Stopped,
+            Instance::Stream(h) => h.state() != PlaybackState::Stopped,
+            Instance::Live(_) => false,
+        });
+        let start = if music.clock.ticking() {
+            boundary(&music.clock, at, music.beats_per_bar)
+        } else {
+            music.clock.start();
+            StartTime::ClockTime(ClockTime {
+                clock: music.clock.id(),
+                ticks: 0,
+                fraction: 0.0,
+            })
+        };
+        let track = music.track;
+        let stinger = self.start_stem(sound, track, volume, start, 0.0, false)?;
+        if let Some(m) = self.music.get_mut(&id) {
+            m.stingers.push(stinger);
         }
         Ok(())
     }

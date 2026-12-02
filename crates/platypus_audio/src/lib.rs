@@ -724,6 +724,12 @@ where
                 self.music_stop(a.id(0)?, at, fade)?;
             }
             "musicRemove" => self.music_remove(a.id(0)?),
+            // `musicStinger id sound at volume`
+            "musicStinger" => {
+                let at = a.opt_num(2).unwrap_or(1.0) as u8;
+                let volume = a.opt_num(3).unwrap_or(1.0);
+                self.music_stinger(a.id(0)?, a.id(1)?, at, volume)?;
+            }
             other => return Err(format!("unknown audio op `{other}`")),
         }
         Ok(())

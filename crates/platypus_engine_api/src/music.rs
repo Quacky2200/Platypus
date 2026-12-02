@@ -258,6 +258,22 @@ pub mod music_api {
             }
         }
 
+        /// Plays a one-shot over the music (a hit, a fanfare, a "level up") on its bus, landing
+        /// on the next `"beat"` (the default), `"bar"` or `"now"`, so it stays in time.
+        #[optional(at, volume = 1)]
+        pub fn stinger(self, src: &str, at: &str, volume: f64) {
+            if !with(self, |_| true) {
+                return;
+            }
+            let sound = crate::audio::cached_sound(src);
+            push_command(AudioCommand::MusicStinger {
+                music: self.0,
+                sound,
+                at: at_code(at, 1),
+                volume,
+            });
+        }
+
         /// Stops at once and forgets the player.
         pub fn remove(self) {
             if with(self, |p| {
@@ -405,6 +421,13 @@ mod tests {
         assert_eq!(*heard.borrow(), [0.0, -1.0, 1.0, 2.0, 3.0, 4.0, -2.0]);
         assert_eq!((music.bar(), music.beat_in_bar()), (1.0, 0.0));
 
+        // A stinger lands on the beat unless asked otherwise.
+        take_commands();
+        music.stinger("music/hit.wav", "", 0.8);
+        assert!(matches!(
+            take_commands().last(),
+            Some(AudioCommand::MusicStinger { at: 1, volume, .. }) if (*volume - 0.8).abs() < 1e-9
+        ));
         music.stop(1.0, "");
         assert!(matches!(
             take_commands()[..],
