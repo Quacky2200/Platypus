@@ -359,7 +359,12 @@ in `platypus_physics_api` (details in [physics-and-audio.md](physics-and-audio.m
 `audio.rs` (it replaced the deleted `js/engine/src/audio.ts`) has `audio.load(path, stream?)`, `audio.play(path, {..})`, `Sound.play({ volume, rate, pan, loop,
 fadeIn, start, bus, emitter })`, `Playback` (`setVolume/Rate/Pan(v, fade?)`, `pause/resume/stop(fade?)`, `seek`, `playing`, `paused`,
 `onEnded(f)`), `Bus` (`audio.createBus({ volume, parent })`), `Emitter` (`audio.createEmitter(position, { minDistance, maxDistance, bus })`),
-`audio.setListener`, `audio.setMasterVolume`. Each change is an `AudioCommand`; the host takes them with `audio::take_commands()` and
+`audio.setListener`, `audio.setMasterVolume`. A bus made with `effects` also has `setCompressor` / `removeCompressor` / `setLimiter` /
+`removeLimiter` / `gainReduction`, and the master has `audio.setMasterCompressor` / `removeMasterCompressor` / `setMasterLimiter` /
+`removeMasterLimiter` / `masterGainReduction` (`M11-DYN-01..02`). The `Music` namespace (`music.rs`: `Music.create(bpm, { beatsPerBar, bus })`,
+`addStem`, `play(section, { at, fade })`, `setStemVolume`, `stemVolume`, `stop`, `remove`, `section`, `playing`, `beat`, `bar`, `beatInBar`, `bpm`,
+`beatsPerBar`, `onBeat` / `offBeat`, `onBar` / `offBar`) plays looping stems in sections on the beat (`M11-MUS-02`); the host reports beats
+through `Native::music_beats`. Both are in [physics-and-audio.md](physics-and-audio.md#compressor-and-limiter). Each change is an `AudioCommand`; the host takes them with `audio::take_commands()` and
 runs `command.to_op()` on `platypus_audio::Mixer::apply` (a `Load` carries the path and stream flag: the host reads the file and calls
 `Mixer::load`). When `Mixer::poll` reports finished playbacks the host calls `audio::ended(&[PlaybackRef])` (runs `onEnded`).
 

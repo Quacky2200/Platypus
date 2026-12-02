@@ -335,6 +335,54 @@ mixes stereo frames on demand, which is how the audio tests measure output. `adv
 an offline mixer renders and drops that much audio, so sounds still progress and end (and
 `__platypus_audio` still fires) with no device.
 
+## Compressor and limiter
+
+[dynamics.rs](../crates/platypus_audio/src/dynamics.rs) is one custom kira effect, added last in every full effect chain: the master
+(track 0) and every bus made with `effects`. It runs after the reverb and echo, so their tails are held under the ceiling too.
+It is linked stereo: it follows the louder channel, so the picture stays put. A compressor (threshold dB, ratio, attack, release,
+makeup dB; a ratio of 1 is off) feeds a brickwall limiter (a ceiling in dB, instant attack so nothing passes the ceiling, a release).
+Both are off and skipped until set. The effect reports how far it turned the last block down (dB, 0 or less, makeup left out).
+Settings cross to the audio thread through atomics and take effect on the next block; the envelopes smooth the change.
+
+Mixer ops: `compressor track [threshold ratio attack release makeup]` and `limiter track ceiling|null release` (`null` turns it off).
+A track made without effects answers with an error. A track's volume, the master volume included, is applied after its effects,
+so the limiter's ceiling is before the master volume.
+
+Script API ([platypus_engine_api audio.rs](../crates/platypus_engine_api/src/audio.rs)): `Bus.setCompressor` / `removeCompressor` /
+`setLimiter` / `removeLimiter` / `gainReduction`, and for the master `audio.setMasterCompressor` / `removeMasterCompressor` /
+`setMasterLimiter` / `removeMasterLimiter` / `masterGainReduction`. `Mixer::meters()` gives each track's reduction every frame
+(`Meters::reduction`); the host hands it to `platypus_engine_api::audio::set_reduction`, which `gainReduction` reads.
+
+Tests `M11-DYN-01` (limiter) and `M11-DYN-02` (compressor).
+
+## Music
+
+[music.rs](../crates/platypus_audio/src/music.rs) is a player over a kira clock that ticks once a beat. A player plays one section at
+a time. A section is a set of stems (pads, bass, drums, ...), looping streamed files that play together. Script API
+([music.rs](../crates/platypus_engine_api/src/music.rs), `Music`): `Music.create(bpm, { beatsPerBar, bus })`,
+`addStem(section, name, src, { volume })`, `play(section, { at, fade })`.
+
+- `play`: `at` is `"bar"` (the default), `"beat"` or `"now"`. All stems of the new section start on the same tick, and the old
+  section fades out from that tick over `fade` seconds. The first section starts the clock, and its stems start on tick 0. An unknown
+  section logs a warning and changes nothing.
+- `setStemVolume(name, volume, fade)`: a level by stem name, carried into later sections with a stem of that name. `stemVolume(name)`
+  reads it back.
+- `stop({ fade, at })`: fades out from `at` (default now). The clock keeps counting, so the next `play` still lands on the beat.
+  `remove()` stops at once and forgets the player.
+- Reads: `section`, `playing`, `beat` (with the fraction, -1 before the first section), `bar`, `beatInBar`, `bpm`, `beatsPerBar`.
+- Events: `onBeat(f)` / `offBeat(token)` and `onBar(f)` / `offBar(token)` are class methods returning tokens. `f` gets the beat or bar number.
+
+Mixer ops: `musicCreate`, `musicPlay`, `musicStem`, `musicStop`, `musicRemove`. `Mixer::meters()` gives each player's beats
+(`Meters::music`) and each track's reduction. The host sets the reductions directly and sends the beats through `Native::music_beats`,
+so the `onBeat` / `onBar` closures run inside the scene's script scope. Each file is loaded once however many sections use it.
+
+Known limits: kira publishes clock time only as an audio block starts, so beats read up to a block late (about 10 ms on a device).
+Stems in a section should be the same length, or they drift apart as they loop.
+
+Tests `M11-MUS-01` (mixer: starts, bar boundary, levels) and `M11-MUS-02` (script API: stems, defaults, carried levels, beats).
+`examples/music` has "explore" and "fight" sections at 120 bpm, layer toggles, and a boom past full scale under the master limiter
+with its meter; its stems are synthesised by `tools/make_stems.rs`.
+
 ## Perception
 
 `Perception` (`platypus_physics_api/src/perception.rs`) answers "can this guard see that?":
