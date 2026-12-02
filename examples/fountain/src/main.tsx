@@ -29,14 +29,13 @@ class Fountain extends Component {
     floor.getComponent(MeshRenderer)!.material = new Material(Color.hex("#3a4456"), Color.black, 0.2);
     const basin = GameObject.createPrimitive("cylinder", { position: new Vector3(0, 0.3, 0), scale: new Vector3(1.6, 0.3, 1.6) });
     basin.getComponent(MeshRenderer)!.material = new Material(Color.hex("#c9c3b6"), Color.black, 0.4);
-    // Primitives come without colliders: the balls land on the floor and the basin (a box will do).
-    floor.addComponent(BoxCollider);
+    // A cylinder comes with a capsule collider, a round lump on a basin this flat: a box fits it.
+    basin.getComponent(CapsuleCollider)?.destroy();
     basin.addComponent(BoxCollider);
 
     // The ball the pool copies: made once, kept as a prefab, the original put away.
     const ball = GameObject.createPrimitive("sphere", { scale: Vector3.one.scale(0.3) });
     ball.getComponent(MeshRenderer)!.material = new Material(Color.hex("#5fa8d3"), Color.black, 0.7);
-    ball.addComponent(SphereCollider);
     ball.addComponent(Rigidbody, { mass: 0.2 });
     this.prefab = Prefab.fromObject(ball);
     ball.destroy();

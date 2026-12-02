@@ -21,7 +21,8 @@ const woodMaterial = new Material(Color.hex("#6b4a2d"), Color.black, 0.35);
 /** A solid box with a collider, optionally something sound cannot pass. */
 function slab(name: string, center: Vector3, size: Vector3, material: Material, occludes = true, solid = true): GameObject {
   const go = GameObject.createPrimitive("cube", { position: center, scale: size });
-  if (solid) go.addComponent(BoxCollider);
+  // A primitive comes with its collider: something you walk through loses it.
+  if (!solid) go.getComponent(BoxCollider)?.destroy();
   go.name = name;
   go.getComponent(MeshRenderer)!.material = material;
   if (occludes) go.addComponent(AudioOccluder, { openness: 0, absorption: 0.6, lowPass: 800 });
@@ -61,7 +62,6 @@ function makeDoor(name: string, hinge: Vector3): GameObject {
   const pivot = new GameObject(`${name} hinge`, { position: hinge });
   const panel = GameObject.createPrimitive("cube", { parent: pivot, position: new Vector3(0, 1.1, 1.0), scale: new Vector3(0.12, 2.2, 2.0) });
   panel.name = name;
-  panel.addComponent(BoxCollider);
   panel.getComponent(MeshRenderer)!.material = woodMaterial;
   panel.addComponent(AudioOccluder, { openness: 0, absorption: 0.7, lowPass: 650 });
   // The hinge turns, the panel (with its collider and occluder) goes with it.
@@ -216,7 +216,6 @@ class HouseWorld extends Component {
     // (they flickered against each other: z-fighting).
     const ground = GameObject.createPrimitive("cube", { position: new Vector3(0, -0.27, 0), scale: new Vector3(60, 0.5, 60) });
     ground.getComponent(MeshRenderer)!.material = new Material(Color.hex("#4d6b3c"), Color.black, 0.1);
-    ground.addComponent(BoxCollider);
     const sun = new GameObject("Sun", { rotation: Quaternion.euler(-48, 30, 0) });
     sun.addComponent(Light, { type: "directional", intensity: 0.7, shadows: "soft", shadowStrength: 0.7 });
 
@@ -303,7 +302,6 @@ class HouseWorld extends Component {
     // The portable radio, downstairs in the west room, grabbable.
     const portable = GameObject.createPrimitive("cube", { position: new Vector3(-4.5, 1.2, 2.5), scale: new Vector3(0.42, 0.26, 0.18) });
     portable.name = "Portable radio";
-    portable.addComponent(BoxCollider);
     portable.getComponent(MeshRenderer)!.material = new Material(Color.hex("#2e86c1"), Color.black, 0.4);
     const body = portable.addComponent(Rigidbody, { mass: 1.2 });
     const radio = portable.addComponent(Radio);

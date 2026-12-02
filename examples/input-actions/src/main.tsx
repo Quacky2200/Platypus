@@ -52,7 +52,6 @@ class Roller extends Component {
     floor.addComponent(BoxCollider, { size: new Vector3(20, 0.2, 20), center: new Vector3(0, -0.1, 0) });
 
     const ball = GameObject.createPrimitive("sphere", { position: new Vector3(0, 1, 0) });
-    ball.addComponent(SphereCollider);
     this.body = ball.addComponent(Rigidbody, { mass: 1 });
     ball.getComponent(MeshRenderer)!.material = new Material(Color.hex("#f2a541"), Color.black, 0.6);
 

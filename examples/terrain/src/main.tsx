@@ -65,7 +65,6 @@ class Island extends Component {
       const z = Random.range(-40, 40);
       const ball = GameObject.createPrimitive("sphere", { position: new Vector3(x, land.heightAt(x, z) + 6, z), scale: Vector3.one.scale(1.2) });
       ball.getComponent(MeshRenderer)!.material = new Material(Color.hex("#e63946"), Color.black, 0.6);
-      ball.addComponent(SphereCollider);
       ball.addComponent(Rigidbody, { mass: 2 });
       this.balls.push(ball);
     }

@@ -457,10 +457,56 @@ pub fn create_primitive(kind: &str, name: &str) -> ObjectId {
     object.set_name(&label);
     let r = attach_mesh_renderer(object);
     with_mesh_renderer(r, |d| d.mesh = primitive_mesh(kind).0);
-    if let Some(h) = COLLIDER_HOOK.with(|h| h.borrow().clone()) {
-        h(object, kind);
+    match COLLIDER_HOOK.with(|h| h.borrow().clone()) {
+        Some(h) => h(object, kind),
+        None => add_primitive_collider(object, kind),
     }
     object
+}
+
+/// The collider Unity gives each primitive: a box, a sphere, a capsule (the cylinder's too) and a
+/// mesh for the plane and the quad, sized to the mesh.
+fn add_primitive_collider(object: ObjectId, kind: &str) {
+    use platypus_physics_api::{
+        BoxColliderRef, CapsuleColliderRef, MeshColliderRef, SphereColliderRef,
+    };
+    let flat = |half: f64, upright: bool| {
+        let corner = |a: f64, b: f64| {
+            if upright {
+                V3 { x: a, y: b, z: 0.0 }
+            } else {
+                V3 { x: a, y: 0.0, z: b }
+            }
+        };
+        [
+            corner(-half, -half),
+            corner(half, -half),
+            corner(half, half),
+            corner(-half, half),
+        ]
+    };
+    match kind {
+        "cube" => {
+            BoxColliderRef::attach(object);
+        }
+        "sphere" => {
+            SphereColliderRef::attach(object);
+        }
+        "capsule" | "cylinder" => {
+            CapsuleColliderRef::attach(object);
+        }
+        "plane" => MeshColliderRef::attach(object).set_mesh(
+            &flat(5.0, false),
+            &[0.0, 2.0, 1.0, 0.0, 3.0, 2.0],
+            false,
+        ),
+        "quad" => MeshColliderRef::attach(object).set_mesh(
+            &flat(0.5, true),
+            &[0.0, 1.0, 2.0, 0.0, 2.0, 3.0],
+            false,
+        ),
+        _ => {}
+    }
 }
 
 /// The built-in meshes (Unity's `PrimitiveType`).
@@ -540,4 +586,66 @@ pub(crate) fn effect_manifests() -> Vec<String> {
         primitives_api::MANIFEST.to_json(),
         primitive_type_api::MANIFEST.to_json(),
     ]
+}
+
+#[cfg(test)]
+mod primitive_tests {
+    use super::*;
+    use platypus_physics_api::{
+        BoxColliderRef, CapsuleColliderRef, MeshColliderRef, SphereColliderRef,
+    };
+
+    // M11-PRIM-01
+    #[test]
+    fn primitives_get_the_collider_unity_gives_them() {
+        let mut s = platypus_scene::Scene::new();
+        let _scope = platypus_scene::api::enter(&mut s);
+        set_primitive_collider_hook(None);
+        let has = |o: ObjectId| {
+            (
+                BoxColliderRef::find_on(o).0 != 0,
+                SphereColliderRef::find_on(o).0 != 0,
+                CapsuleColliderRef::find_on(o).0 != 0,
+                MeshColliderRef::find_on(o).0 != 0,
+            )
+        };
+        assert_eq!(
+            has(create_primitive("cube", "")),
+            (true, false, false, false)
+        );
+        assert_eq!(
+            has(create_primitive("sphere", "")),
+            (false, true, false, false)
+        );
+        assert_eq!(
+            has(create_primitive("capsule", "")),
+            (false, false, true, false)
+        );
+        assert_eq!(
+            has(create_primitive("cylinder", "")),
+            (false, false, true, false),
+            "a capsule, as Unity"
+        );
+        let plane = create_primitive("plane", "");
+        assert_eq!(has(plane), (false, false, false, true));
+        assert_eq!(
+            MeshColliderRef::find_on(plane).point_count(),
+            4,
+            "the plane's corners"
+        );
+        assert_eq!(
+            has(create_primitive("quad", "")),
+            (false, false, false, true)
+        );
+        // A hook takes the place of the colliders.
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let s2 = seen.clone();
+        set_primitive_collider_hook(Some(Rc::new(move |_, kind: &str| {
+            s2.borrow_mut().push(kind.to_string())
+        })));
+        let hooked = create_primitive("cube", "");
+        assert_eq!(has(hooked), (false, false, false, false));
+        assert_eq!(*seen.borrow(), ["cube"]);
+        set_primitive_collider_hook(None);
+    }
 }

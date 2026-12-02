@@ -2551,9 +2551,9 @@ per-object CPU work, not the draw count, is what grows. Steps:
   (`M11-VEH-01`)
 - [ ] Physics, rest: convex decomposition for dynamic concave colliders, a centre-of-mass setting on `Rigidbody` (a low
   one keeps tall vehicles upright), anti-roll bars and wheel side-slip read-outs (skid sounds)
-- [ ] Bug: `GameObject.createPrimitive` makes no collider in a running game: `set_primitive_collider_hook` is only
-  installed by tests, never by `platypus-app` (examples add their own `BoxCollider` / `SphereCollider` for now). Decide:
-  install the hook (Unity's behaviour; examples that add their own would then have two) or document primitives as mesh only
+- [x] Fixed: `GameObject.createPrimitive` gives the collider Unity does (box, sphere, capsule for the capsule and the
+  cylinder, a mesh for the plane and the quad), with no hook installed; a hook still takes its place (tests). Examples no
+  longer add their own, and remove it where the primitive is only for show (wheels, a pond, a player's body) (`M11-PRIM-01`)
 - [x] Audio: a compressor and a brickwall limiter (`platypus_audio/src/dynamics.rs`, one kira effect last in every full
   chain: the master and buses made with `effects`; linked stereo, instant limiter attack; `Bus.setCompressor` /
   `setLimiter` / `gainReduction`, `audio.setMasterCompressor` / `setMasterLimiter` / `masterGainReduction`) (`M11-DYN-01..02`)

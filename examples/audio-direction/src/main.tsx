@@ -153,7 +153,8 @@ function box(name: string, position: Vector3, scale: Vector3, color: string, col
     : GameObject.createPrimitive("cube", { position, scale });
   go.name = name;
   go.getComponent(MeshRenderer)!.material = new Material(Color.hex(color), Color.black, 0.2);
-  if (collide) go.addComponent(BoxCollider);
+  // A primitive comes with its collider: scenery you walk through loses it.
+  if (!collide) go.getComponent(BoxCollider)?.destroy();
   return go;
 }
 

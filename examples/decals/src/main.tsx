@@ -104,8 +104,6 @@ class Room extends Component {
       const go = GameObject.createPrimitive("cube", { position: at, scale: size });
       go.name = name;
       go.getComponent(MeshRenderer)!.material = new Material(Color.hex(color), Color.black, 0.15);
-      // Primitives come without colliders: the spray's rays need them.
-      go.addComponent(BoxCollider);
       return go;
     };
     solid("Floor", new Vector3(0, -0.25, 0), new Vector3(12, 0.5, 12), "#9a9a92");

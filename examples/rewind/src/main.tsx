@@ -64,7 +64,6 @@ class RewindGame extends Component {
           position: new Vector3((x - 2.5) * (CRATE + 0.02), CRATE / 2 + y * (CRATE + 0.001), -3),
           scale: Vector3.one.scale(CRATE),
         });
-        c.addComponent(BoxCollider);
         c.addComponent(Rigidbody, { mass: 1 });
         c.getComponent(MeshRenderer)!.material = (x + y) % 2 === 0 ? light : dark;
         this.crates.push(c);
@@ -78,7 +77,6 @@ class RewindGame extends Component {
         position: new Vector3(-4.5 + i * 1.0, 0.3, 6),
         scale: Vector3.one.scale(0.55),
       });
-      b.addComponent(SphereCollider);
       b.addComponent(Rigidbody, { mass: 6 });
       b.getComponent(MeshRenderer)!.material = steel;
       this.ballsAt.push(b);

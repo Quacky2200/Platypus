@@ -160,7 +160,6 @@ function block(name: string, position: Vector3, scale: Vector3, color: string, s
   const go = GameObject.createPrimitive("cube", { position, scale });
   go.name = name;
   go.getComponent(MeshRenderer)!.material = new Material(Color.hex(color), Color.black, surface === "metal" ? 0.8 : surface === "glass" ? 0.9 : 0.2);
-  go.addComponent(BoxCollider);
   go.addComponent(AudioSurface, { surface });
   return go;
 }

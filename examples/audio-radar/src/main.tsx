@@ -25,7 +25,6 @@ const floorMaterial = new Material(Color.hex("#2b3038"), Color.black, 0.2);
 function wall(center: Vector3, size: Vector3): GameObject {
   const go = GameObject.createPrimitive("cube", { position: center, scale: size });
   go.getComponent(MeshRenderer)!.material = wallMaterial;
-  go.addComponent(BoxCollider);
   go.addComponent(AudioOccluder, { openness: 0, absorption: 0.55, lowPass: 900 });
   return go;
 }
@@ -141,7 +140,6 @@ class Player extends Component {
       scale: Vector3.one.scale(0.25),
     });
     g.getComponent(MeshRenderer)!.material = new Material(Color.hex("#3d5a3d"), Color.black, 0.3);
-    g.addComponent(SphereCollider);
     const body = g.addComponent(Rigidbody, { mass: 0.5 });
     body.velocity = this.facing.scale(7).add(new Vector3(0, 3, 0));
     g.addComponent(AudioSource, { spatialBlend: 1, maxDistance: 40 });
@@ -213,7 +211,6 @@ class RadarWorld extends Component {
     // The level: a floor, an outer wall and rooms off a corridor.
     const floor = GameObject.createPrimitive("cube", { position: new Vector3(0, -0.25, 0), scale: new Vector3(44, 0.5, 34) });
     floor.getComponent(MeshRenderer)!.material = floorMaterial;
-    floor.addComponent(BoxCollider);
     const H = 2.2;
     wall(new Vector3(0, H / 2, -17), new Vector3(44, H, 0.4));
     wall(new Vector3(0, H / 2, 17), new Vector3(44, H, 0.4));
@@ -263,6 +260,8 @@ class RadarWorld extends Component {
     player.getComponent(MeshRenderer);
     const body = GameObject.createPrimitive("capsule", { parent: player, scale: new Vector3(0.7, 1, 0.7) });
     body.getComponent(MeshRenderer)!.material = new Material(Color.hex("#7bd88f"), Color.black, 0.3);
+    // Only the look of the player: the controller is its shape.
+    body.getComponent(CapsuleCollider)?.destroy();
     player.addComponent(CharacterController, { radius: 0.3, height: 1.8 });
     player.addComponent(AudioSource, { spatialBlend: 0 });
     player.addComponent(AudioListener);

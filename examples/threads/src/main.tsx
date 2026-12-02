@@ -52,7 +52,6 @@ class Threads extends Component {
           // A loose column, a little off true so it topples.
           const home = new Vector3(cx + Math.sin(i * 1.7) * 0.12, 1 + i * (CRATE + 0.05), cz + Math.cos(i * 2.3) * 0.12);
           const c = GameObject.createPrimitive("cube", { position: home, scale: Vector3.one.scale(CRATE) });
-          c.addComponent(BoxCollider);
           c.addComponent(Rigidbody, { mass: 1 });
           c.getComponent(MeshRenderer)!.material = shades[(px + pz + i) % shades.length]!;
           this.crates.push(c);

@@ -28,28 +28,25 @@ class Drive extends Component {
     sun.addComponent(Light, { type: "directional", intensity: 1.1, shadows: "soft" });
     const ground = GameObject.createPrimitive("cube", { position: new Vector3(0, -0.5, 0), scale: new Vector3(120, 1, 120) });
     ground.getComponent(MeshRenderer)!.material = new Material(Color.hex("#5b6b4e"), Color.black, 0.1);
-    // Primitives come without colliders in a running game (see TODO.md): each solid one gets its own.
-    ground.addComponent(BoxCollider);
     // A ramp ahead, and cones to knock over.
     const ramp = GameObject.createPrimitive("cube", { position: new Vector3(0, 0.6, -22), rotation: Quaternion.euler(14, 0, 0), scale: new Vector3(5, 0.4, 8) });
     ramp.getComponent(MeshRenderer)!.material = new Material(Color.hex("#a39171"), Color.black, 0.3);
-    ramp.addComponent(BoxCollider);
     for (let i = 0; i < 18; i++) {
       const cone = GameObject.createPrimitive("cylinder", { position: new Vector3(-10 + (i % 6) * 1.6, 0.4, -6 - Math.floor(i / 6) * 1.6), scale: new Vector3(0.35, 0.4, 0.35) });
       cone.getComponent(MeshRenderer)!.material = new Material(Color.hex("#e76f51"), Color.black, 0.5);
-      cone.addComponent(BoxCollider);
       cone.addComponent(Rigidbody, { mass: 2 });
     }
 
     // The chassis: a dynamic box; the vehicle hangs wheels under it.
     const body = GameObject.createPrimitive("cube", { position: new Vector3(0, 1.4, 0), scale: new Vector3(1.6, 0.5, 3.2) });
     body.getComponent(MeshRenderer)!.material = new Material(Color.hex("#2a9d8f"), Color.black, 0.7);
-    body.addComponent(BoxCollider);
     const rb = body.addComponent(Rigidbody, { mass: 900 });
     this.body = body;
     for (const w of WHEELS) {
       const mesh = GameObject.createPrimitive("cylinder", { scale: new Vector3(0.7, 0.12, 0.7) });
       mesh.getComponent(MeshRenderer)!.material = new Material(Color.hex("#222222"), Color.black, 0.3);
+      // The wheels are only drawn (the vehicle's rays are its wheels): no collider of their own.
+      mesh.getComponent(CapsuleCollider)?.destroy();
       this.wheels.push(mesh);
     }
     this.makeCar(rb);
