@@ -1,0 +1,7 @@
+{
+  "warmup": 30,
+  "segments": [
+    { "name": "island", "frames": 90 },
+    { "name": "rolling", "frames": 120, "input": [{ "frame": 0, "kind": "key", "code": "Space", "hold": 2 }] }
+  ]
+}

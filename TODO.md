@@ -2496,8 +2496,15 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `builtin:water` (`world/builtin/water.wgsl`, `shader::builtin`): four Gerstner waves, fresnel colour, foam on crests,
   see-through); `examples/water` (buoys and a crate riding a calm sea, a breeze, a storm) (`M11-WAT-01`)
 - [ ] Water, rest: refraction and depth colour (the scene behind it), shore foam, planar reflections tied in, under-water fog
-- [ ] Rendering, rest: terrain (heightmap, splat layers, holes), foliage and grass instancing, area lights; AO that darkens
-  only the ambient light (it darkens the whole picture now), at half resolution
+- [x] Rendering: terrain (`Terrain.create(width, length, resolution)`, `setHeights(fn)` / `setHeight` + `rebuild`,
+  `heightAt` on the mesh's own triangles, `setLayers` / `setLevels`, `Terrain.noise` / `fractal`; TypeScript in
+  `terrain_facade.ts`: a mesh and a `MeshCollider` from the heights, the built-in shader `builtin:terrain` colouring sand,
+  grass, rock and snow by height and slope with noise, no splat map); `examples/terrain` (an island in the sea, rocks on
+  it, balls rolling down) (`M11-WAT-01` covers the shader)
+- [ ] Terrain, rest: heights from a heightmap image, painted splat layers with textures, holes, level of detail (chunks)
+  and a heightfield collider, the editor's sculpt and paint brushes
+- [ ] Rendering, rest: foliage and grass instancing, area lights; AO that darkens only the ambient light (it darkens the
+  whole picture now), at half resolution
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;

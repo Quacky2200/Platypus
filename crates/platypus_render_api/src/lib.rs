@@ -54,6 +54,7 @@ mod models;
 mod postfx;
 mod render_settings;
 mod resources;
+mod terrain;
 mod vertex_animation;
 mod visibility;
 mod water;
@@ -184,6 +185,7 @@ pub fn manifests() -> Vec<String> {
     all.extend(postfx::postfx_manifests());
     all.push(vertex_animation::vertex_animation_api::MANIFEST.to_json());
     all.push(water::water_core_api::MANIFEST.to_json());
+    all.push(terrain::terrain_core_api::MANIFEST.to_json());
     all
 }
 
