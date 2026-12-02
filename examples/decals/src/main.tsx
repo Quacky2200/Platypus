@@ -5,7 +5,8 @@
 // a road arrow and a tag painted on, a mark across the floor that stops at the wall (a decal fades
 // on surfaces turned away from it, `angleFade`), and paint sprayed where rays from the camera hit
 // (`Physics.raycast`: each splat is a box turned to face the surface it landed on). Splats fade
-// out as new ones come. Space sprays a burst, C clears them. The images are drawn in code
+// out as new ones come. A spot light shines through a stained-glass window's image (its
+// `cookie`). Space sprays a burst, C clears them. The images are drawn in code
 // (`Texture.create`): no files.
 
 const hud = { splats: 0 };
@@ -70,6 +71,20 @@ function stripesTexture(): Texture {
   return Texture.create(n, n, colors);
 }
 
+/** A stained-glass window: four coloured panes in a dark frame (a light's cookie). */
+function windowTexture(): Texture {
+  const n = 64;
+  const panes = [new Color(0.95, 0.3, 0.25, 1), new Color(0.3, 0.55, 0.95, 1), new Color(0.95, 0.8, 0.3, 1), new Color(0.35, 0.85, 0.45, 1)];
+  const colors: Color[] = [];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const frame = x < 4 || y < 4 || x >= n - 4 || y >= n - 4 || Math.abs(x - n / 2) < 2 || Math.abs(y - n / 2) < 2;
+      colors.push(frame ? new Color(0, 0, 0, 1) : panes[(x < n / 2 ? 0 : 1) + (y < n / 2 ? 0 : 2)]);
+    }
+  }
+  return Texture.create(n, n, colors);
+}
+
 const PAINT = [Color.hex("#e63946"), Color.hex("#2a9d8f"), Color.hex("#e9c46a"), Color.hex("#457b9d"), Color.hex("#f4a261"), Color.hex("#8338ec")];
 
 class Room extends Component {
@@ -105,6 +120,9 @@ class Room extends Component {
     this.place("Tag", new Vector3(-0.6, 1.6, -3), Quaternion.identity, new Vector3(2.2, 2.2, 0.4), this.splatImages[0], PAINT[5]);
     // A hazard band across the floor up to the left wall: it stays on the floor.
     this.place("Band", new Vector3(-3, 0, -1.5), Quaternion.euler(-90, 0, 0), new Vector3(2, 0.6, 1), stripesTexture(), Color.white);
+    // A light through a stained-glass window (its cookie) falling on the floor by the crate.
+    const glass = new GameObject("Window light", { position: new Vector3(2.4, 3.6, 0.6), rotation: Quaternion.euler(-80, 10, 0) });
+    glass.addComponent(Light, { type: "spot", spotAngle: 40, innerSpotAngle: 34, intensity: 16, range: 12, cookie: windowTexture() });
     this.spray(12);
   }
 

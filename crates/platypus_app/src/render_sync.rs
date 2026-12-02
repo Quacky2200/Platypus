@@ -626,6 +626,8 @@ fn components(
                             n(d.aspect_ratio.max(1e-3)),
                             n(d.shadow_distance.max(0.0)),
                             Value::Bool(d.bake_mode == "baked"),
+                            tex(d.cookie),
+                            n(d.cookie_size),
                         ],
                     )
                 },

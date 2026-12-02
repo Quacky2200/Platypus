@@ -143,6 +143,9 @@ struct Light {
     // z: the soft filter's radius in texels (0: hard); w: a texel's size at 1 m (spot
     // and point lights).
     shadow: vec4<f32>,
+    // Its cookie's place in the decal atlas (uv: x, y, width, height; width 0: none). A
+    // directional light's repeats every `spot.x` metres.
+    cookie: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -459,6 +462,38 @@ fn spot_falloff(light: Light, travel: vec3<f32>) -> f32 {
     let a = vec2<f32>(light.spot.z, 1.0);
     let f = vec2<f32>(1.0) - smoothstep(tan_in * a, tan_out * a, p);
     return f.x * f.y;
+}
+
+// What a light's cookie lets through at `p` (lit along `travel`, unit, away from the light):
+// white without one. A spot light's image fills its cone (a pyramid's rectangle) the way it
+// points, up the image along its up; a directional light's is laid across the world square on to
+// the light, `spot.x` metres a repeat. Point lights take none (they would need a cube).
+fn light_cookie(light: Light, p: vec3<f32>, travel: vec3<f32>) -> vec3<f32> {
+    if (light.cookie.z <= 0.0) {
+        return vec3<f32>(1.0);
+    }
+    let d = normalize(light.direction.xyz);
+    let axes = spot_axes(d);
+    let right = cos(light.spot.w) * axes[0] + sin(light.spot.w) * axes[1];
+    let up = cross(right, d);
+    var uv: vec2<f32>;
+    if (light.position.w < 0.5) {
+        let size = max(light.spot.x, 1e-3);
+        uv = fract(vec2<f32>(dot(p, right), -dot(p, up)) / size);
+    } else if (light.position.w > 1.5) {
+        let c = dot(travel, d);
+        if (c <= 0.0) {
+            return vec3<f32>(0.0);
+        }
+        let tan_out = sqrt(1.0 - light.spot.y * light.spot.y) / light.spot.y;
+        let a = select(vec2<f32>(1.0), vec2<f32>(light.spot.z, 1.0), light.spot.z > 0.0);
+        let s = vec2<f32>(dot(travel, right), dot(travel, up)) / (c * tan_out * a);
+        uv = clamp(vec2<f32>(0.5 + 0.5 * s.x, 0.5 - 0.5 * s.y), vec2<f32>(0.0), vec2<f32>(1.0));
+    } else {
+        return vec3<f32>(1.0);
+    }
+    let t = textureSampleLevel(decal_atlas, env_samp, light.cookie.xy + uv * light.cookie.zw, 0.0);
+    return t.rgb * t.a;
 }
 
 // The cosine of a cone round a spot light (a pyramid's corners).
@@ -1937,6 +1972,8 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
                 strength *= spot_falloff(light, -l);
             }
         }
+        // A cookie tints (or cuts) the light: a window's frame, a torch's pattern.
+        let tint = light_cookie(light, in.world, -l);
         if (light.shadow.x >= 0.0) {
             let r = i32(light.shadow.z + 0.5);
             if (light.position.w < 0.5) {
@@ -1955,8 +1992,8 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         // Diffuse isn't divided by pi (lights' intensities are as Unity's); specular is
         // scaled up to match.
         let kd = (vec3<f32>(1.0) - f) * albedo;
-        diffuse += kd * light.color.rgb * ndl * strength;
-        specular += spec * PI * light.color.rgb * ndl * strength;
+        diffuse += kd * light.color.rgb * tint * ndl * strength;
+        specular += spec * PI * light.color.rgb * tint * ndl * strength;
     }
     // Light from all around: sky light (or the ambient colour) in the diffuse, and the
     // reflection (a mirror's render, a probe, the sky, or the ambient colour) in the

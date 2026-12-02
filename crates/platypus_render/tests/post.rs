@@ -115,6 +115,7 @@ fn scene(viewport: [f32; 4]) -> WorldView {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     v
 }

@@ -456,6 +456,7 @@ struct LightComponent {
     volumetric: f32,
     /// Part of the lighting bake: not drawn live once a bake is in use.
     baked: bool,
+    cookie: Option<platypus_render::LightCookie>,
 }
 
 /// A `FogVolume`: a box of fog on its object, its size before the object's scale.
@@ -1601,7 +1602,8 @@ impl WorldViews {
             }
             // `light component object type [r g b] intensity range spotAngle innerSpotAngle
             // haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask
-            // volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance`
+            // volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked
+            // cookie|null cookieSize`
             "light" => {
                 let kind = match args.get(2).and_then(Value::as_str) {
                     Some("directional") => LightKind::Directional,
@@ -1650,6 +1652,12 @@ impl WorldViews {
                     culling_mask: mask(args.get(12)),
                     volumetric: num(13).unwrap_or(1.0).max(0.0),
                     baked: matches!(args.get(17), Some(Value::Bool(true))),
+                    cookie: num(18).ok().filter(|t| *t > 0.0).map(|t| {
+                        platypus_render::LightCookie {
+                            texture: t as u32,
+                            size: num(19).unwrap_or(10.0).max(0.01),
+                        }
+                    }),
                 };
                 self.lights.insert(id, light);
             }
@@ -2405,6 +2413,7 @@ impl WorldViews {
                     shadows: l.shadows,
                     culling_mask: l.culling_mask,
                     volumetric: l.volumetric,
+                    cookie: l.cookie,
                 })
             })
             .collect();

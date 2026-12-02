@@ -6,9 +6,9 @@
 use platypus_core::glam::{Mat4, Vec3};
 use platypus_render::testing::{assert_golden, shared_gpu};
 use platypus_render::{
-    ALL_LAYERS, Color, Decal, Light, LightKind, MeshInstance, OffscreenTarget, RenderTarget,
-    TextureData, TextureFilter, TextureWrap, WorldCamera, WorldRenderer, WorldView, primitive_id,
-    wgpu,
+    ALL_LAYERS, Color, Decal, Light, LightCookie, LightKind, MeshInstance, OffscreenTarget,
+    RenderTarget, TextureData, TextureFilter, TextureWrap, WorldCamera, WorldRenderer, WorldView,
+    primitive_id, wgpu,
 };
 
 const SIZE: (u32, u32) = (200, 150);
@@ -55,6 +55,7 @@ fn scene(decals: Vec<Decal>) -> WorldView {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     v.decals = decals;
     v
@@ -179,4 +180,126 @@ fn decals_paint_what_faces_them_inside_their_box_and_nothing_else() {
     let mut sheet = plain.clone();
     sheet.extend_from_slice(&painted);
     assert_golden("M11-DCL-02", SIZE.0, SIZE.1 * 2, &sheet, 3);
+}
+
+/// An image: white on the left half, black on the right.
+fn half_white() -> TextureData {
+    let (w, h) = (16u32, 16u32);
+    let rgba = (0..w * h)
+        .flat_map(|i| {
+            if i % w < w / 2 {
+                [255, 255, 255, 255]
+            } else {
+                [0, 0, 0, 255]
+            }
+        })
+        .collect();
+    TextureData { rgba, ..halves() }
+}
+
+/// The floor and block lit by one light alone.
+fn lit_by(light: Light) -> WorldView {
+    let mut v = scene(Vec::new());
+    v.lights = vec![light];
+    v
+}
+
+fn luma(p: [u8; 4]) -> f32 {
+    0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
+}
+
+// M11-COOKIE-01
+#[test]
+fn a_cookie_lets_light_through_its_image_only() {
+    let gpu = shared_gpu();
+    let mut world = WorldRenderer::new(&gpu);
+    assert!(world.set_texture(&gpu, 9, &half_white()));
+    // A spot light straight down over (1, 0, 0) through an image half white, half black: one
+    // side of the pool of light is lit, the other is not.
+    let spot = |color: f32, cookie: Option<LightCookie>| Light {
+        kind: LightKind::Spot {
+            inner_degrees: 60.0,
+            outer_degrees: 70.0,
+        },
+        color: [color; 3],
+        position: Vec3::new(1.0, 3.0, 0.0),
+        direction: Vec3::NEG_Y,
+        range: 20.0,
+        shadows: None,
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+        cookie,
+    };
+    let cookie = Some(LightCookie {
+        texture: 9,
+        size: 1.0,
+    });
+    // What the floor is without the light (the ambient light alone).
+    let unlit = render(&mut world, &gpu, lit_by(spot(0.0, None)));
+    let open = render(&mut world, &gpu, lit_by(spot(4.0, None)));
+    let cut = render(&mut world, &gpu, lit_by(spot(4.0, cookie)));
+    let (a, b) = (Vec3::new(0.5, 0.0, 0.0), Vec3::new(1.5, 0.0, 0.0));
+    let base = luma(at(&unlit, a)).max(luma(at(&unlit, b)));
+    let (open_a, open_b) = (luma(at(&open, a)), luma(at(&open, b)));
+    let (cut_a, cut_b) = (luma(at(&cut, a)), luma(at(&cut, b)));
+    assert!(
+        open_a > base + 40.0 && open_a < 250.0,
+        "lit, not burnt out: {open_a} over {base}"
+    );
+    assert!(
+        (open_a - open_b).abs() < 15.0,
+        "even without a cookie: {open_a} {open_b}"
+    );
+    // One side keeps its light, the other is back to the ambient light.
+    let (bright, dark) = if cut_a > cut_b {
+        (cut_a, cut_b)
+    } else {
+        (cut_b, cut_a)
+    };
+    assert!(
+        bright > open_a.min(open_b) - 10.0,
+        "the white half lets it through: {bright}"
+    );
+    assert!(
+        dark < base + 10.0,
+        "the black half stops it: {dark} (ambient {base}, lit {bright})"
+    );
+
+    // A directional light's cookie repeats: 1 m stripes of light and dark across the floor.
+    let sun = Light {
+        kind: LightKind::Directional,
+        color: [1.0, 1.0, 1.0],
+        position: Vec3::ZERO,
+        direction: Vec3::NEG_Y,
+        range: 0.0,
+        shadows: None,
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+        cookie: Some(LightCookie {
+            texture: 9,
+            size: 1.0,
+        }),
+    };
+    let striped = render(&mut world, &gpu, lit_by(sun));
+    let samples: Vec<f32> = (0..8)
+        .map(|i| {
+            luma(at(
+                &striped,
+                Vec3::new(-1.0 + i as f32 * 0.25 + 0.125, 0.0, 1.0),
+            ))
+        })
+        .collect();
+    let (hi, lo) = samples
+        .iter()
+        .fold((0.0f32, 255.0f32), |(h, l), &s| (h.max(s), l.min(s)));
+    assert!(hi > lo + 40.0, "stripes: {samples:?}");
+    // Two repeats over two metres: the pattern comes back after one.
+    assert!(
+        (samples[0] - samples[4]).abs() < 12.0,
+        "repeats every metre: {samples:?}"
+    );
+
+    let mut sheet = cut.clone();
+    sheet.extend_from_slice(&striped);
+    assert_golden("M11-COOKIE-01", SIZE.0, SIZE.1 * 2, &sheet, 3);
 }

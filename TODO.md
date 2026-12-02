@@ -2487,8 +2487,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
   drawn on first use; `examples/decals` sprays paint where rays land (`M11-DCL-01..03`)
 - [ ] Decals, rest: normal and smoothness decals, per-camera layers (every camera draws the same list now), tiled culling
   of the decal loop, atlas mips, sorting by a priority
-- [ ] Rendering, rest: terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights, light
-  cookies; AO that darkens only the ambient light (it darkens the whole picture now), at half resolution
+- [x] Rendering: light cookies (`Light.cookie`, `cookieSize`; the renderer's `LightCookie`): a spot light's image fills
+  its cone along its axes, a directional light's repeats every `cookieSize` metres; images share the decal atlas; tint the
+  light on surfaces (stained glass); `examples/decals` has a window light (`M11-COOKIE-01`)
+- [ ] Cookies, rest: point lights (a cube cookie), cookies in the fog's light shafts, a directional cookie that scrolls
+- [ ] Rendering, rest: terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights; AO that
+  darkens only the ambient light (it darkens the whole picture now), at half resolution
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;

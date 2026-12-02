@@ -406,6 +406,7 @@ fn lit_primitives_with_lights() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
         Light {
             kind: LightKind::Point,
@@ -416,6 +417,7 @@ fn lit_primitives_with_lights() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
     ];
     WorldRenderer::new(&gpu).render_views(&gpu, &rt, &[v], &[]);
@@ -597,6 +599,7 @@ fn textured_meshes_and_sprites() {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     world.render_views(&gpu, &rt, &[v], &[]);
     let pixels = target.read_pixels(&gpu).unwrap();
@@ -733,6 +736,7 @@ fn glows_bloom_and_spot_beams() {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let mut world = WorldRenderer::new(&gpu);
     world.bloom = Some(Bloom {
@@ -833,6 +837,7 @@ fn directional_shadows() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let mut world = WorldRenderer::new(&gpu);
     world.shadow_distance = 14.0;
@@ -914,6 +919,7 @@ fn pbr_material_grid_under_a_sky() {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let mut world = WorldRenderer::new(&gpu);
     world.set_sky(Some(Sky::default()));
@@ -1040,6 +1046,7 @@ fn planar_mirror() {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let mut world = WorldRenderer::new(&gpu);
     world.set_sky(Some(Sky::default()));
@@ -1145,6 +1152,7 @@ fn reflection_probe_in_a_room() {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     v.probes = vec![ReflectionProbe {
         id: 1,
@@ -1230,6 +1238,7 @@ fn quality_low_and_high() {
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         }];
         v
     };
@@ -1385,6 +1394,7 @@ fn light_and_mirror_culling_masks() {
             }),
             culling_mask: 0b011,
             volumetric: 1.0,
+            cookie: None,
         },
         Light {
             kind: LightKind::Point,
@@ -1395,6 +1405,7 @@ fn light_and_mirror_culling_masks() {
             shadows: None,
             culling_mask: 0b100,
             volumetric: 1.0,
+            cookie: None,
         },
     ];
     let mut world = WorldRenderer::new(&gpu);
@@ -1486,6 +1497,7 @@ fn frustum_culling_skips_what_cameras_cant_see_but_keeps_its_shadows() {
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
         // Out of reach of the view.
         Light {
@@ -1497,6 +1509,7 @@ fn frustum_culling_skips_what_cameras_cant_see_but_keeps_its_shadows() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
     ];
     let mut world = WorldRenderer::new(&gpu);
@@ -1819,6 +1832,7 @@ fn skinned_meshes_are_culled_by_their_bones_and_leave_shadow_maps_they_miss() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     world.shadow_distance = 20.0;
     world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
@@ -2177,6 +2191,7 @@ fn material_maps_and_rendering_modes() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     world.render_views(&gpu, &rt, &[v], &[]);
     let pixels = target.read_pixels(&gpu).unwrap();
@@ -2254,6 +2269,7 @@ fn tonemapping_exposure_and_fxaa() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         }];
         v
     };
@@ -2383,6 +2399,7 @@ fn a_camera_draws_into_a_render_texture_shown_on_a_monitor() {
         shadows: None,
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let look = |eye: Vec3, at: Vec3| {
         platypus_core::glam::camera::rh::view::look_at_mat4(eye, at, Vec3::Y).inverse()
@@ -2506,6 +2523,7 @@ fn cascaded_sun_spot_and_point_light_shadows() {
             shadows,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
         Light {
             kind: LightKind::Spot {
@@ -2519,6 +2537,7 @@ fn cascaded_sun_spot_and_point_light_shadows() {
             shadows,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
         Light {
             kind: LightKind::Point,
@@ -2529,6 +2548,7 @@ fn cascaded_sun_spot_and_point_light_shadows() {
             shadows,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
     ];
     let mut world = WorldRenderer::new(&gpu);
@@ -2647,6 +2667,7 @@ fn skinned_tube_bends_with_its_bones_and_casts_a_bent_shadow() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     world.render_views(&gpu, &rt, &[v], &[]);
     let pixels = target.read_pixels(&gpu).unwrap();
@@ -3346,6 +3367,7 @@ fn sunlight_through_a_slatted_roof_makes_shafts_in_volumetric_fog() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     };
     let rects = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]];
     let fog = Fog {
@@ -3482,6 +3504,7 @@ fn god_rays_keep_a_grates_thin_shadows_sharp() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     };
     let rects = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]];
     let fog = Fog {
@@ -3604,6 +3627,7 @@ fn grate_view(size: (u32, u32), tilt: f32) -> platypus_render::WorldView {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     };
     let camera = WorldCamera::perspective(
         platypus_core::glam::camera::rh::view::look_at_mat4(
@@ -4065,6 +4089,7 @@ fn a_quality_levels_pipeline_asset_leaves_out_shafts_and_caps_lights() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         })
         .collect();
     // Light shafts asked for: a level without them renders as if they weren't.
@@ -4132,6 +4157,7 @@ fn a_pipeline_assets_hdr_and_additional_light_shadows_settings_apply() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let maps = |asset: PipelineAsset| {
         let mut world = WorldRenderer::new(&shared_gpu());
@@ -4244,6 +4270,7 @@ fn a_spot_light_behind_a_wall_puts_no_haze_in_front_of_it() {
         }),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     v.fog = Some(Fog {
         mode: FogMode::Exponential,
@@ -4386,6 +4413,7 @@ fn a_pyramid_spot_light_lights_a_wide_thin_rectangle_turned_with_its_object() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 0.0,
+            cookie: None,
         }];
         let mut world = WorldRenderer::new(&gpu);
         world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
@@ -4891,6 +4919,7 @@ fn spot_and_point_lights_light_the_fog_with_sharp_cones_and_round_glows() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
         Light {
             kind: LightKind::Point,
@@ -4901,6 +4930,7 @@ fn spot_and_point_lights_light_the_fog_with_sharp_cones_and_round_glows() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         },
     ];
     v.fog = Some(Fog {
@@ -5317,6 +5347,7 @@ fn tiled_light_lists_draw_the_same_picture_as_looping_over_every_light() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         };
         let mut lights = vec![Light {
             kind: LightKind::Directional,
@@ -5327,6 +5358,7 @@ fn tiled_light_lists_draw_the_same_picture_as_looping_over_every_light() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         }];
         for i in 0..16 {
             let (x, z) = ((i % 4) as f32 * 3.0 - 4.5, (i / 4) as f32 * 3.0 - 4.5);
@@ -5411,6 +5443,7 @@ fn clustered_light_lists_of_a_large_view_draw_the_same_picture_too() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         };
         let mut lights = vec![Light {
             kind: LightKind::Directional,
@@ -5421,6 +5454,7 @@ fn clustered_light_lists_of_a_large_view_draw_the_same_picture_too() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         }];
         for i in 0..16 {
             let (x, z) = ((i % 4) as f32 * 3.0 - 4.5, (i / 4) as f32 * 3.0 - 4.5);
@@ -5504,6 +5538,7 @@ fn a_depth_pre_pass_draws_the_same_picture_as_none() {
             shadows: None,
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         }];
         world.render_views(&gpu, &rt, &[v], &[]);
         target.read_pixels(&gpu).unwrap()
@@ -5647,6 +5682,7 @@ fn shared_meshes_draw_the_same_picture_as_a_views_own_and_follow_their_stamps() 
         shadows: Some(Shadows::default()),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let own = |meshes: &[MeshInstance]| {
         let mut v = base.clone();
@@ -5789,6 +5825,7 @@ fn far_meshes_draw_their_coarser_level_on_the_cpu_and_the_gpu_alike() {
         shadows: Some(Shadows::default()),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let renderer = || {
         let mut r = WorldRenderer::new(&gpu);
@@ -5886,6 +5923,7 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         shadows: Some(Shadows::default()),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let cube = |at: Vec3, color: [f32; 4], material: u32| MeshInstance {
         mesh: primitive_id("cube").unwrap(),
@@ -6095,6 +6133,7 @@ fn compute_skinning_draws_what_vertex_skinning_draws_shadows_included() {
         shadows: Some(Shadows::default()),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let draw = |compute: bool| {
         let mut r = WorldRenderer::new(&gpu);
@@ -6178,6 +6217,7 @@ fn a_baked_vertex_animation_moves_its_meshes_and_their_shadows_by_time() {
         shadows: Some(Shadows::default()),
         culling_mask: ALL_LAYERS,
         volumetric: 1.0,
+        cookie: None,
     }];
     let ground = MeshInstance {
         mesh: primitive_id("plane").unwrap(),

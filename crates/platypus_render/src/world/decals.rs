@@ -257,15 +257,24 @@ impl DecalAtlas {
         Some(free)
     }
 
-    /// Writes the frame's decals for the mesh shader, drawing new images into the atlas first.
-    /// `source` gives a texture id's view (none while it is loading: that decal waits).
+    /// Writes the frame's decals for the mesh shader, drawing new images into the atlas first,
+    /// the lights' cookies (`cookies`, texture ids) too. `source` gives a texture id's view (none
+    /// while it is loading: that decal or cookie waits).
     pub fn update(
         &mut self,
         gpu: &Gpu,
         decals: &[Decal],
+        cookies: &[u32],
         source: &dyn Fn(u32) -> Option<wgpu::TextureView>,
     ) {
-        let in_use: Vec<u32> = decals.iter().filter_map(|d| d.texture).collect();
+        let in_use: Vec<u32> = decals
+            .iter()
+            .filter_map(|d| d.texture)
+            .chain(cookies.iter().copied())
+            .collect();
+        for &id in cookies {
+            self.slot_for(gpu, id, &in_use, source);
+        }
         let mut out = GpuDecals::zeroed();
         let mut n = 0;
         for d in decals.iter().take(MAX_DECALS) {
@@ -295,6 +304,16 @@ impl DecalAtlas {
         self.count = n;
         gpu.queue
             .write_buffer(&self.buffer, 0, bytemuck::bytes_of(&out));
+    }
+}
+
+impl DecalAtlas {
+    /// Where texture `id` is in the atlas (uv rectangle), if it has been drawn in.
+    pub fn rect_of(&self, id: u32) -> Option<[f32; 4]> {
+        self.slots
+            .iter()
+            .position(|s| *s == Some(id))
+            .map(slot_rect)
     }
 }
 

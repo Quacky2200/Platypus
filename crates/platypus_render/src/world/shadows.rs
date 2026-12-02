@@ -282,6 +282,7 @@ mod tests {
             }),
             culling_mask: ALL_LAYERS,
             volumetric: 1.0,
+            cookie: None,
         }
     }
 
