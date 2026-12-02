@@ -263,7 +263,9 @@ Details in [physics-and-audio.md](physics-and-audio.md#vehicles).
 `Tween` (`crates/platypus_engine_api/src/tween.rs`, DOTween in small) eases things from where they are to where they should be.
 Static calls: `Tween.move(go, to, seconds, ease?)` (world position), `moveLocal`, `rotate(go, toQuaternion, ...)` (world),
 `rotateLocal`, `scale(go, toLocalScale, ...)`, `value(from, to, seconds, onUpdate(v), ease?)` for any number, `killAll(go?)`
-(no object: all tweens), `count()` and `evaluate(ease, t)`.
+(no object: all tweens), `count()` and `evaluate(ease, t)`. `Tween.color(from, to, seconds, onUpdate(color), ease?)`
+(`tween_facade.ts`, compiled only into games that use it) eases a `Color` over `Tween.value` and `Color.lerp`, alpha too, so an
+overshooting ease stops at the ends. Set a material, light or UI tint from `onUpdate`.
 
 Each call gives a handle. Chain `delay(s)`, `ease(name)`, `loops(count, "restart" | "yoyo")` (-1 loops for ever), `unscaled()`
 and `onComplete(fn)`. Then `pause()`, `play()` and `kill()` control it, and `active` and `progress` read it. `onComplete` is not
@@ -747,6 +749,11 @@ the script side:
     running lower one, which is reset), `Bt.parallel([..], "all" | "one")`. Decorators: `Bt.invert`, `Bt.repeat(times, child)`
     (-1 for ever), `Bt.cooldown(seconds, child)` (fails while cooling down).
   - `new BehaviorTree(root)`: `tick(dt)` once a frame, `status`, `reset()`.
+  - Debug view: `node.named(label)` names a node (`Bt.action(chase).named("chase")`); `label`, `lastStatus`, `kind()` and
+    `childNodes()` read it back. Composites and decorators tick their children with `step(dt)`, which runs `tick` and records the
+    status. `BehaviorTree.debugLines()` returns a `BtDebugLine` (`depth`, `name`, `kind`, `status`) per node, depth first; `status`
+    is `"idle"` for a node that didn't run in the last tick, and `name` is the kind when there is no label. `describe()` gives the
+    same as indented text, one node a line. `examples/guards` draws the guard's tree this way.
   - Utility AI: `new UtilityAction(name, score: () => number, run: (dt) => void)` with optional `enter` / `exit`;
     `new UtilityBrain(actions)`: `tick(dt)` runs the action with the highest score (the current one gets `stickiness`, 0.1, so
     near ties don't flip every frame) and calls `exit` / `enter` on a switch; `current`. `Utility.linear / power / logistic /
