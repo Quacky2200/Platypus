@@ -360,7 +360,12 @@ Tests `M11-DYN-01` (limiter) and `M11-DYN-02` (compressor).
 [music.rs](../crates/platypus_audio/src/music.rs) is a player over a kira clock that ticks once a beat. A player plays one section at
 a time. A section is a set of stems (pads, bass, drums, ...), looping streamed files that play together. Script API
 ([music.rs](../crates/platypus_engine_api/src/music.rs), `Music`): `Music.create(bpm, { beatsPerBar, bus })`,
-`addStem(section, name, src, { volume })`, `play(section, { at, fade })`.
+`addStem(section, name, src, { volume, bars })`, `play(section, { at, fade })`.
+
+- `addStem` `bars`: the stem loops over the first `bars` bars of the music's tempo and leaves out whatever the file has past them (an
+  MP3's padding, a reverb tail), so it stays on the beat loop after loop. 0 (the default) loops the whole file.
+- `pause()` / `resume()` / `paused`: the clock, the stems and the stingers are held together and go on together, still on the beat.
+  A paused player still reports its beat. Mixer op `musicPause`; test `M11-MUS-04..05`.
 
 - `play`: `at` is `"bar"` (the default), `"beat"` or `"now"`. All stems of the new section start on the same tick, and the old
   section fades out from that tick over `fade` seconds. The first section starts the clock, and its stems start on tick 0. An unknown

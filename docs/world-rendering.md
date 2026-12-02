@@ -1017,6 +1017,14 @@ editor know them. A `VirtualCamera` is a shot. A `CameraBrain` goes on the real 
 | `noiseAmplitude` | 0 | Metres of handheld drift. |
 | `noiseFrequency` | 0.5 | Drift speed in Hz. |
 | `confine`, `confineMin`, `confineMax` | off | A box the camera stays in. |
+| `trackPosition` | 0 | On a dolly track: where along it the camera rides, 0 at the start to 1 at the end, by distance. |
+| `autoDolly` | off | On a dolly track: ride to the point nearest `follow` instead of `trackPosition`. |
+| `trackContainer` | none | The object whose space the track's points are in. With none, the world. |
+
+A shot can ride a `Spline` as a dolly. `setTrack(spline)` puts it on the track, `track()` returns it and `clearTrack()` takes it
+off, back to sitting at `offset`. On a track the goal is the point at `trackPosition` (or, with `autoDolly`, the point nearest
+`follow`) in place of `follow` plus `offset`. The camera is still damped and still faces `lookAt`. Tween `trackPosition` for a
+dolly move. The track is not saved with the scene, so set it again when the scene loads (`dolly_point` in `components.rs`).
 
 Followers keep easing even when they are not shown, so a cut to one finds it in place.
 
@@ -1030,7 +1038,7 @@ The brains run last of the camera late updates, after `CameraFollow` and `Camera
 (`late_update_camera_brains`, `native_render.rs`). Both components are in the World2d renderer tier. The shots are computed by
 `virtual_camera_pose` and `camera_noise` in `crates/platypus_render_api/gen/components.rs`; tests are in `ik_tests.rs`.
 `examples/cameras` has a cart lapping a track: 1 is a wide tower shot, 2 a damped chase shot with a turning offset, 3 a handheld
-close-up (noise, 35 degrees, confined to the infield). Space shakes the camera.
+close-up (noise, 35 degrees, confined to the infield), 4 a dolly on a curved rail outside the ring. Space shakes the camera.
 
 ## Coordinates
 

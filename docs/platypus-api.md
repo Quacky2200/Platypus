@@ -373,7 +373,7 @@ fadeIn, start, bus, emitter })`, `Playback` (`setVolume/Rate/Pan(v, fade?)`, `pa
 `audio.setListener`, `audio.setMasterVolume`. A bus made with `effects` also has `setCompressor` / `removeCompressor` / `setLimiter` /
 `removeLimiter` / `gainReduction`, and the master has `audio.setMasterCompressor` / `removeMasterCompressor` / `setMasterLimiter` /
 `removeMasterLimiter` / `masterGainReduction` (`M11-DYN-01..02`). The `Music` namespace (`music.rs`: `Music.create(bpm, { beatsPerBar, bus })`,
-`addStem`, `play(section, { at, fade })`, `setStemVolume`, `stemVolume`, `stop`, `remove`, `section`, `playing`, `beat`, `bar`, `beatInBar`, `bpm`,
+`addStem(section, name, src, { volume, bars })`, `play(section, { at, fade })`, `pause` / `resume` / `paused`, `setStemVolume`, `stemVolume`, `stop`, `remove`, `section`, `playing`, `beat`, `bar`, `beatInBar`, `bpm`,
 `beatsPerBar`, `onBeat` / `offBeat`, `onBar` / `offBar`, `stinger(src, at, volume)`) plays looping stems in sections on the beat (`M11-MUS-02`) and one-shot stingers (`M11-MUS-03`); the host reports beats
 through `Native::music_beats`. Both are in [physics-and-audio.md](physics-and-audio.md#compressor-and-limiter). Each change is an `AudioCommand`; the host takes them with `audio::take_commands()` and
 runs `command.to_op()` on `platypus_audio::Mixer::apply` (a `Load` carries the path and stream flag: the host reads the file and calls
@@ -471,7 +471,7 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   saves the current ones; the keys are the ones `scenes.ts` saves (`ambientLight`, `ambientMode`, `reflectionIntensity`, `skybox`, `bloom`, and the fog's `fog`, `fogMode`, `fogColor`, `fogDensity`, `fogStartDistance`, `fogEndDistance`, `heightFog`, `cloudLayer`, `volumetricFog`, `fogCulling`; the TypeScript tier saves no exposure keys either). `Cursor` (`visible`, `lockState`, `setCursor(path, { hotspotX, hotspotY })`, `clearCursor()`;
   host: `platypus_engine_api::cursor::state()`) with `CursorLockMode.None/Locked/Confined` strings. `CameraFollow` and `CameraOrbit` are
   components whose update the host runs: `late_update_camera_follows(dt)` and `late_update_camera_orbits(dt)` once a frame.
-  `VirtualCamera` (a shot) and `CameraBrain` (on the real camera: picks the highest priority shot, blends, shakes) are generated
+  `VirtualCamera` (a shot, which can ride a `Spline` as a dolly with `setTrack`) and `CameraBrain` (on the real camera: picks the highest priority shot, blends, shakes) are generated
   components run last by `late_update_camera_brains(dt)`; see `world-rendering.md` "Virtual cameras".
 - **Differences from the TypeScript.** `RenderSettings.skybox = { .. }` is the `sky...` properties; `Cursor.setCursor(texture)` takes a
   path only. `Material` is mutable (a shared handle, like Unity's `sharedMaterial`; `with(..)` is
