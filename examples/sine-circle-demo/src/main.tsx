@@ -94,6 +94,52 @@ const COLOUR_BEATS = 10;
 
 // ---- The curve ----
 
+/** Degrees before 360 over which `closeSeam` bends the curve. */
+const SEAM_DEGREES = 45;
+
+/**
+ * Bends the last `SEAM_DEGREES` of a curve's radii (one a degree, 0 to 360) so 360 meets 0.
+ * Only the normal sine repeats every turn: the pi sine's `cos(PI * rad)` repeats every 2
+ * radians, and the double ones take degrees as radians, so at 360 they end away from where they
+ * started (the pi sine by about 0.37 x frequency) and the curve shows a niggle there. A cubic
+ * correction, zero (and flat) where it starts, makes up the gap and the difference in slope at
+ * 360. Where the slopes jump about (the double formulas, whose points are far apart), matching
+ * them would only add a spike, so it then closes the gap alone, with a smooth step.
+ */
+function closeSeam(r: number[]): void {
+  const last = r.length - 1; // the 360 degree radius
+  const w = Math.min(SEAM_DEGREES, last - 1); // how many degrees the bend spreads over
+  // How far the end misses the start: the niggle's size, in pixels of radius.
+  const gap = r[0]! - r[last]!;
+  // Which way the curve heads either side of the seam, in pixels a degree: leaving 0 and
+  // arriving at 360. Equal slopes mean no corner once the gap is closed.
+  const slopeStart = r[1]! - r[0]!;
+  const slopeEnd = r[last]! - r[last - 1]!;
+  // The slope the bend must add at its end, over the whole bend (it runs 0 to 1 as v).
+  const s = (slopeStart - slopeEnd) * w;
+  // The bend c(v) = a v^2 + b v^3: c(0) = 0 and c'(0) = 0, so it starts smoothly where the
+  // curve is left alone, and c(1) = gap, c'(1) = s, so 360 lands on 0 heading the same way.
+  let a = 3 * gap - s;
+  let b = s - 2 * gap;
+  // How far that bend strays on its way: a big slope difference makes it swing well past the
+  // gap (the double formulas, whose degree-apart points jump about, not a real slope).
+  let peak = 0;
+  for (let i = 0; i <= w; i++) {
+    const v = i / w;
+    peak = Math.max(peak, Math.abs(a * v * v + b * v * v * v));
+  }
+  if (peak > 2 * Math.abs(gap) + 2) {
+    // Then close the gap alone, with a smooth step (3v^2 - 2v^3), and let the spline round it.
+    a = 3 * gap;
+    b = -2 * gap;
+  }
+  // Add the bend to the last `w` degrees; at 360 (v = 1) the radius now equals the 0 one.
+  for (let i = 1; i <= w; i++) {
+    const v = i / w;
+    r[last - w + i] = r[last - w + i]! + a * v * v + b * v * v * v;
+  }
+}
+
 /** A sine circle in form pixels: its radius wobbles by `depth` at `frequency` around `center`. */
 class SineCircle {
   radius = FORM_H / 3;
@@ -107,30 +153,64 @@ class SineCircle {
   maxDegrees = 360;
   color = Color.white;
 
-  /** The point for one degree, in form pixels (y down, as the original's WinForms space). */
-  private at(d: number): { x: number; y: number } {
+  // The original's drawing (its four `getPath(Degree)`s, ported as they were): each point is
+  // worked out on its own, so nothing checks that the 360 degree point comes back to the 0 one,
+  // and the curve shows a niggle there for every formula but the normal sine. Kept here so it
+  // isn't lost; `radiusAt`, `pointAt` and `closeSeam` replace it, the radii worked out first so
+  // the end can be bent to meet the start.
+  //
+  // private at(d: number): { x: number; y: number } {
+  //   const rad = (d * Math.PI) / 180;
+  //   const rot = (this.rotation * Math.PI) / 180;
+  //   const R = this.radius;
+  //   const f = this.frequency;
+  //   const k = this.depth;
+  //   let tr: number;
+  //   switch (this.type) {
+  //     case "normal": {
+  //       const r = R + k * Math.sin(f * (rad + rot));
+  //       return { x: cint(r * Math.cos(rad) + this.center.x), y: cint(r * Math.sin(rad) + this.center.y) };
+  //     }
+  //     case "pi":
+  //       tr = R + f * Math.cos(Math.PI * rad) * Math.cos(Math.PI + k * rad);
+  //       break;
+  //     case "doubleSine":
+  //       tr = R + f * Math.sin(k * d + d) * Math.sin(k * d - d);
+  //       break;
+  //     case "doubleCos":
+  //       tr = R + f * Math.cos(k * d + d) * Math.sin(k * d - d);
+  //       break;
+  //   }
+  //   return { x: cint(this.center.x + tr * Math.cos(rad + rot)), y: cint(this.center.y + tr * Math.sin(rad + rot)) };
+  // }
+  //
+  // and in `points()`: for (let d = 0; d <= this.maxDegrees; d++) raw.push(this.at(d));
+
+  /** The radius at one degree, in form pixels: the original's four formulas, unchanged. */
+  private radiusAt(d: number): number {
     const rad = (d * Math.PI) / 180;
     const rot = (this.rotation * Math.PI) / 180;
     const R = this.radius;
     const f = this.frequency;
     const k = this.depth;
-    let tr: number;
     switch (this.type) {
-      case "normal": {
-        const r = R + k * Math.sin(f * (rad + rot));
-        return { x: cint(r * Math.cos(rad) + this.center.x), y: cint(r * Math.sin(rad) + this.center.y) };
-      }
+      case "normal":
+        return R + k * Math.sin(f * (rad + rot));
       case "pi":
-        tr = R + f * Math.cos(Math.PI * rad) * Math.cos(Math.PI + k * rad);
-        break;
+        return R + f * Math.cos(Math.PI * rad) * Math.cos(Math.PI + k * rad);
       case "doubleSine":
-        tr = R + f * Math.sin(k * d + d) * Math.sin(k * d - d);
-        break;
+        return R + f * Math.sin(k * d + d) * Math.sin(k * d - d);
       case "doubleCos":
-        tr = R + f * Math.cos(k * d + d) * Math.sin(k * d - d);
-        break;
+        return R + f * Math.cos(k * d + d) * Math.sin(k * d - d);
     }
-    return { x: cint(this.center.x + tr * Math.cos(rad + rot)), y: cint(this.center.y + tr * Math.sin(rad + rot)) };
+  }
+
+  /** The point for one degree at radius `r`, in whole form pixels (y down, as the original's
+   * WinForms space; the normal sine turns inside its wave, the others turn the whole curve). */
+  private pointAt(d: number, r: number): { x: number; y: number } {
+    const rad = (d * Math.PI) / 180;
+    const angle = this.type === "normal" ? rad : rad + (this.rotation * Math.PI) / 180;
+    return { x: cint(this.center.x + r * Math.cos(angle)), y: cint(this.center.y + r * Math.sin(angle)) };
   }
 
   /**
@@ -139,8 +219,13 @@ class SineCircle {
    * tension 0.5, which is a Catmull-Rom spline; each segment is sampled `SPLINE_STEPS` times.
    */
   points(): { x: number; y: number }[] {
+    // Every radius first, so the seam can be checked: then the end bent to meet the start
+    // (a whole turn only), then the points, rounded to whole pixels as the original's were.
+    const radii: number[] = [];
+    for (let d = 0; d <= this.maxDegrees; d++) radii.push(this.radiusAt(d));
+    if (this.maxDegrees === 360) closeSeam(radii);
     const raw: { x: number; y: number }[] = [];
-    for (let d = 0; d <= this.maxDegrees; d++) raw.push(this.at(d));
+    for (let d = 0; d <= this.maxDegrees; d++) raw.push(this.pointAt(d, radii[d]!));
     const n = raw.length;
     const out: { x: number; y: number }[] = [];
     for (let i = 0; i < n; i++) {
