@@ -21,6 +21,8 @@ and returns `false`, `0`, `""` or an empty list, so game code needs no `if (Stea
 | Rich presence (what friends see) | `Steam.setRichPresence(key, value)` |
 | Achievements | `Steam.unlockAchievement(name)`, `isAchievementUnlocked`, `clearAchievement` |
 | Stats | `Steam.setStat(name, value)`, `getStat`, `storeStats` |
+| Leaderboards: post a score, read the top, around you, friends | `Steam.uploadScore`, `Steam.downloadScores` (promises) |
+| Steam Cloud files (saves synced between machines) | `Steam.cloudEnabled`, `cloudWrite`, `cloudRead`, `cloudExists`, `cloudDelete`, `cloudFiles()` |
 | Lobbies: create, search, join, data | `Steam.createLobby`, `findLobbies`, `joinLobby`, `lobby()`, `lobbies()` |
 | What happens in the lobby (players coming and going, data, chat, invites, join requests) | `Steam.takeEvents()` |
 | Lobby chat | `Steam.sendLobbyMessage(text)` and `chat` events |
@@ -133,6 +135,41 @@ Steam.storeStats();                            // stats are sent when stored (an
 `unlockAchievement` and `clearAchievement` store at once and return whether Steam accepted the name. `getStat`
 returns 0 for a stat Steam doesn't know. A whole value is written to an integer stat when the name is one, else to a
 float stat.
+
+### Leaderboards
+
+```ts
+const r = JSON.parse(await Steam.uploadScore("HIGH_SCORES", 1200, true)) as { changed: boolean; rank: number; previousRank: number };
+const top = JSON.parse(await Steam.downloadScores("HIGH_SCORES", "global", 1, 10)) as SteamScore[];
+// SteamScore: { rank: number; score: number; userId: string; name: string }
+```
+
+- `Steam.uploadScore(board, score, keepBest = true, ascending = false)` returns a promise of JSON
+  `{ changed, rank, previousRank }`. With `keepBest` a worse score leaves the stored one alone (`changed` is false);
+  without it the score is forced.
+- The first call for a name finds the board or creates it: highest first, or lowest first (times) when `ascending`,
+  with a numeric display. Define the board in Steamworks if you want other settings.
+- Scores are whole numbers: rounded and clamped to a 32-bit integer.
+- `Steam.downloadScores(board, range = "global", start = 1, end = 10)` returns a promise of a JSON array. `range` is
+  `"global"` (ranks `start` to `end`), `"aroundUser"` (`start` to `end` places around the player, such as `-4` to `5`)
+  or `"friends"` (the player and their friends, `start` and `end` ignored).
+- Both promises reject with "Steam is not available" when Steam is off, and with Steam's reason when it refuses or
+  fails (a board that does not exist for a download, a score it did not take).
+- Pass the arguments positionally: an options object for these two functions does not compile yet (a reported
+  compiler gap).
+
+### Steam Cloud
+
+```ts
+if (Steam.cloudEnabled) Steam.cloudWrite("save1.json", JSON.stringify(state));   // true when written
+const text = Steam.cloudRead("save1.json");        // "" when there is no such file
+Steam.cloudExists("save1.json");  Steam.cloudDelete("save1.json");
+const files = JSON.parse(Steam.cloudFiles()) as { name: string; size: number }[];
+```
+
+Files are text. Steam keeps a local copy and syncs it itself, so reads and writes are plain calls. `cloudEnabled`
+is true when the player's account and the app both have Cloud on. The app's Steamworks settings must give it cloud
+quota (bytes and files), or writes fail. It runs over `ISteamRemoteStorage`.
 
 ### Lobbies
 
@@ -358,6 +395,13 @@ fetch it. See [platypus-build.md](platypus-build.md).
   Steam's **manual callback dispatch** (`SteamAPI_ManualDispatch_*`) to collect what comes back: the results of
   asynchronous calls (create, join, search) and Steam's own callbacks (a player entering the lobby, a chat message).
   Nothing links to Steam at build time, which is why a missing library only turns Steam off.
+- Leaderboard calls are requests: the backend gets a request id, the script a promise (`steam_scores.rs`). `steam::pump`
+  takes the answers after `Backend::pump` and settles the promises outside the backend's borrow. In `platypus_steam`
+  (`scores.rs`) one request may chain two calls: `FindOrCreateLeaderboard`, then `UploadLeaderboardScore` or
+  `DownloadLeaderboardEntries`. Results are decoded from bytes with `pack(8)` on Windows and `pack(4)` elsewhere
+  (`M11-STM-03`). The functions are looked up on first use, so an older library only loses these calls.
+- `MemoryBackend` shares leaderboards between the players of one `MemoryWorld`, keeps cloud files per player, and
+  delivers answers on the next pump.
 - The `Hub` runs that dispatch loop once per frame, from whichever of the lobby backend or a transport polls first, and
   hands each callback to its owner: connection-status callbacks to the transport that owns the connection, the rest to
   the lobby backend.
@@ -380,6 +424,8 @@ fetch it. See [platypus-build.md](platypus-build.md).
 - **Checked with one account.** A lobby with a second member, chat between two players, an invite arriving and a
   "Join Game" request are tested on the in-memory world, not on the real Steam: it needs two accounts. The same
   player's own lobby, own chat message, own data change and a connection to their own Steam id are checked for real.
+- **Leaderboards and Cloud** have not run against a real Steam app: they need the game's own app id with a
+  leaderboard configured (Spacewar has none for you), and cloud quota in its Steamworks settings.
 - **The overlay** is checked only to be off when Steam did not start the game; whether it draws over Platypus's
   renderers, and the invite dialog, are not.
 - **Who connected.** The transport knows each peer's Steam id (`SteamTransport::steam_id`, in Rust) but scripts cannot
@@ -391,6 +437,9 @@ fetch it. See [platypus-build.md](platypus-build.md).
 - A **`--headless` dedicated server** over Steam has not been tried.
 
 ## Tests
+
+`M11-STM-01..03` in [TESTS.md](../TESTS.md): leaderboards over `MemoryBackend` (01), Cloud files (02) and the decoding
+of Steam's leaderboard results (03). `examples/steam` has buttons for posting a score, the top five, a cloud save and a load.
 
 `M8-STM-01..43` in [TESTS.md](../TESTS.md): the namespace with no backend and with `MemoryBackend` (01 to 05, 24), lobby
 kinds and result decoding (07, 10 to 12), the `project.json` rules (09), the packaging step (13, 14), events and the
