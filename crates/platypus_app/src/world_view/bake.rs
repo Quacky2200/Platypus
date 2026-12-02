@@ -178,6 +178,11 @@ impl WorldViews {
                         outer_degrees,
                         ..
                     } => cone(inner_degrees, outer_degrees),
+                    // An area light bakes as a point at its centre.
+                    LightKind::Area { .. } => BakeKind::Point {
+                        position,
+                        range: l.range,
+                    },
                 };
                 Some(BakeLight {
                     kind,

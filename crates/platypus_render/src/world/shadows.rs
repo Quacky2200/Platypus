@@ -107,6 +107,8 @@ pub(crate) fn plan(camera: &WorldCamera, lights: &[Light], s: PlanSettings) -> S
         .iter()
         .filter(casting)
         .filter(|l| l.kind != LightKind::Directional)
+        // Area lights cast no shadows.
+        .filter(|l| !matches!(l.kind, LightKind::Area { .. }))
         .filter(|_| s.local_lights)
         .filter(|l| frustum.sphere(l.position, l.range))
         // Past its shadow distance (its lit sphere too) it casts none.

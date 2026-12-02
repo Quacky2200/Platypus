@@ -19,9 +19,9 @@ pub const COMPONENTS: &[Component] = &[
             Field {
                 ts: r#"type"#,
                 rs: r#"r#type"#,
-                ty: r#"enum:directional|point|spot"#,
+                ty: r#"enum:directional|point|spot|area"#,
                 default: Dv::Str(r#"directional"#),
-                doc: r#"`directional`, `point` or `spot`."#,
+                doc: r#"`directional`, `point`, `spot` or `area` (a glowing rectangle `areaSize` across, shining from its front; no shadows)."#,
             },
             Field {
                 ts: r#"color"#,
@@ -141,6 +141,13 @@ pub const COMPONENTS: &[Component] = &[
                 ty: r#"f64"#,
                 default: Dv::Float(10.0),
                 doc: r#"How far a directional light's cookie repeats, in metres."#,
+            },
+            Field {
+                ts: r#"areaSize"#,
+                rs: r#"area_size"#,
+                ty: r#"v2"#,
+                default: Dv::Tuple(&[1.0, 1.0]),
+                doc: r#"An area light's width (along its object's x) and height, in metres."#,
             },
         ],
         skip_save: &[],

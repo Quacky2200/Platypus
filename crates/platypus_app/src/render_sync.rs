@@ -628,6 +628,7 @@ fn components(
                             Value::Bool(d.bake_mode == "baked"),
                             tex(d.cookie),
                             n(d.cookie_size),
+                            arr(&[d.area_size.x, d.area_size.y]),
                         ],
                     )
                 },

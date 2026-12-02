@@ -480,7 +480,7 @@ fn light_cookie(light: Light, p: vec3<f32>, travel: vec3<f32>) -> vec3<f32> {
     if (light.position.w < 0.5) {
         let size = max(light.spot.x, 1e-3);
         uv = fract(vec2<f32>(dot(p, right), -dot(p, up)) / size);
-    } else if (light.position.w > 1.5) {
+    } else if (light.position.w > 1.5 && light.position.w < 2.5) {
         let c = dot(travel, d);
         if (c <= 0.0) {
             return vec3<f32>(0.0);
@@ -494,6 +494,43 @@ fn light_cookie(light: Light, p: vec3<f32>, travel: vec3<f32>) -> vec3<f32> {
     }
     let t = textureSampleLevel(decal_atlas, env_samp, light.cookie.xy + uv * light.cookie.zw, 0.0);
     return t.rgb * t.a;
+}
+
+// A rectangle light (kind 3) as seen from `x` (normal `n`, towards the eye `v`): the direction to
+// light it from (xyz) and how much of its light arrives (w), by the representative-point method.
+// Diffuse light comes from the rectangle's point nearest `x`, the highlight from where the mirror
+// ray meets its plane (kept on the rectangle, so glossy floors show its shape), mixed by
+// smoothness. It shines from its front only (along `direction`); `spot.xy` are its half width and
+// height, `spot.w` its turn about its facing. The strength, area / (area + d²), is a point light's
+// at one square metre and stays finite up close.
+fn area_light(light: Light, x: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32) -> vec4<f32> {
+    let d = normalize(light.direction.xyz);
+    let c = light.position.xyz;
+    if (dot(x - c, d) <= 0.0) {
+        return vec4<f32>(0.0, 1.0, 0.0, 0.0);
+    }
+    let axes = spot_axes(d);
+    let right = cos(light.spot.w) * axes[0] + sin(light.spot.w) * axes[1];
+    let up = cross(right, d);
+    let half = max(light.spot.xy, vec2<f32>(1e-3));
+    let on_it = c + right * clamp(dot(x - c, right), -half.x, half.x) + up * clamp(dot(x - c, up), -half.y, half.y);
+    var spec = on_it;
+    let r = reflect(-v, n);
+    let towards = dot(r, d);
+    if (towards < -1e-4) {
+        let t = dot(c - x, d) / towards;
+        if (t > 0.0) {
+            let h = x + r * t - c;
+            spec = c + right * clamp(dot(h, right), -half.x, half.x) + up * clamp(dot(h, up), -half.y, half.y);
+        }
+    }
+    let p = mix(on_it, spec, clamp(1.0 - roughness, 0.0, 1.0));
+    let to = p - x;
+    let dist2 = max(dot(to, to), 1e-8);
+    let l = to * inverseSqrt(dist2);
+    let area = 4.0 * half.x * half.y;
+    let facing = max(dot(-l, d), 0.0);
+    return vec4<f32>(l, facing * area / (area + dist2));
 }
 
 // The cosine of a cone round a spot light (a pyramid's corners).
@@ -521,7 +558,10 @@ fn scattered(light: Light, x: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
         let r = clamp(d / max(light.direction.w, 1e-4), 0.0, 1.0);
         let fade = 1.0 - r * r * r * r;
         strength *= fade * fade / (1.0 + d * d);
-        if (light.position.w > 1.5) {
+        if (light.position.w > 2.5) {
+            // A rectangle lights the fog in front of it, as a point at its centre.
+            strength *= select(0.0, 1.0, dot(travel, normalize(light.direction.xyz)) > 0.0);
+        } else if (light.position.w > 1.5) {
             strength *= spot_falloff(light, travel);
         }
     }
@@ -634,7 +674,7 @@ fn local_shafts(eye: vec3<f32>, dir: vec3<f32>, len: f32, distance: bool) -> vec
         // Where the ray crosses the cone's surface (none for point lights).
         var c0 = s1;
         var c1 = s1;
-        let spot = light.position.w > 1.5;
+        let spot = light.position.w > 1.5 && light.position.w < 2.5;
         let axis = normalize(light.direction.xyz);
         let cos2 = spot_bound_cos(light) * spot_bound_cos(light);
         if (spot) {
@@ -1968,7 +2008,12 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
             let x = clamp(d / max(light.direction.w, 1e-4), 0.0, 1.0);
             let fade = 1.0 - x * x * x * x;
             strength = fade * fade / (1.0 + d * d);
-            if (light.position.w > 1.5) {
+            if (light.position.w > 2.5) {
+                // A rectangle: lit from a point on it, and as strongly as its size allows.
+                let a = area_light(light, in.world, n, v, roughness);
+                l = a.xyz;
+                strength = fade * fade * a.w;
+            } else if (light.position.w > 1.5) {
                 strength *= spot_falloff(light, -l);
             }
         }

@@ -319,6 +319,15 @@ pub enum LightKind {
         aspect: f32,
         right: Vec3,
     },
+    /// A glowing rectangle `width` x `height` metres at `position`, facing (and shining) along
+    /// `direction` from its front only, fading out at `range` (Unity's rectangle area light, lit
+    /// live here as in HDRP): a window, a light panel, a screen. `right` is its width's direction.
+    /// No shadows.
+    Area {
+        width: f32,
+        height: f32,
+        right: Vec3,
+    },
 }
 
 impl LightKind {
@@ -4888,6 +4897,23 @@ impl WorldRenderer {
                                 (inner_degrees.min(outer_degrees).to_radians() / 2.0).cos(),
                                 (outer_degrees.to_radians() / 2.0).cos(),
                                 aspect.max(1e-3),
+                                right.dot(u0).atan2(right.dot(r0)),
+                            ],
+                        )
+                    }
+                    // Half its size, and its turn about its facing as a pyramid's.
+                    LightKind::Area {
+                        width,
+                        height,
+                        right,
+                    } => {
+                        let (r0, u0) = spot_axes(l.direction.normalize_or(Vec3::NEG_Z));
+                        (
+                            3.0,
+                            [
+                                width.max(1e-3) / 2.0,
+                                height.max(1e-3) / 2.0,
+                                0.0,
                                 right.dot(u0).atan2(right.dot(r0)),
                             ],
                         )

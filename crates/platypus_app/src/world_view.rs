@@ -1603,7 +1603,7 @@ impl WorldViews {
             // `light component object type [r g b] intensity range spotAngle innerSpotAngle
             // haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask
             // volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked
-            // cookie|null cookieSize`
+            // cookie|null cookieSize [areaWidth areaHeight]` (type: directional|point|spot|area)
             "light" => {
                 let kind = match args.get(2).and_then(Value::as_str) {
                     Some("directional") => LightKind::Directional,
@@ -1620,6 +1620,14 @@ impl WorldViews {
                         outer_degrees: num(6).unwrap_or(30.0),
                         inner_degrees: num(7).unwrap_or(21.8),
                     },
+                    Some("area") => {
+                        let [w, h] = nums::<2>(args.get(20)).unwrap_or([1.0, 1.0]);
+                        LightKind::Area {
+                            width: w.abs().max(1e-3),
+                            height: h.abs().max(1e-3),
+                            right: Vec3::X,
+                        }
+                    }
                     other => return Err(format!("unknown light type {other:?}")),
                 };
                 let [r, g, b] = nums::<3>(args.get(3)).unwrap_or([1.0; 3]);
@@ -2401,6 +2409,12 @@ impl WorldViews {
                             inner_degrees,
                             outer_degrees,
                             aspect,
+                            right: rotation * Vec3::X,
+                        },
+                        // So does an area light's.
+                        LightKind::Area { width, height, .. } => LightKind::Area {
+                            width,
+                            height,
                             right: rotation * Vec3::X,
                         },
                         kind => kind,
