@@ -1,0 +1,5 @@
+{
+  "name": "vehicle",
+  "title": "Platypus - Vehicle",
+  "description": "A car on raycast wheels (Vehicle) to drive over a ramp and through cones, with a chase camera."
+}

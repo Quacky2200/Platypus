@@ -2518,7 +2518,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
   shows itself; `examples/languages` (English, French, German, Japanese) (`M11-LOC-01`)
 - [ ] Localization, rest: plural rules per language (CLDR: Russian, Polish, Arabic forms), loading tables from files by
   path, right-to-left layout, number and date formats per locale
-- [ ] Physics: vehicles (wheel collider / raycast vehicle), convex decomposition for dynamic concave colliders
+- [x] Physics: raycast vehicles (`platypus_physics/src/vehicles.rs` over rapier's `DynamicRayCastVehicleController`,
+  script `Vehicle` in `platypus_physics_api/src/vehicle.rs`: `Vehicle.create(rigidbody)`, `addWheel(at, radius, suspension,
+  stiffness, grip)`, `setEngine` / `setBrake` / `setSteering` (degrees) per wheel, `wheelGrounded` / `wheelPosition` /
+  `wheelSpin`, `speed` along the chassis's forward, `destroy`); `examples/vehicle` (a ramp, cones, a chase camera)
+  (`M11-VEH-01`)
+- [ ] Physics, rest: convex decomposition for dynamic concave colliders, a centre-of-mass setting on `Rigidbody` (a low
+  one keeps tall vehicles upright), anti-roll bars and wheel side-slip read-outs (skid sounds)
+- [ ] Bug: `GameObject.createPrimitive` makes no collider in a running game: `set_primitive_collider_hook` is only
+  installed by tests, never by `platypus-app` (examples add their own `BoxCollider` / `SphereCollider` for now). Decide:
+  install the hook (Unity's behaviour; examples that add their own would then have two) or document primitives as mesh only
 - [ ] Audio: compressor / limiter, a music system (stems, transitions on the beat)
 - [ ] Shipping: crash report upload, a mod story (script mods, sandbox), Steam Workshop, leaderboards, Steam Cloud
 

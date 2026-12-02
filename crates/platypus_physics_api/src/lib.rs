@@ -29,6 +29,7 @@ pub mod physics2d;
 pub mod ragdoll;
 #[cfg(test)]
 mod tests;
+pub mod vehicle;
 
 pub use comp::{ColliderInfo, object_destroyed, start_pending};
 pub use kinds::{component_objects, register_kinds};
@@ -1176,6 +1177,7 @@ pub fn manifests() -> Vec<String> {
         contacts::contacts_api::MANIFEST.to_json(),
         ragdoll::ragdoll_api::MANIFEST.to_json(),
         perception::perception_api::MANIFEST.to_json(),
+        vehicle::vehicle_api::MANIFEST.to_json(),
     ]
 }
 

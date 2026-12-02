@@ -1,0 +1,9 @@
+{
+  "warmup": 60,
+  "segments": [
+    { "name": "settled", "frames": 10 },
+    { "name": "driving", "frames": 150, "input": [{ "frame": 0, "kind": "key", "code": "KeyW", "hold": 150 }] },
+    { "name": "turning", "frames": 90, "input": [{ "frame": 0, "kind": "key", "code": "KeyW", "hold": 90 }, { "frame": 0, "kind": "key", "code": "KeyA", "hold": 90 }] },
+    { "name": "braking", "frames": 90, "input": [{ "frame": 0, "kind": "key", "code": "KeyS", "hold": 60 }] }
+  ]
+}

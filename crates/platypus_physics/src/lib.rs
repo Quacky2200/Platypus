@@ -10,6 +10,7 @@
 
 pub mod cloth;
 mod rewind;
+pub mod vehicles;
 
 pub use rewind::Snapshot;
 
@@ -235,6 +236,8 @@ pub struct Physics {
     /// Bodies moved by a character controller: the controller and the move asked for
     /// this tick.
     characters: HashMap<ScriptId, (KinematicCharacterController, Option<Vector>)>,
+    /// Raycast vehicles by script id (`vehicles.rs`).
+    vehicles: HashMap<ScriptId, vehicles::Vehicle>,
     /// Joints by script id.
     joints: HashMap<ScriptId, ImpulseJointHandle>,
     /// Movement axes Platypus holds in place itself (the value each is held at), instead of
@@ -270,6 +273,7 @@ impl Physics {
             bodies: HashMap::new(),
             colliders: HashMap::new(),
             characters: HashMap::new(),
+            vehicles: HashMap::new(),
             rays: Vec::new(),
             joints: HashMap::new(),
             pins: HashMap::new(),
@@ -1117,6 +1121,7 @@ impl Physics {
     /// moves character controllers, steps, then answers raycasts and records what moved.
     pub fn step(&mut self) {
         self.move_characters();
+        self.step_vehicles();
         self.hold_pins();
         let events = Events::default();
         self.world

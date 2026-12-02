@@ -769,3 +769,67 @@ fn a_guard_sees_what_is_in_its_cone_in_range_and_not_behind_a_wall() {
 fn point(x: f64, y: f64, z: f64) -> V3 {
     V3 { x, y, z }
 }
+
+// M11-VEH-01
+//
+// `Vehicle`: a box chassis on four raycast wheels settles on its springs with every wheel on the
+// floor, drives forward (-z) under engine force, turns left with the front wheels steered
+// positive, and stops under the brakes.
+#[test]
+fn a_vehicle_rests_on_its_wheels_drives_forward_steers_left_and_brakes() {
+    use crate::vehicle::VehicleRef;
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    add_collider(0, "box", vec![200.0, 0.5, 200.0], None);
+    let car = make("car");
+    place(car, 0.0, 1.5, 0.0);
+    let rb = comp::rb_attach(car, false);
+    comp::col_attach(
+        car,
+        ColShape::Box {
+            size: V3 {
+                x: 1.6,
+                y: 0.4,
+                z: 3.0,
+            },
+        },
+    );
+    // A car's weight: a bare box chassis is light enough to launch.
+    crate::RigidbodyRef(rb).set_mass(800.0);
+    run(1);
+    let v = VehicleRef::create(crate::RigidbodyRef(rb));
+    assert_ne!(v.0, 0);
+    // Front wheels at -z (forward), rear at +z.
+    for (x, z) in [(-0.8, -1.2), (0.8, -1.2), (-0.8, 1.2), (0.8, 1.2)] {
+        v.add_wheel(point(x, -0.2, z), 0.35, 0.4, 20.0, 10.0);
+    }
+    assert_eq!(v.wheel_count(), 4.0);
+    run(120);
+    assert!(
+        (0..4).all(|i| v.wheel_grounded(f64::from(i))),
+        "all four on the floor"
+    );
+    let rest_y = pos(car).y;
+    assert!(rest_y > 0.6 && rest_y < 1.4, "on its springs: {rest_y}");
+    for i in 0..4 {
+        v.set_engine(f64::from(i), 600.0);
+    }
+    run(120);
+    let p = pos(car);
+    assert!(p.z < -2.0, "forward is -z: {p:?}");
+    assert!(v.speed() > 1.0, "speed {} at {p:?}", v.speed());
+    // The front wheels steered positive: it turns left (towards -x while going -z).
+    v.set_steering(0.0, 25.0);
+    v.set_steering(1.0, 25.0);
+    let before = pos(car);
+    run(120);
+    let after = pos(car);
+    assert!(after.x < before.x - 0.5, "left: {before:?} -> {after:?}");
+    // Brakes on, engine off: it stops.
+    for i in 0..4 {
+        v.set_engine(f64::from(i), 0.0);
+        v.set_brake(f64::from(i), 40.0);
+    }
+    run(240);
+    assert!(v.speed() < 0.3, "stopped: {}", v.speed());
+}

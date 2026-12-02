@@ -60,9 +60,10 @@ class World extends Component {
     // A wall to hide behind, and the deer's pond.
     const wall = GameObject.createPrimitive("cube", { position: new Vector3(0, 1, -1.5), scale: new Vector3(5, 2, 0.6) });
     wall.getComponent(MeshRenderer)!.material = new Material(Color.hex("#8d8577"), Color.black, 0.3);
+    // The guard's line of sight is a ray: the wall blocks it only with a collider (primitives come without one).
+    wall.addComponent(BoxCollider);
     const pond = GameObject.createPrimitive("cylinder", { position: this.pond.add(new Vector3(0, 0.02, 0)), scale: new Vector3(3, 0.02, 3) });
     pond.getComponent(MeshRenderer)!.material = new Material(Color.hex("#3d6f9e"), Color.black, 0.9);
-    pond.getComponent(CapsuleCollider)?.destroy();
 
     this.player = body("Player", new Vector3(0, 0, -5), Color.hex("#f2cc8f"), 1.6);
     this.guard = body("Guard", this.patrol[0], Color.hex("#4a6fa5"), 1.8);
