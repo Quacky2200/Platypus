@@ -379,6 +379,13 @@ fn steam_config(value: Option<&Value>) -> Option<SteamConfig> {
         .map(|app_id| SteamConfig { app_id })
 }
 
+/// `crashReports: { "url": "https://..." }`: where the crash dialog's "Send report" button posts a
+/// report. Only `http:` / `https:` URLs count; anything else leaves the button out.
+fn crash_report_url(value: Option<&Value>) -> Option<String> {
+    let url = value?.get("url")?.as_str()?.trim();
+    (url.starts_with("https://") || url.starts_with("http://")).then(|| url.to_owned())
+}
+
 /// A project with every template resolved and the platform section merged.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
@@ -425,6 +432,9 @@ pub struct Project {
     /// achievements, lobbies; the `Steam` namespace). Without an `appId` (or `false` / `null`) the
     /// game doesn't touch Steam.
     pub steam: Option<SteamConfig>,
+    /// `crashReports.url`: the crash dialog offers to send the report there (a JSON `POST`), only
+    /// when the player asks.
+    pub crash_report_url: Option<String>,
     pub run_in_background: bool,
     /// `videoSettingsPrompt`: ask the player for the display mode, resolution, vsync and quality
     /// once, before the game's window opens (`platypus-build package --video-settings-prompt`
@@ -512,6 +522,7 @@ const KNOWN_KEYS: &[&str] = &[
     "exclude",
     "fps",
     "steam",
+    "crashReports",
     "runInBackground",
     "videoSettingsPrompt",
     "layers",
@@ -1082,6 +1093,9 @@ impl Project {
         if let Some(s) = &self.steam {
             m.insert("steam".into(), serde_json::json!({ "appId": s.app_id }));
         }
+        if let Some(url) = &self.crash_report_url {
+            m.insert("crashReports".into(), serde_json::json!({ "url": url }));
+        }
         if self.run_in_background {
             m.insert("runInBackground".into(), true.into());
         }
@@ -1344,6 +1358,7 @@ fn build(
         exclude,
         fps: doc.get("fps").and_then(Value::as_bool),
         steam: steam_config(doc.get("steam")),
+        crash_report_url: crash_report_url(doc.get("crashReports")),
         run_in_background: doc
             .get("runInBackground")
             .and_then(Value::as_bool)
@@ -1416,6 +1431,37 @@ mod tests {
         let id = load_ok("steam_id", r#"{"name":"g","steam":{"appId":400}}"#);
         assert_eq!(id.steam, Some(SteamConfig { app_id: 400 }));
         assert_eq!(id.to_json()["steam"]["appId"], 400);
+    }
+
+    // M11-CRS-01
+    #[test]
+    fn a_crash_report_url_must_be_http() {
+        for (tag, text) in [
+            ("crash_off", r#"{"name":"g"}"#),
+            (
+                "crash_text",
+                r#"{"name":"g","crashReports":"https://x.test/r"}"#,
+            ),
+            (
+                "crash_file",
+                r#"{"name":"g","crashReports":{"url":"file:///c:/r"}}"#,
+            ),
+            ("crash_blank", r#"{"name":"g","crashReports":{"url":"  "}}"#),
+        ] {
+            assert_eq!(load_ok(tag, text).crash_report_url, None, "{tag}");
+        }
+        let p = load_ok(
+            "crash_url",
+            r#"{"name":"g","crashReports":{"url":" https://crash.example.test/report "}}"#,
+        );
+        assert_eq!(
+            p.crash_report_url.as_deref(),
+            Some("https://crash.example.test/report")
+        );
+        assert_eq!(
+            p.to_json()["crashReports"]["url"],
+            "https://crash.example.test/report"
+        );
     }
 
     // M9-API-1300

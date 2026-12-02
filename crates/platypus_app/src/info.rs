@@ -42,6 +42,8 @@ pub struct Manifest {
     pub fps: Option<bool>,
     /// `steam` in `project.json`: connect to the Steam client (`Steam` namespace).
     pub steam: Option<platypus_core::project::SteamConfig>,
+    /// `crashReports.url`: where the crash dialog can send a report (`crash_dialog.rs`).
+    pub crash_report_url: Option<String>,
     /// `platypus.videoSettingsPrompt`: ask for the video settings once at startup
     /// (`video_prompt.rs`).
     pub video_settings_prompt: Option<bool>,
@@ -132,6 +134,7 @@ impl Manifest {
             run_in_background: p.run_in_background,
             fps: p.fps,
             steam: p.steam,
+            crash_report_url: p.crash_report_url,
             video_settings_prompt: p.video_settings_prompt,
             physical_units,
             srgb_colors,

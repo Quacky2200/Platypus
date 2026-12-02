@@ -9,7 +9,7 @@
 //! crash report beside the log and starts the crash dialog's process on it (`crash_dialog.rs`):
 //! the dialog never runs in the broken process. `Application.crash` takes the same way.
 
-use super::crash_dialog::{CHILD_ENV, PLAIN_FLAG, REPORT_FLAG};
+use super::crash_dialog::{CHILD_ENV, PLAIN_FLAG, REPORT_FLAG, UPLOAD_FLAG};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -33,17 +33,26 @@ struct Reports {
     game: String,
     log: Option<PathBuf>,
     dialog: bool,
+    upload: Option<String>,
 }
 
 /// Sets where crash reports are saved (the log's folder), the game's name, the log file and
 /// whether the dialog shows (not in screenshot or bench runs, nor in the crash dialog itself).
-pub fn set_reports(dir: PathBuf, game: String, log: Option<PathBuf>, dialog: bool) {
+/// `upload` is the game's `crashReports.url`: the dialog offers to send the report there.
+pub fn set_reports(
+    dir: PathBuf,
+    game: String,
+    log: Option<PathBuf>,
+    dialog: bool,
+    upload: Option<String>,
+) {
     let dialog = dialog && std::env::var_os(CHILD_ENV).is_none();
     let _ = REPORTS.set(Reports {
         dir,
         game,
         log,
         dialog,
+        upload,
     });
 }
 
@@ -220,6 +229,9 @@ fn save_and_show(reason: &str, details: &str, plain: bool) {
             .stderr(Stdio::null());
         if plain {
             dialog.arg(PLAIN_FLAG);
+        }
+        if let Some(url) = &r.upload {
+            dialog.arg(UPLOAD_FLAG).arg(url);
         }
         if let Err(e) = dialog.spawn() {
             eprintln!("crash: the dialog could not start: {e}");

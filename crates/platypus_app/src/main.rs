@@ -474,6 +474,7 @@ fn run() -> Result<()> {
             .map_or_else(|| "The game".to_string(), |m| m.title.clone()),
         log.clone(),
         !args.offline(),
+        manifest.as_ref().and_then(|m| m.crash_report_url.clone()),
     );
     if args.cook {
         // Cooking needs only the folder, not a build.

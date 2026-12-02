@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The crash dialog: Platypus's own window for a game that crashed, run as a small game of its own by
-// the crash supervisor (`crash_dialog.rs`). The supervisor puts `GAME`, `REASON`, `DETAILS` and
-// `REPORT_PATH` (string constants) in front of this text. The answer is the exit code: 0 closes,
-// 10 also opens the report's folder.
+// the crash supervisor (`crash_dialog.rs`). The supervisor puts `GAME`, `REASON`, `DETAILS`,
+// `REPORT_PATH` and `UPLOAD_URL` (string constants) and `sendReport` (`crash_send.tsx`, or a stub)
+// in front of this text. The answer is the exit code: 0 closes, 10 also opens the report's folder.
 
 const OPEN_FOLDER = 10;
 
@@ -32,7 +32,21 @@ function Button(props: { label: string; primary: boolean; onPress: () => void })
   );
 }
 
+/** The "Send report" state: "" (not asked), "sending", "sent" or "failed". */
+function sendLabel(state: string): string {
+  if (state === "sending") return "Sending...";
+  if (state === "sent") return "Report sent, thank you";
+  if (state === "failed") return "Could not send: try again";
+  return "Send report";
+}
+
 function Dialog() {
+  const [sent, setSent] = useState("");
+  const send = () => {
+    if (sent === "sending" || sent === "sent") return;
+    setSent("sending");
+    sendReport((ok: boolean) => setSent(ok ? "sent" : "failed"));
+  };
   return (
     <box style={{ width: "100%", height: "100%", flexDirection: "column", padding: 24, backgroundColor: "#1b1c21" }}>
       <box style={{ flexDirection: "row", alignItems: "center" }}>
@@ -84,6 +98,8 @@ function Dialog() {
       </box>
       <box style={{ flexDirection: "row", alignItems: "center", marginTop: 16 }}>
         <text style={{ color: "#6f7480", fontSize: 11, flexGrow: 1, flexShrink: 1 }}>{REPORT_PATH}</text>
+        {/* Only with the game's `crashReports.url`, and only when the player asks. */}
+        {UPLOAD_URL !== "" ? <Button label={sendLabel(sent)} primary={false} onPress={send} /> : null}
         <Button label="Open report folder" primary={false} onPress={() => Application.quit(OPEN_FOLDER)} />
         <Button label="Close" primary={true} onPress={() => Application.quit(0)} />
       </box>

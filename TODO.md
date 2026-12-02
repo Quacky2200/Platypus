@@ -2538,7 +2538,10 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [ ] Audio, rest: a lookahead limiter (this one catches peaks at once, which can distort hard transients), ducking
   (sidechain: music under dialogue), tempo changes and stingers (one-shots on the beat), transition segments between
   sections, `Music` beats read a block late (kira publishes its clock as each block starts, ~10 ms on a device)
-- [ ] Shipping: crash report upload, a mod story (script mods, sandbox), Steam Workshop, leaderboards, Steam Cloud
+- [x] Shipping: crash report upload (`project.json` `crashReports: { "url" }`, http(s) only: the crash dialog shows "Send
+  report", which posts `{ game, reason, report }` as JSON with `fetch` (`crash_send.tsx`, a stub where the host has no
+  networking), only on the player's click) (`M11-CRS-01..03`)
+- [ ] Shipping, rest: a mod story (script mods, sandbox), Steam Workshop, leaderboards, Steam Cloud
 
 ## M10 — Optional extras
 
