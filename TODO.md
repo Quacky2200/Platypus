@@ -2593,8 +2593,8 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Audio: stems that loop over whole bars (`addStem(.., volume, bars)`: the first `bars` bars of the music's tempo,
   leaving out an MP3's padding or a tail, so a song stays on the beat loop after loop) and `Music.pause` / `resume` /
   `paused` (the clock, stems and stingers held together, a paused player still reporting its beat); `examples/sine-circle-demo`
-  plays its song as a 120 bpm `Music` and lands zap and sparkle stingers on bars, the curve jumping or its depth leaping
-  to arrive with them, S a sparkle on the next beat (`M11-MUS-04..05`)
+  plays its song as a 120 bpm `Music`, its transitions lasting whole beats on the song's clock, the curve jumping or
+  its depth leaping on bars (`M11-MUS-04..05`)
 - [ ] Audio, rest: a lookahead limiter (this one catches peaks at once, which can distort hard transients), ducking
   (sidechain: music under dialogue), tempo changes, transition segments between
   sections, `Music` beats read a block late (kira publishes its clock as each block starts, ~10 ms on a device)

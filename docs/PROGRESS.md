@@ -96,7 +96,7 @@ own README says how it works.
 | **raindrop-demo**: rain ripples from procedural sprites, weather modes, music (a MiniGameEngine port) | <img src="progress/raindrop-demo.jpg" width="400" alt="raindrop-demo"> |
 | **scenes**: JSON scenes, `SceneManager`, `dontDestroyOnLoad`, level switching | <img src="progress/scenes.jpg" width="400" alt="scenes"> |
 | **shapes**: `LineRenderer2D` and the `Shapes` 2D vector gallery | <img src="progress/shapes.png" width="400" alt="shapes"> |
-| **sine-circle-demo**: a tweened generative curve timed to a 120 bpm `Music` with zap and sparkle stingers on the bars (a MiniGameEngine port; starts paused) | <img src="progress/sine-circle-demo.jpg" width="400" alt="sine-circle-demo"> |
+| **sine-circle-demo**: a tweened generative curve whose transitions keep to the beat of a 120 bpm `Music`, jumping and leaping on the bars (a MiniGameEngine port; starts paused) | <img src="progress/sine-circle-demo.jpg" width="400" alt="sine-circle-demo"> |
 | **splines**: `Spline`, `SplineAnimate` and a mouse-driven spline editor | <img src="progress/splines.jpg" width="400" alt="splines"> |
 | **text**: text styles, runtime fonts, CJK and emoji fallback | <img src="progress/text.png" width="400" alt="text"> |
 | **tunnel**: auto exposure in a road tunnel, dark inside, the exit a white blaze | <img src="progress/tunnel.jpg" width="400" alt="tunnel"> |
