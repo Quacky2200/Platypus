@@ -3099,9 +3099,6 @@ dependencies = [
 [[package]]
 name = "platypus_net"
 version = "0.1.0"
-dependencies = [
- "tracing",
-]
 
 [[package]]
 name = "platypus_notices"
@@ -3129,7 +3126,6 @@ version = "0.1.0"
 dependencies = [
  "platypus_core",
  "rapier3d",
- "tracing",
 ]
 
 [[package]]
