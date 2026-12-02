@@ -119,12 +119,13 @@ pub fn fill(text: &str, values: &[String]) -> String {
 
 /// `key.zero` (when it exists) for 0, `key.one` for 1, `key.other` otherwise, with `{0}` the count.
 pub fn plural(key: &str, count: f64) -> String {
+    // A `.zero` string, when the table has one, always reads "none" for 0; otherwise the
+    // language's own form (`plurals.rs`), falling back to `.other`.
+    let locale = st(|s| s.locale.clone());
     let form = if count == 0.0 && lookup(&format!("{key}.zero")).is_some() {
         "zero"
-    } else if count == 1.0 {
-        "one"
     } else {
-        "other"
+        crate::plurals::category(&locale, count)
     };
     let text = lookup(&format!("{key}.{form}"))
         .or_else(|| lookup(&format!("{key}.other")))
@@ -163,6 +164,20 @@ pub mod localization_api {
             Ok(n) => n as f64,
             Err(e) => {
                 crate::log::log_api::warning(&e);
+                0.0
+            }
+        }
+    }
+
+    /// Adds the strings of a JSON table file of the game (`lang/strings.json`, the same shape as
+    /// `load`'s text; a mod can replace it); how many strings it had, 0 (with a log line) when it
+    /// can't be read or isn't a table. Read at once: keep tables small, or one file per language.
+    pub fn load_file(path: &str) -> f64 {
+        let path = crate::assets::resolve(path);
+        match platypus_core::read_asset_string(std::path::Path::new("."), &path) {
+            Ok(text) => load(&text),
+            Err(e) => {
+                crate::log::log_api::warning(&format!("Localization.loadFile `{path}`: {e}"));
                 0.0
             }
         }
@@ -210,9 +225,18 @@ pub mod localization_api {
         super::fill(&super::get(key), &values)
     }
 
-    /// The form of `key` for `count` (`key.zero`, `key.one`, `key.other`), with `{0}` the count.
+    /// The form of `key` for `count` in the current language, with `{0}` the count: `key.one`,
+    /// `key.few`, `key.many` ... as the language has them (CLDR's rules: Russian's 3 is `few`,
+    /// its 5 `many`), else `key.other`; a `key.zero` string, when there is one, for 0.
     pub fn plural(key: &str, count: f64) -> String {
         super::plural(key, count)
+    }
+
+    /// Which plural form `count` takes in the current language: `zero`, `one`, `two`, `few`,
+    /// `many` or `other`.
+    pub fn plural_form(count: f64) -> String {
+        let locale = st(|s| s.locale.clone());
+        crate::plurals::category(&locale, count).to_owned()
     }
 
     /// Calls `f(locale)` when the language changes; a token for `offChanged`.
@@ -285,6 +309,48 @@ mod tests {
         assert_eq!(localization_api::font_for("ja-JP"), "Yu Gothic");
         assert_eq!(localization_api::font_for("en"), "");
         assert!(load("[1]").is_err());
+        reset();
+    }
+
+    // M11-LOC-02
+    #[test]
+    fn russian_counts_pick_one_few_and_many() {
+        reset();
+        load(r#"{ "en": { "coins.one": "{0} coin", "coins.other": "{0} coins" },
+                 "ru": { "coins.one": "{0} монета", "coins.few": "{0} монеты", "coins.many": "{0} монет", "coins.other": "{0} монеты" } }"#)
+            .unwrap();
+        set_locale("ru");
+        assert_eq!(plural("coins", 1.0), "1 монета");
+        assert_eq!(plural("coins", 3.0), "3 монеты");
+        assert_eq!(plural("coins", 5.0), "5 монет");
+        assert_eq!(plural("coins", 21.0), "21 монета");
+        assert_eq!(localization_api::plural_form(12.0), "many");
+        // English has no `few`: the same count reads `other` there.
+        set_locale("en");
+        assert_eq!(plural("coins", 3.0), "3 coins");
+        reset();
+    }
+
+    // M11-LOC-03
+    #[test]
+    fn a_table_loads_from_a_file_of_the_game() {
+        reset();
+        let dir = std::env::temp_dir().join(format!("platypus_loc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("strings.json"),
+            r#"{ "de": { "start": "Starten" } }"#,
+        )
+        .unwrap();
+        // The folder as the game's file system, as the app installs one.
+        let fs = std::sync::Arc::new(platypus_pack::Vfs::dir(&dir));
+        platypus_core::with_asset_fs(fs, || {
+            assert_eq!(localization_api::load_file("strings.json"), 1.0);
+            assert_eq!(localization_api::load_file("missing.json"), 0.0);
+        });
+        set_locale("de");
+        assert_eq!(get("start"), "Starten");
+        let _ = std::fs::remove_dir_all(&dir);
         reset();
     }
 }

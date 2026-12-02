@@ -40,6 +40,7 @@ pub mod mods;
 pub mod music;
 pub mod network;
 pub mod objects;
+pub mod plurals;
 pub mod prefs;
 pub mod random;
 pub mod screen;

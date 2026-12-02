@@ -4287,6 +4287,7 @@ name = "opus"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "src_fetch",
 ]
 
 [[package]]
@@ -4932,6 +4933,7 @@ dependencies = [
  "platypus_kinds",
  "platypus_math",
  "platypus_net",
+ "platypus_pack",
  "platypus_scene",
  "platypus_voice",
  "serde_json",
@@ -6578,6 +6580,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "src_fetch"
+version = "0.1.0"
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7297,6 +7303,7 @@ dependencies = [
  "oxc_parser",
  "oxc_span",
  "oxc_syntax",
+ "rustc-hash 2.1.3",
  "serde_json",
  "target-lexicon",
  "ts_api",
