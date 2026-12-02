@@ -428,9 +428,11 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   (`setPositions(points)`, `redraw()`; a tube through a `MeshRenderer` of its own that scene files leave out; the host calls
   `pre_render_lines()` before drawing). `Cloth` (`rebuild()` swaps the object's `MeshRenderer` mesh for an engine-filled copy that
   `mesh_info` marks `engine`; `destroy` puts the original back; the physics side reads `pins`, `pin_box` and the collider lists).
-  `Primitives.create(kind, { name })` with `PrimitiveType.Cube` ... (`set_primitive_collider_hook` lets the physics side add the
-  collider; only tests install it, so in a running `platypus-app` primitives come with no collider for now, a known bug in
-  TODO.md: examples add their own `BoxCollider` / `SphereCollider`). Differences: `Cloth` rebuilds on a scene load or an explicit `rebuild()`, not on `onStart`; `LineRenderer.positions`
+  `Primitives.create(kind, { name })` with `PrimitiveType.Cube` ... (without a hook, `create_primitive` attaches Unity's collider: cube a `BoxCollider`,
+  sphere a `SphereCollider`, capsule and cylinder a `CapsuleCollider`, plane a `MeshCollider` of its 10 m square (two triangles),
+  quad a `MeshCollider` of its 1 m square; sizes match the meshes. A hook set with `set_primitive_collider_hook` is called
+  instead; tests watch through it. A primitive only for show, such as a wheel mesh, a flat pond or a player body under a
+  `CharacterController`, removes its collider: `go.getComponent(CapsuleCollider)?.destroy()`; test `M11-PRIM-01`). Differences: `Cloth` rebuilds on a scene load or an explicit `rebuild()`, not on `onStart`; `LineRenderer.positions`
   and the other arrays are call-style (`setPositions`, `addPin`, `addSphereCollider`).
 - **Models** (`models.rs`): `Model.load(path)` (once per file; queues `RenderCommand::Model`), `isLoaded` / `failed`, `materialCount` /
   `materialAt(i)`, `meshCount` / `meshAt(i)`, `instantiate({ position, rotation, scale, parent, colliders })`. The host reads the file,

@@ -196,8 +196,9 @@ s&box.
   `children`, `components`, `setParent(parent, keepWorld = true)`, `addComponent(Class, props)`,
   `getComponent`, `removeComponent`, `destroy`, `findChild`. Statics: `find(name)`, `roots`, `byId`,
   `findObjectOfType`, `createPrimitive(type, options)` (an object with the mesh and collider of a built-in
-  primitive; in a running `platypus-app` it currently comes with no collider, because the hook that adds it is only installed
-  by tests, a known bug in TODO.md: add a `BoxCollider` / `SphereCollider` yourself).
+  primitive; the collider is Unity's: cube a `BoxCollider`, sphere a `SphereCollider`, capsule and cylinder a `CapsuleCollider`,
+  plane and quad a `MeshCollider`. For a primitive that is only for show, remove it: `go.getComponent(CapsuleCollider)?.destroy()`;
+  test `M11-PRIM-01`).
 - `Transform`: `position`, `rotation`, `scale` (world) and local versions, `forward`, `right`, `up`,
   `eulerAngles`, `translate`, `rotate`, `lookAt`, `transformPoint`, `inverseTransformPoint`,
   `transformDirection`. Native games (the `#[ts_api]` `Transform`) also have Unity's hierarchy:

@@ -413,7 +413,8 @@ car on raycast wheels: rapier's `DynamicRayCastVehicleController` over a dynamic
 
 Tuning, from the example: a heavy chassis (900 kg), moderate grip so the tyres slide before a high car rolls over, and less
 steering lock at speed. `Vehicle.create` needs the body made, which the next physics step does, so the example retries after
-`await Time.nextFrame()` until it gets wheels.
+`await Time.nextFrame()` until it gets wheels. The wheel meshes are primitives, so they destroy the capsule colliders
+`createPrimitive` gives them.
 
 ## Known limits
 
