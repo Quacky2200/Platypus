@@ -2511,8 +2511,7 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Rendering: area lights (`LightKind::Area`, `Light.type = "area"` with `areaSize`): a rectangle lighting from its
   front by the representative-point method (diffuse from its nearest point, the highlight from where the mirror ray meets
   it, so glossy floors show its shape), `area / (area + d²)`; no shadows, bakes as a point (`M11-AREA-01`)
-- [ ] Rendering, rest: area light shadows and soft LTC shading, tube and disc lights; grass interaction (bending round the
-  player), grass on painted masks; AO that darkens only the ambient light (it darkens the whole picture now), at half
+- [ ] Rendering, rest: area light shadows and soft LTC shading, tube and disc lights; grass on painted masks; AO that darkens only the ambient light (it darkens the whole picture now), at half
   resolution
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
