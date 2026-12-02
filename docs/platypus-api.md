@@ -283,6 +283,19 @@ object to cut to its shot), `event(time, fn)`, `sound(time, path, volume?)` and 
 `pause()`, `stop()` and `destroy()`; read or set `time` (scrubbing fires no events), `duration`, `speed`, `looping` and `playing`.
 It runs in `time::advance` right after the tweens, on game time. See [animation-3d.md](animation-3d.md#timelines); `M11-TL-01`.
 
+### Localization
+
+`Localization` (`crates/platypus_engine_api/src/localization.rs`) holds string tables for the game's languages.
+
+- `load(json)` adds a table shaped `{ locale: { key: text } }` and returns how many strings it added. Several loads merge. Text that is not such a table adds nothing, returns 0 and logs a warning.
+- `locale` (get and set) starts as the player's system language (`SystemInfo.language`). Setting it calls the `onChanged` listeners once per real change. `onChanged(fn)` returns the function that stops the subscription. `defaultLocale` is `en` unless set. `locales()` lists the loaded locales.
+- `get(key)` looks in the current locale, then its language (`fr-CA` falls back to `fr`), then the default locale. A key nobody has comes back as itself. `has(key)` says whether any of them has it.
+- `format(key, values)` fills `{0}`, `{1}` by place, and `{name}` from `"name=value"` entries.
+- `plural(key, count)` picks `key.zero` (when present) for 0, `key.one` for 1 and `key.other` otherwise, with `{0}` as the count. These are English-style rules; per-language CLDR rules are still a TODO.
+- `setFont(locale, family)` and `fontFor(locale)` (same fallback as `get`) give a language its own font. `font` is the current language's family, or `""` for the game's own, ready for `style.fontFamily`.
+
+`examples/languages` is a title screen in English, French (with a zero form), German (a missing "credits" falls back to English) and Japanese (its own font, Yu Gothic UI). L cycles the language.
+
 ### Coroutine waits, `EventBus` and `Pool`
 
 - `Time.wait(seconds)` (game time, stretched by `timeScale`, held at 0), `Time.waitRealtime(seconds)` and `Time.nextFrame()` return promises, resolved in `time::advance` after the tweens. A reload drops pending waits. See [input-and-events.md](input-and-events.md#coroutine-waits); `M11-WAIT-01`.
