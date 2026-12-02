@@ -424,6 +424,8 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   saves the current ones; the keys are the ones `scenes.ts` saves (`ambientLight`, `ambientMode`, `reflectionIntensity`, `skybox`, `bloom`, and the fog's `fog`, `fogMode`, `fogColor`, `fogDensity`, `fogStartDistance`, `fogEndDistance`, `heightFog`, `cloudLayer`, `volumetricFog`, `fogCulling`; the TypeScript tier saves no exposure keys either). `Cursor` (`visible`, `lockState`, `setCursor(path, { hotspotX, hotspotY })`, `clearCursor()`;
   host: `platypus_engine_api::cursor::state()`) with `CursorLockMode.None/Locked/Confined` strings. `CameraFollow` and `CameraOrbit` are
   components whose update the host runs: `late_update_camera_follows(dt)` and `late_update_camera_orbits(dt)` once a frame.
+  `VirtualCamera` (a shot) and `CameraBrain` (on the real camera: picks the highest priority shot, blends, shakes) are generated
+  components run last by `late_update_camera_brains(dt)`; see `world-rendering.md` "Virtual cameras".
 - **Differences from the TypeScript.** `RenderSettings.skybox = { .. }` is the `sky...` properties; `Cursor.setCursor(texture)` takes a
   path only. `Material` is mutable (a shared handle, like Unity's `sharedMaterial`; `with(..)` is
   `copy()`); `Material.shader` (a `.wgsl` path) with `setFloat` / `setVector` / `setColorProperty` and `getFloat` / `getVector` / `hasProperty` sets a custom surface shader (`assets-and-models.md`); `Material.load(path)` / `Material.fromJSON` / `Material.toJSON` and `assetPath` work with `.mat` material files (`assets-and-models.md`, "Material assets"); `Texture.load` mipmaps / linear given as their defaults let the importer decide; `RenderTexture` is a `Texture`

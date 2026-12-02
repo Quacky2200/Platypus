@@ -889,6 +889,40 @@ moves it now.
 `CameraFollow` and `CameraOrbit` are script components that move a camera object in `onLateUpdate`.
 They have no Rust side.
 
+### Virtual cameras
+
+`VirtualCamera` and `CameraBrain` work like Cinemachine. They are generated components, so `addComponent`, scene files and the
+editor know them. A `VirtualCamera` is a shot. A `CameraBrain` goes on the real camera and shows one shot at a time.
+
+`VirtualCamera` fields:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `priority` | 10 | The highest live shot is shown. Ties go to the one added last. |
+| `follow` | none | The shot sits at `offset` from this object. With none, it stays at its own object. |
+| `lookAt` | none | The shot faces this object. With none, it is turned as its own object. |
+| `offset` | (0, 3, 6) | Where it sits from `follow`. Behind is +z, since forward is -z. |
+| `offsetInTargetSpace` | off | The offset turns with the followed object. |
+| `damping` | 0.3 | Smooth time in seconds. 0 snaps. |
+| `fieldOfView` | 60 | Degrees. |
+| `noiseAmplitude` | 0 | Metres of handheld drift. |
+| `noiseFrequency` | 0.5 | Drift speed in Hz. |
+| `confine`, `confineMin`, `confineMax` | off | A box the camera stays in. |
+
+Followers keep easing even when they are not shown, so a cut to one finds it in place.
+
+Each frame the `CameraBrain` takes the live (active in the hierarchy) virtual camera with the highest priority. It sets its
+object's position and rotation and the `Camera`'s field of view. When the shot changes, it blends from where the camera was over
+`blendTime` (1 s; 0 is a cut; the first shot is always a cut). `blendEase` is `easeInOut` (smoothstep) or `linear`.
+`shake(amplitude, seconds)` adds trauma that fades at 1.5 a second. The offset scales with trauma squared, with a small roll.
+`activeCamera()` returns the shot shown and `isBlending()` says whether a blend is running.
+
+The brains run last of the camera late updates, after `CameraFollow` and `CameraOrbit`
+(`late_update_camera_brains`, `native_render.rs`). Both components are in the World2d renderer tier. The shots are computed by
+`virtual_camera_pose` and `camera_noise` in `crates/platypus_render_api/gen/components.rs`; tests are in `ik_tests.rs`.
+`examples/cameras` has a cart lapping a track: 1 is a wide tower shot, 2 a damped chase shot with a turning offset, 3 a handheld
+close-up (noise, 35 degrees, confined to the infield). Space shakes the camera.
+
 ## Coordinates
 
 - Right-handed, +y up. A camera looks down its **-z**. Projections have depth 0 to 1
