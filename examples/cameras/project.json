@@ -1,0 +1,5 @@
+{
+  "name": "cameras",
+  "title": "Platypus - Virtual cameras",
+  "description": "A cart laps a track watched by three virtual cameras; a CameraBrain blends between them by priority and shakes."
+}

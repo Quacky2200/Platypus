@@ -123,6 +123,8 @@ impl App {
             platypus_render_api::update_sprite_animators(dt);
             platypus_render_api::late_update_camera_follows(dt);
             platypus_render_api::late_update_camera_orbits(dt);
+            // `CameraBrain`s take their virtual camera's shot, blends and shake last.
+            platypus_render_api::late_update_camera_brains(dt);
         }
         lap.mark("animation, splines, camera follow");
         let extras = render_sync::sync(&mut self.world_view, &mut self.scene, &self.asset_root);

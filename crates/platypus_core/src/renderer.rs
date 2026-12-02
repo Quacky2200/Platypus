@@ -61,6 +61,8 @@ pub const TAGS: &[(&str, Tier)] = &[
     ("Camera", Tier::World2d),
     ("Cameras", Tier::World2d),
     ("CameraFollow", Tier::World2d),
+    ("CameraBrain", Tier::World2d),
+    ("VirtualCamera", Tier::World2d),
     (COMPONENT, Tier::World2d),
     ("GameObject", Tier::World2d),
     ("Prefab", Tier::World2d),

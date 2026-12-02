@@ -3279,4 +3279,332 @@ pub fn update_sprite_animators(dt: f64) {
         attach_hook: None,
         kind_on_filter: None,
     },
+    Component {
+        name: r#"VirtualCamera"#,
+        low: r#"virtual_camera"#,
+        reference: r#"VirtualCameraRef"#,
+        store: r#"VIRTUAL_CAMERAS"#,
+        data: r#"VirtualCameraData"#,
+        asset: false,
+        shared: false,
+        create_name: None,
+        fields: &[
+            Field {
+                ts: r#"priority"#,
+                rs: r#"priority"#,
+                ty: r#"f64"#,
+                default: Dv::Float(10.0),
+                doc: r#"The live virtual camera with the highest priority is the one the brain shows (a switched-off one doesn't count)."#,
+            },
+            Field {
+                ts: r#"follow"#,
+                rs: r#"follow"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"Sits at `offset` from this object (none: where its own object is)."#,
+            },
+            Field {
+                ts: r#"lookAt"#,
+                rs: r#"look_at"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"Faces this object (none: turned as its own object is)."#,
+            },
+            Field {
+                ts: r#"offset"#,
+                rs: r#"offset"#,
+                ty: r#"v3"#,
+                default: Dv::Tuple(&[0.0, 3.0, 6.0]),
+                doc: r#"Where to sit from `follow` (behind it is +z: forward is -z)."#,
+            },
+            Field {
+                ts: r#"offsetInTargetSpace"#,
+                rs: r#"offset_in_target_space"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(false),
+                doc: r#"Turn the offset with the followed object (behind a car), or keep it in world space."#,
+            },
+            Field {
+                ts: r#"damping"#,
+                rs: r#"damping"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.3),
+                doc: r#"About how long catching up takes, in seconds (0: at once)."#,
+            },
+            Field {
+                ts: r#"fieldOfView"#,
+                rs: r#"field_of_view"#,
+                ty: r#"f64"#,
+                default: Dv::Float(60.0),
+                doc: r#"Vertical, in degrees: the brain's camera takes it while this shot is shown."#,
+            },
+            Field {
+                ts: r#"noiseAmplitude"#,
+                rs: r#"noise_amplitude"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"A handheld drift, in metres (0: steady)."#,
+            },
+            Field {
+                ts: r#"noiseFrequency"#,
+                rs: r#"noise_frequency"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.5),
+                doc: r#"How quickly the drift wanders, in cycles a second."#,
+            },
+            Field {
+                ts: r#"confine"#,
+                rs: r#"confine"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(false),
+                doc: r#"Keep the camera inside the box `confineMin`..`confineMax` (a room, a level's edges)."#,
+            },
+            Field {
+                ts: r#"confineMin"#,
+                rs: r#"confine_min"#,
+                ty: r#"v3"#,
+                default: Dv::Tuple(&[-10.0, 0.0, -10.0]),
+                doc: r#""#,
+            },
+            Field {
+                ts: r#"confineMax"#,
+                rs: r#"confine_max"#,
+                ty: r#"v3"#,
+                default: Dv::Tuple(&[10.0, 10.0, 10.0]),
+                doc: r#""#,
+            },
+        ],
+        skip_save: &[],
+        save_if_changed: &[],
+        set_hook: &[],
+        extra_fields: &[r#"pub at: Option<[f64; 3]>,"#, r#"pub velocity: [f64; 3],"#],
+        extra_defaults: &[r#"at: None,"#, r#"velocity: [0.0; 3],"#],
+        extra_save: None,
+        extra_load: None,
+        extra_handles: &[],
+        extra_records: &[],
+        extra_value_types: &[],
+        items: None,
+        api: None,
+        remove_hook: None,
+        awake_hook: None,
+        attach_hook: None,
+        kind_on_filter: None,
+    },
+    Component {
+        name: r#"CameraBrain"#,
+        low: r#"camera_brain"#,
+        reference: r#"CameraBrainRef"#,
+        store: r#"CAMERA_BRAINS"#,
+        data: r#"CameraBrainData"#,
+        asset: false,
+        shared: false,
+        create_name: None,
+        fields: &[
+            Field {
+                ts: r#"blendTime"#,
+                rs: r#"blend_time"#,
+                ty: r#"f64"#,
+                default: Dv::Float(1.0),
+                doc: r#"Seconds a cut to another virtual camera takes (0: a hard cut)."#,
+            },
+            Field {
+                ts: r#"blendEase"#,
+                rs: r#"blend_ease"#,
+                ty: r#"enum:easeInOut|linear"#,
+                default: Dv::Str(r#"easeInOut"#),
+                doc: r#"`easeInOut` starts and ends gently, `linear` moves at one speed."#,
+            },
+        ],
+        skip_save: &[],
+        save_if_changed: &[],
+        set_hook: &[],
+        extra_fields: &[
+            r#"pub current: u32,"#,
+            r#"pub from: Option<([f64; 3], [f64; 4], f64)>,"#,
+            r#"pub blend: f64,"#,
+            r#"pub trauma: f64,"#,
+            r#"pub shake_amplitude: f64,"#,
+            r#"pub clock: f64,"#,
+        ],
+        extra_defaults: &[
+            r#"current: 0,"#,
+            r#"from: None,"#,
+            r#"blend: 1.0,"#,
+            r#"trauma: 0.0,"#,
+            r#"shake_amplitude: 0.0,"#,
+            r#"clock: 0.0,"#,
+        ],
+        extra_save: None,
+        extra_load: None,
+        extra_handles: &[r#"VirtualCamera = VirtualCameraRef"#],
+        extra_records: &[],
+        extra_value_types: &[],
+        items: Some(
+            r#"
+/// A smooth wander in -1..1 (sums of sines at unrelated rates), different for each `seed`.
+fn camera_noise(t: f64, seed: f64) -> f64 {
+    ((t * 1.0 + seed).sin() * 0.5 + (t * 2.31 + seed * 1.7).sin() * 0.3 + (t * 4.77 + seed * 2.9).sin() * 0.2).clamp(-1.0, 1.0)
+}
+
+/// Where a virtual camera wants to be this frame: position, rotation and field of view (its
+/// position eased towards its goal with `damping`).
+fn virtual_camera_pose(r: VirtualCameraRef, d: &VirtualCameraData, dt: f64, clock: f64) -> (V3, platypus_math::Q, f64) {
+    use platypus_math::mathf_api::smooth_damp;
+    use platypus_scene::api::scene_api as scene;
+    let live = |o: Option<ObjectId>| o.filter(|o| platypus_scene::api::with_scene(|s| s.contains(*o)).unwrap_or(false));
+    let goal = match live(d.follow) {
+        Some(f) => {
+            let offset = if d.offset_in_target_space { scene::rotation(f).rotate(d.offset) } else { d.offset };
+            scene::position(f).add(offset)
+        }
+        None => scene::position(d.object),
+    };
+    let mut at = d.at.map_or(goal, |a| V3 { x: a[0], y: a[1], z: a[2] });
+    let mut velocity = d.velocity;
+    if d.damping > 0.0 && d.at.is_some() {
+        let dt = dt.max(1e-4);
+        let mut axis = |i: usize, a: f64, b: f64| {
+            let s = smooth_damp(a, b, velocity[i], d.damping, dt, f64::NAN);
+            velocity[i] = s.y;
+            s.x
+        };
+        at = V3 { x: axis(0, at.x, goal.x), y: axis(1, at.y, goal.y), z: axis(2, at.z, goal.z) };
+    } else {
+        at = goal;
+    }
+    if d.confine {
+        at = V3 {
+            x: at.x.clamp(d.confine_min.x.min(d.confine_max.x), d.confine_min.x.max(d.confine_max.x)),
+            y: at.y.clamp(d.confine_min.y.min(d.confine_max.y), d.confine_min.y.max(d.confine_max.y)),
+            z: at.z.clamp(d.confine_min.z.min(d.confine_max.z), d.confine_min.z.max(d.confine_max.z)),
+        };
+    }
+    with_virtual_camera(r, |d| {
+        d.at = Some([at.x, at.y, at.z]);
+        d.velocity = velocity;
+    });
+    let mut shown = at;
+    if d.noise_amplitude > 0.0 {
+        let t = clock * d.noise_frequency * std::f64::consts::TAU;
+        let seed = f64::from(r.0);
+        shown = shown.add(V3 {
+            x: camera_noise(t, seed) * d.noise_amplitude,
+            y: camera_noise(t, seed + 10.0) * d.noise_amplitude,
+            z: camera_noise(t, seed + 20.0) * d.noise_amplitude * 0.5,
+        });
+    }
+    let rotation = match live(d.look_at) {
+        Some(l) => {
+            let dir = scene::position(l).sub(shown);
+            if dir.magnitude() > 1e-6 { platypus_math::Q::look_rotation(dir, V3::UP) } else { scene::rotation(d.object) }
+        }
+        None => scene::rotation(d.object),
+    };
+    (shown, rotation, d.field_of_view)
+}
+
+/// Runs every `CameraBrain`: each frame its camera takes the pose of the live `VirtualCamera`
+/// with the highest priority, blending over `blendTime` when that changes, plus any shake. The
+/// host calls it once a frame after the other camera late updates.
+pub fn late_update_camera_brains(dt: f64) {
+    use platypus_scene::api::scene_api as scene;
+    let brains = camera_brains();
+    if brains.is_empty() {
+        return;
+    }
+    let clock = brains.first().map_or(0.0, |(_, b)| b.clock) + dt;
+    // Every live shot's pose this frame (followers keep easing even while not shown).
+    let mut shots: Vec<(VirtualCameraRef, f64, V3, platypus_math::Q, f64)> = Vec::new();
+    for (r, d) in virtual_cameras() {
+        if !platypus_scene::api::with_scene(|s| s.active(d.object)).unwrap_or(false) {
+            continue;
+        }
+        let (p, q, fov) = virtual_camera_pose(r, &d, dt, clock);
+        shots.push((r, d.priority, p, q, fov));
+    }
+    for (b, d) in brains {
+        // The highest priority wins; among equals, the one added last.
+        let best = shots.iter().max_by(|x, y| x.1.total_cmp(&y.1).then(x.0.0.cmp(&y.0.0)));
+        let Some(&(shot, _, p, q, fov)) = best else {
+            with_camera_brain(b, |d| d.clock = clock);
+            continue;
+        };
+        let camera = platypus_engine_api::camera::camera_on(d.object);
+        let now_fov = camera.and_then(|c| platypus_engine_api::camera::with_camera(c, |c| f64::from(c.fov))).unwrap_or(fov);
+        let mut data = d.clone();
+        if data.current != shot.0 {
+            // A cut: blend from where the camera is now (a hard cut on the first shot).
+            data.from = (data.current != 0 && data.blend_time > 0.0).then(|| {
+                let (pos, rot) = (scene::position(d.object), scene::rotation(d.object));
+                ([pos.x, pos.y, pos.z], [rot.x, rot.y, rot.z, rot.w], now_fov)
+            });
+            data.blend = 0.0;
+            data.current = shot.0;
+        }
+        data.blend = if data.blend_time > 0.0 { (data.blend + dt / data.blend_time).min(1.0) } else { 1.0 };
+        let k = if data.blend_ease == "linear" { data.blend } else { data.blend * data.blend * (3.0 - 2.0 * data.blend) };
+        let (mut pos, mut rot, mut f) = (p, q, fov);
+        if let Some((fp, fr, ff)) = data.from.filter(|_| data.blend < 1.0) {
+            let from_p = V3 { x: fp[0], y: fp[1], z: fp[2] };
+            let from_r = platypus_math::Q { x: fr[0], y: fr[1], z: fr[2], w: fr[3] };
+            pos = from_p.add(p.sub(from_p).scale(k));
+            rot = from_r.slerp(q, k);
+            f = ff + (fov - ff) * k;
+        }
+        // Shake: trauma squared, so small knocks stay small; it fades by itself.
+        data.trauma = (data.trauma - dt * 1.5).max(0.0);
+        if data.trauma > 0.0 {
+            let s = data.trauma * data.trauma * data.shake_amplitude;
+            let t = clock * 25.0;
+            let right = rot.rotate(V3 { x: 1.0, y: 0.0, z: 0.0 });
+            let up = rot.rotate(V3::UP);
+            pos = pos.add(right.scale(camera_noise(t, 1.0) * s)).add(up.scale(camera_noise(t, 7.0) * s));
+            rot = platypus_math::Q::angle_axis(camera_noise(t, 13.0) * s * 20.0, rot.rotate(V3 { x: 0.0, y: 0.0, z: -1.0 })).mul(rot);
+        }
+        data.clock = clock;
+        let (current, from, blend, trauma) = (data.current, data.from, data.blend, data.trauma);
+        with_camera_brain(b, |d| {
+            d.current = current;
+            d.from = from;
+            d.blend = blend;
+            d.trauma = trauma;
+            d.clock = clock;
+        });
+        scene::set_position(d.object, pos);
+        scene::set_rotation(d.object, rot);
+        if let Some(c) = camera {
+            platypus_engine_api::camera::with_camera(c, |c| c.fov = f as f32);
+        }
+    }
+}
+"#,
+        ),
+        api: Some(
+            r#"
+        /// Shakes the camera (an explosion, a landing): `amplitude` metres at full strength,
+        /// fading over about `seconds`. Shakes add up, to at most full strength.
+        pub fn shake(self, amplitude: f64, seconds: f64) {
+            with_camera_brain(self, |d| {
+                d.shake_amplitude = d.shake_amplitude.max(amplitude);
+                d.trauma = (d.trauma + seconds.max(0.0) * 1.5).min(1.0);
+            });
+        }
+
+        /// The virtual camera it shows (or blends to) now.
+        pub fn active_camera(self) -> VirtualCameraRef {
+            VirtualCameraRef(with_camera_brain(self, |d| d.current).unwrap_or(0))
+        }
+
+        /// Whether it is blending between two shots.
+        pub fn is_blending(self) -> bool {
+            with_camera_brain(self, |d| d.blend < 1.0 && d.from.is_some()).unwrap_or(false)
+        }
+"#,
+        ),
+        remove_hook: None,
+        awake_hook: None,
+        attach_hook: None,
+        kind_on_filter: None,
+    },
 ];

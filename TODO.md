@@ -2499,7 +2499,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Fixed: `AimIK`'s default aim axis is the engine's forward (-z), not +z
 - [ ] Gameplay, rest: tween sequences and colour / material tweens, hearing (noise events) for perception, a debug view
   of behaviour trees
-- [ ] Cameras: virtual cameras (blends, priorities, shake, confiners, dolly tracks)
+- [x] Virtual cameras (generated in `platypus_render_api`): `VirtualCamera` (priority, follow with a world or turning
+  offset, lookAt, damping, field of view, handheld noise, a confining box) and `CameraBrain` on the real camera (the live
+  shot with the highest priority, blends of `blendTime` with `easeInOut` / `linear`, `shake(amplitude, seconds)` fading,
+  `activeCamera`, `isBlending`), run after the other camera late updates; `examples/cameras` (`M11-CAM-01`)
+- [ ] Cameras, rest: dolly tracks (a shot riding a `Spline`), framing composers (dead zones, screen position), blends
+  per pair of shots, 2D confiners from colliders
 - [ ] Cinematics: a timeline / sequencer (animation, audio, cameras, events)
 - [ ] Localization: string tables, locale switching, font fallback per language
 - [ ] Physics: vehicles (wheel collider / raycast vehicle), convex decomposition for dynamic concave colliders

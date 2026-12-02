@@ -160,3 +160,89 @@ fn a_sprite_animator_steps_through_its_sheet_and_stops_at_the_end_when_not_loopi
     assert_eq!(rect(), [48.0, 0.0, 16.0, 16.0], "the last cell");
     assert!(!with_sprite_animator(a, |d| d.playing).unwrap(), "finished");
 }
+
+// M11-CAM-01
+#[test]
+fn a_camera_brain_shows_the_top_virtual_camera_blends_to_a_new_one_and_shakes() {
+    let mut s = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut s);
+    crate::reset();
+    platypus_engine_api::camera::reset();
+    let target = scene::create();
+    scene::set_position(target, v3(0.0, 0.0, 0.0));
+    // Two shots: a wide one behind the target and a close one to its side.
+    let wide_go = scene::create();
+    let wide = attach_virtual_camera(wide_go);
+    with_virtual_camera(wide, |d| {
+        (d.follow, d.look_at, d.offset, d.damping, d.field_of_view) =
+            (Some(target), Some(target), v3(0.0, 4.0, 10.0), 0.0, 60.0);
+    });
+    let close_go = scene::create();
+    let close = attach_virtual_camera(close_go);
+    with_virtual_camera(close, |d| {
+        (
+            d.follow,
+            d.look_at,
+            d.offset,
+            d.damping,
+            d.field_of_view,
+            d.priority,
+        ) = (
+            Some(target),
+            Some(target),
+            v3(3.0, 1.0, 0.0),
+            0.0,
+            30.0,
+            5.0,
+        );
+    });
+    let cam_go = scene::create();
+    let cam = platypus_engine_api::camera::CameraRef::attach(cam_go);
+    let brain = attach_camera_brain(cam_go);
+    with_camera_brain(brain, |d| {
+        d.blend_time = 1.0;
+        d.blend_ease = "linear".into();
+    });
+    late_update_camera_brains(0.016);
+    assert!(
+        near(scene::position(cam_go), v3(0.0, 4.0, 10.0)),
+        "the higher priority shot, at once"
+    );
+    let forward = scene::rotation(cam_go).rotate(v3(0.0, 0.0, -1.0));
+    assert!(
+        near(forward, v3(0.0, -4.0, -10.0).normalized()),
+        "looking at the target: {forward:?}"
+    );
+    assert_eq!(brain.active_camera(), wide);
+    // The close shot takes over: half way through the blend, half way there.
+    with_virtual_camera(close, |d| d.priority = 20.0);
+    late_update_camera_brains(0.5);
+    assert!(brain.is_blending());
+    let mid = scene::position(cam_go);
+    assert!(near(mid, v3(1.5, 2.5, 5.0)), "{mid:?}");
+    let fov = platypus_engine_api::camera::with_camera(cam, |c| c.fov).unwrap();
+    assert!(
+        (fov - 45.0).abs() < 1e-3,
+        "the field of view half way too: {fov}"
+    );
+    late_update_camera_brains(0.5);
+    assert!(near(scene::position(cam_go), v3(3.0, 1.0, 0.0)) && !brain.is_blending());
+    assert_eq!(brain.active_camera(), close);
+    // Switching the close shot's object off hands back to the wide one.
+    scene::set_enabled(close_go, false);
+    late_update_camera_brains(1.0);
+    assert_eq!(brain.active_camera(), wide);
+    // A shake moves the camera off its shot, then fades away.
+    late_update_camera_brains(0.1);
+    let rest = scene::position(cam_go);
+    brain.shake(0.5, 0.6);
+    late_update_camera_brains(0.016);
+    assert!(
+        scene::position(cam_go).sub(rest).magnitude() > 1e-4,
+        "shaken"
+    );
+    for _ in 0..90 {
+        late_update_camera_brains(0.016);
+    }
+    assert!(near(scene::position(cam_go), rest), "settled again");
+}
