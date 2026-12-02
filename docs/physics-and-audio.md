@@ -367,6 +367,9 @@ a time. A section is a set of stems (pads, bass, drums, ...), looping streamed f
   section logs a warning and changes nothing.
 - `setStemVolume(name, volume, fade)`: a level by stem name, carried into later sections with a stem of that name. `stemVolume(name)`
   reads it back.
+- `stinger(src, at, volume)`: a one-shot (a hit, a fanfare) played once, not looped, on the music's track. `at` is `"beat"` (the
+  default), `"bar"` or `"now"`, so it lands in time. If the clock isn't ticking, it starts, and the stinger plays on tick 0.
+  Stems loop only when they are started as stems.
 - `stop({ fade, at })`: fades out from `at` (default now). The clock keeps counting, so the next `play` still lands on the beat.
   `remove()` stops at once and forgets the player.
 - Reads: `section`, `playing`, `beat` (with the fraction, -1 before the first section), `bar`, `beatInBar`, `bpm`, `beatsPerBar`.

@@ -360,6 +360,8 @@ height, with a little noise on the slope. The colour is then shaded by two noise
 - `root`, `tip`: the colour at the roots and at the tips.
 - `wind`: strength (how far tips move, metres), speed, direction (radians about y) and gusts (0 to 1).
 - `fade`: where blades start thinning out and where none are left (metres from the camera).
+- `push0` to `push3`: up to four pushers, each a vec4 (xyz where, w how far in metres; 0 leaves the slot unused), set by `Grass.setPusher`.
+  Blades within the radius bend away from the pusher, more at the tip and more the closer it is, and a pusher more than its radius plus a metre above or below a blade leaves it alone.
 
 A blade's height is the mesh's v read bottom-up (`1 - uv.y` in the shader: 0 at the root, 1 at the tip). `vertex` bends a vertex
 by `h²` along the wind, so tips move and roots stay: a sway (a sine by place and time, with a per-cell phase) plus a gust, a soft
