@@ -1,0 +1,8 @@
+{
+  "warmup": 30,
+  "segments": [
+    { "name": "breeze", "frames": 60 },
+    { "name": "storm", "frames": 90, "input": [{ "frame": 0, "kind": "key", "code": "Digit3", "hold": 2 }] },
+    { "name": "calm", "frames": 60, "input": [{ "frame": 0, "kind": "key", "code": "Digit1", "hold": 2 }] }
+  ]
+}

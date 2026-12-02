@@ -43,6 +43,15 @@ impl PropertyKind {
     }
 }
 
+/// Shaders the engine brings, named `builtin:<name>` where a material names a shader file.
+pub const BUILTINS: &[(&str, &str)] = &[("water", include_str!("builtin/water.wgsl"))];
+
+/// The source of the engine's shader at `path` (`builtin:water`), none for a game file.
+pub fn builtin(path: &str) -> Option<&'static str> {
+    let name = path.strip_prefix("builtin:")?;
+    BUILTINS.iter().find(|(n, _)| *n == name).map(|(_, s)| *s)
+}
+
 /// The source of a shader made from a game's WGSL.
 pub fn compose(user: &str) -> String {
     let world = include_str!("world.wgsl");
@@ -347,5 +356,21 @@ fn vertex(v: VertexIn) -> vec3<f32> {
             n += 1;
         }
         assert!(n >= 5);
+    }
+
+    // M11-WAT-01
+    #[test]
+    fn the_engines_own_shaders_compile_and_name_their_properties() {
+        assert!(builtin("shaders/water.wgsl").is_none(), "a game file");
+        assert!(builtin("builtin:nothing").is_none());
+        for (name, _) in BUILTINS {
+            let path = format!("builtin:{name}");
+            let source = builtin(&path).expect("found by its path");
+            let props = shader_info(source, &path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert!(!props.is_empty(), "{path} has properties");
+        }
+        let water = shader_info(builtin("builtin:water").unwrap(), "water").unwrap();
+        let names: Vec<&str> = water.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["deep", "shallow", "foam", "waves", "look"]);
     }
 }

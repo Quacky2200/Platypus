@@ -2491,8 +2491,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
   its cone along its axes, a directional light's repeats every `cookieSize` metres; images share the decal atlas; tint the
   light on surfaces (stained glass); `examples/decals` has a window light (`M11-COOKIE-01`)
 - [ ] Cookies, rest: point lights (a cube cookie), cookies in the fog's light shafts, a directional cookie that scrolls
-- [ ] Rendering, rest: terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights; AO that
-  darkens only the ambient light (it darkens the whole picture now), at half resolution
+- [x] Rendering: water (`Water.create(size, resolution)`, `setWaves` / `setColors` / `setFoam` / `setLook`, `heightAt`;
+  TypeScript in `platypus_render_api/src/water_facade.ts` over a grid mesh and the engine's first built-in shader,
+  `builtin:water` (`world/builtin/water.wgsl`, `shader::builtin`): four Gerstner waves, fresnel colour, foam on crests,
+  see-through); `examples/water` (buoys and a crate riding a calm sea, a breeze, a storm) (`M11-WAT-01`)
+- [ ] Water, rest: refraction and depth colour (the scene behind it), shore foam, planar reflections tied in, under-water fog
+- [ ] Rendering, rest: terrain (heightmap, splat layers, holes), foliage and grass instancing, area lights; AO that darkens
+  only the ambient light (it darkens the whole picture now), at half resolution
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;

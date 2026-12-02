@@ -54,7 +54,12 @@ impl Shaders {
             .files
             .get(path)
             .map_or(self.files.len() as u32 + 1, |f| f.id);
-        let properties = match platypus_core::read_asset(root, path) {
+        // `builtin:water`: one the engine brings.
+        let read = match shader::builtin(path) {
+            Some(source) => Ok(source.as_bytes().to_vec()),
+            None => platypus_core::read_asset(root, path),
+        };
+        let properties = match read {
             Ok(bytes) => {
                 let source = String::from_utf8_lossy(&bytes).into_owned();
                 match shader::shader_info(&source, path) {

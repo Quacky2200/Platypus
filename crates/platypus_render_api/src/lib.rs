@@ -56,6 +56,7 @@ mod render_settings;
 mod resources;
 mod vertex_animation;
 mod visibility;
+mod water;
 
 pub use effects::*;
 pub use generated::*;
@@ -182,6 +183,7 @@ pub fn manifests() -> Vec<String> {
     all.extend(models::model_manifests());
     all.extend(postfx::postfx_manifests());
     all.push(vertex_animation::vertex_animation_api::MANIFEST.to_json());
+    all.push(water::water_core_api::MANIFEST.to_json());
     all
 }
 
