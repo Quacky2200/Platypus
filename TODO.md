@@ -2469,8 +2469,14 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Sprite flipbook animation: `SpriteAnimator` (a sheet of `columns` x `rows` cells, `firstFrame` / `frameCount`, `fps`,
   `loop`, `play(first, count, fps?)`, `frame()`), each cell's `Sprite` made once the sheet has loaded and put on the
   object's `SpriteRenderer`; the platformer's coins spin with it (`M11-SPR-01`)
-- [ ] Animation, rest: ragdolls (builder, animation to physics blend), humanoid retargeting, foot placement on uneven ground
-  (IK targets from ground rays), joint limits for `ChainIK`, named flipbook clips and frame events
+- [x] Ragdolls (`platypus_physics_api/src/ragdoll.rs`, `Ragdoll.build` / `setActive` / `isActive` / `restore` / `remove`):
+  each bone with a child gets a kinematic `Rigidbody`, a capsule to its longest child (a sphere when the bone doesn't
+  point along its own y) and a `CharacterJoint` to the bone body above, mass spread by bone length; limp makes them
+  dynamic, restore puts the bones back; `CharacterJoint.swingLimit` / `twistLimit` (rapier ball-joint limits);
+  `examples/ragdoll` (`M11-RAG-01`)
+- [ ] Animation, rest: blending from a ragdoll back to animation (get-up), joint frames along the bone for the limits,
+  humanoid retargeting, foot placement on uneven ground (IK targets from ground rays), joint limits for `ChainIK`, named
+  flipbook clips and frame events
 - [ ] Rendering: SSAO, decals, terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights, light
   cookies
 - [ ] Gameplay: tweening, object pooling, behaviour trees, utility AI, perception (sight cones), coroutines / `setInterval`, a

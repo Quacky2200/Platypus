@@ -667,3 +667,50 @@ fn a_hinge_joint_2d_lets_a_collider_less_body_swing() {
     }
     assert!(far > 0.8, "the seat swung out {far} m");
 }
+
+// M11-RAG-01
+//
+// `Ragdoll`: a four-bone chain gets three bodies (the tip none), holds still while kinematic,
+// falls onto the floor with its joints holding once limp, and goes back where it was on restore.
+#[test]
+fn a_ragdoll_follows_the_bones_until_it_goes_limp_and_restores() {
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    floor();
+    let mut bones = Vec::new();
+    for i in 0..4 {
+        let b = make(&format!("bone{i}"));
+        if let Some(&parent) = bones.last() {
+            platypus_scene::api::with_scene(|s| s.set_parent(b, Some(parent), false));
+        }
+        // Leaning, so it topples once limp.
+        place(b, i as f32 * 0.2, 3.0 + i as f32 * 0.5, 0.0);
+        bones.push(b);
+    }
+    let made = crate::ragdoll::build(
+        bones[0],
+        crate::ragdoll::Options {
+            total_mass: 10.0,
+            thickness: 0.2,
+            swing: 45.0,
+            twist: 25.0,
+        },
+    );
+    assert_eq!(made, 3, "the tip gets no body");
+    run(30);
+    assert!((pos(bones[0]).y - 3.0).abs() < 1e-4, "kinematic: still where it was");
+    assert!(crate::ragdoll::set_active(bones[0], true));
+    run(240);
+    let ys: Vec<f32> = bones.iter().map(|&b| pos(b).y).collect();
+    assert!(ys.iter().all(|&y| y < 1.0), "fallen onto the floor: {ys:?}");
+    for w in bones.windows(2) {
+        let d = pos(w[1]).distance(pos(w[0]));
+        assert!((d - 0.2f32.hypot(0.5)).abs() < 0.05, "the joints hold the bones together: {d}");
+    }
+    assert!(crate::ragdoll::restore(bones[0]));
+    assert!((pos(bones[3]).y - 4.5).abs() < 1e-4, "back where it was built");
+    run(30);
+    assert!((pos(bones[3]).y - 4.5).abs() < 1e-3, "and kinematic again");
+    assert!(crate::ragdoll::remove(bones[0]));
+    assert!(!crate::ragdoll::set_active(bones[0], true));
+}

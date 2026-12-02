@@ -25,6 +25,7 @@ pub mod joints;
 mod kind_fields;
 mod kinds;
 pub mod physics2d;
+pub mod ragdoll;
 #[cfg(test)]
 mod tests;
 
@@ -159,6 +160,7 @@ pub(crate) fn st<R>(f: impl FnOnce(&mut State) -> R) -> R {
 pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::new());
     AFTER_STEP.with(|a| a.borrow_mut().clear());
+    ragdoll::reset();
 }
 
 /// Runs a `physics.*` op; a bad one is reported and ignored (a script cannot do anything with it).
@@ -1171,6 +1173,7 @@ pub fn manifests() -> Vec<String> {
         joints::joints_api::MANIFEST.to_json(),
         physics2d::physics2d_api::MANIFEST.to_json(),
         contacts::contacts_api::MANIFEST.to_json(),
+        ragdoll::ragdoll_api::MANIFEST.to_json(),
     ]
 }
 

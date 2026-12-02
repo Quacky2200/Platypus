@@ -1,0 +1,5 @@
+{
+  "name": "ragdoll",
+  "title": "Platypus - Ragdoll",
+  "description": "A stick figure waves until knocked over: Ragdoll.build makes bodies and joints from its skeleton, setActive lets it fall, restore stands it up."
+}

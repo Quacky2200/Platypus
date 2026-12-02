@@ -185,6 +185,9 @@ pub(crate) struct Jt {
     /// NaN: the distance when the joint is made.
     pub rest_length: f64,
     pub max_distance: f64,
+    /// A ball joint's swing (about local y and z) and twist (about x) limits in degrees, 0: free.
+    pub swing_limit: f64,
+    pub twist_limit: f64,
     /// The rapier joint (0: not made yet).
     pub joint: u32,
 }
@@ -221,6 +224,8 @@ impl Jt {
             damper: 0.2,
             rest_length: f64::NAN,
             max_distance: 2.0,
+            swing_limit: 0.0,
+            twist_limit: 0.0,
             joint: 0,
         }
     }
@@ -1120,6 +1125,7 @@ pub(crate) fn joint_build(h: u32) {
             vec![rest, j.spring, j.damper]
         }
         "rope" => vec![j.max_distance],
+        "ball" => vec![j.swing_limit, j.twist_limit],
         _ => Vec::new(),
     };
     let world_kind = if j.kind == "hinge2d" { "hinge" } else { j.kind };

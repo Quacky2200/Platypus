@@ -885,7 +885,8 @@ impl Physics {
 
     /// `joint id kind bodyA bodyB|null [anchorA] [anchorB] [params]`: joins two bodies at
     /// anchors in their own spaces (`null`: to the world, anchor B in world space).
-    /// Kinds and params: `fixed`; `ball` (turns freely about the anchor); `hinge` [axis x
+    /// Kinds and params: `fixed`; `ball` [swing limit, twist limit (degrees; 0: free)] (turns
+    /// about the anchor: swing about the bodies' local y and z, twist about x); `hinge` [axis x
     /// y z, use limits (0/1), min, max (degrees), use motor (0/1), target speed (degrees
     /// per second), motor strength]; `spring` [rest length, stiffness, damping]; `rope`
     /// [max length]. Joined bodies don't collide with each other.
@@ -912,11 +913,25 @@ impl Physics {
                 .local_anchor2(anchor2)
                 .contacts_enabled(false)
                 .into(),
-            "ball" => SphericalJointBuilder::new()
-                .local_anchor1(anchor1)
-                .local_anchor2(anchor2)
-                .contacts_enabled(false)
-                .into(),
+            "ball" => {
+                let mut b = SphericalJointBuilder::new()
+                    .local_anchor1(anchor1)
+                    .local_anchor2(anchor2)
+                    .contacts_enabled(false);
+                // Limits keep a ragdoll's limbs from folding through each other.
+                let (swing, twist) = (n(0, 0.0), n(1, 0.0));
+                if swing > 0.0 {
+                    let s = swing.to_radians();
+                    b = b
+                        .limits(JointAxis::AngY, [-s, s])
+                        .limits(JointAxis::AngZ, [-s, s]);
+                }
+                if twist > 0.0 {
+                    let t = twist.to_radians();
+                    b = b.limits(JointAxis::AngX, [-t, t]);
+                }
+                b.into()
+            }
             "hinge" => {
                 let axis = Vector::new(n(0, 0.0), n(1, 1.0), n(2, 0.0)).normalize_or(Vector::Y);
                 let mut b = RevoluteJointBuilder::new(axis)

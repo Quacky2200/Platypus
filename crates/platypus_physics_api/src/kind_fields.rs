@@ -210,7 +210,23 @@ pub fn register() {
     register_fields("PolygonCollider2D", collider_2d(Vec::new()));
     register_fields("EdgeCollider2D", collider_2d(Vec::new()));
     register_fields("FixedJoint", joint(Vec::new()));
-    register_fields("CharacterJoint", joint(Vec::new()));
+    register_fields(
+        "CharacterJoint",
+        joint(vec![
+            f(
+                "swingLimit",
+                "f64",
+                json!(0.0),
+                "Degrees it may swing about its local y and z (0: free).",
+            ),
+            f(
+                "twistLimit",
+                "f64",
+                json!(0.0),
+                "Degrees it may twist about its local x (0: free).",
+            ),
+        ]),
+    );
     register_fields(
         "HingeJoint",
         joint(vec![

@@ -192,6 +192,27 @@ pub mod joints_api {
             jset(self.0, |j| j.auto_anchor = on);
         }
 
+        /// Degrees the body may swing from where the joint was made, about its local y and z
+        /// (0: free).
+        #[property]
+        pub fn swing_limit(self) -> f64 {
+            jg(self.0, |j| j.swing_limit)
+        }
+
+        pub fn set_swing_limit(self, degrees: f64) {
+            jset(self.0, |j| j.swing_limit = degrees.max(0.0));
+        }
+
+        /// Degrees it may twist about its local x (0: free).
+        #[property]
+        pub fn twist_limit(self) -> f64 {
+            jg(self.0, |j| j.twist_limit)
+        }
+
+        pub fn set_twist_limit(self, degrees: f64) {
+            jset(self.0, |j| j.twist_limit = degrees.max(0.0));
+        }
+
         pub fn destroy(self) {
             comp::joint_destroy(self.0);
         }

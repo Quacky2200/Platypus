@@ -341,6 +341,10 @@ fn save(h: u32) -> Map<String, Value> {
                 "rope" => {
                     m.insert("maxDistance".into(), json!(j.max_distance));
                 }
+                "ball" => {
+                    m.insert("swingLimit".into(), json!(j.swing_limit));
+                    m.insert("twistLimit".into(), json!(j.twist_limit));
+                }
                 _ => {}
             }
         }
@@ -533,6 +537,8 @@ fn load_joint(h: u32, props: &Props, w: &mut Vec<String>) {
                 "damper" => j.damper = v.as_f64()?,
                 "restLength" => j.rest_length = v.as_f64().unwrap_or(f64::NAN),
                 "maxDistance" => j.max_distance = v.as_f64()?,
+                "swingLimit" => j.swing_limit = v.as_f64()?.max(0.0),
+                "twistLimit" => j.twist_limit = v.as_f64()?.max(0.0),
                 _ => {
                     w.push(format!("no property `{k}` yet; dropped"));
                 }
