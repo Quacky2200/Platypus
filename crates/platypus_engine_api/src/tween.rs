@@ -395,6 +395,7 @@ pub fn count() -> usize {
 /// See docs/platypus-api.md, "Tweens".
 #[ts_api(
     namespace = "Tween",
+    facade = "tween_facade.ts",
     handles(Tween = TweenRef, GameObject = ObjectId),
     values(
         Vector3 = V3 [x: f64, y: f64, z: f64],
@@ -539,6 +540,26 @@ pub mod tween_api {
             with(self, |_| ()).is_some()
         }
 
+        /// How long it plays, every loop of it, not counting its delay (Infinity for ever; 0 once
+        /// gone).
+        #[property]
+        pub fn duration(self) -> f64 {
+            with(self, |d| {
+                if d.loops < 0 {
+                    f64::INFINITY
+                } else {
+                    d.duration * f64::from(d.loops.max(1))
+                }
+            })
+            .unwrap_or(0.0)
+        }
+
+        /// How long it waits before starting (`delay`).
+        #[property]
+        pub fn delay_seconds(self) -> f64 {
+            with(self, |d| d.delay).unwrap_or(0.0)
+        }
+
         /// How far through it is, 0 to 1 (1 once finished).
         #[property]
         pub fn progress(self) -> f64 {
@@ -663,5 +684,21 @@ mod tests {
         platypus_scene::api::with_scene(|sc| sc.destroy(o));
         update(0.0, 0.1);
         assert!(!p.active() && count() == 0);
+    }
+
+    // M11-TWN-03
+    #[test]
+    fn a_tween_reports_its_length_over_every_loop_and_its_delay() {
+        reset();
+        let noop = || Callback::from_fn(|(_,): (f64,)| {});
+        let t = TweenRef::value(0.0, 1.0, 0.5, noop(), None).delay(0.25);
+        assert_eq!((t.duration(), t.delay_seconds()), (0.5, 0.25));
+        t.loops(3.0, None);
+        assert_eq!(t.duration(), 1.5);
+        t.loops(-1.0, None);
+        assert_eq!(t.duration(), f64::INFINITY);
+        t.kill();
+        update(0.0, 0.0);
+        assert_eq!((t.duration(), t.delay_seconds()), (0.0, 0.0));
     }
 }

@@ -2506,7 +2506,8 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Rendering: grass and foliage (`Grass.create(width, length, density, heightAt, keep)`, `setWind` / `setColors` /
   `setFade`, `Grass.scatter(count, width, length, seed, heightAt, keep, place)`; TypeScript in `grass_facade.ts`: tufts of
   blade triangles merged into a mesh per 16 m chunk on the built-in shader `builtin:grass`: gusting wind bending tips,
-  root-to-tip colour, a dithered distance fade); `examples/meadow` (`M11-WAT-01` covers the shader)
+  root-to-tip colour, a dithered distance fade); `examples/meadow` (`M11-WAT-01` covers the shader). Blades bend away
+  from up to four pushers (`setPusher(index, position, radius)`: a ball, a player); meadow's rolling ball parts them
 - [x] Rendering: area lights (`LightKind::Area`, `Light.type = "area"` with `areaSize`): a rectangle lighting from its
   front by the representative-point method (diffuse from its nearest point, the highlight from where the mirror ray meets
   it, so glossy floors show its shape), `area / (area + d²)`; no shadows, bakes as a point (`M11-AREA-01`)
@@ -2531,8 +2532,11 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Perception (`Perception.canSee` / `seen` / `inCone`: view cone around `transform.forward`, range, nothing on the
   layer mask in the way, the eye's and target's own colliders aside) (`M11-PER-01`); `examples/guards`
 - [x] Fixed: `AimIK`'s default aim axis is the engine's forward (-z), not +z
-- [ ] Gameplay, rest: tween sequences and colour / material tweens, hearing (noise events) for perception, a debug view
-  of behaviour trees
+- [x] Tween sequences: `TweenSequence` (`tween_facade.ts`: `append` after everything so far, `join` with the last
+  appended, `interval`, `onComplete`, `duration`, `pause` / `play` / `kill`, done by setting the tweens' delays) over the
+  new `Tween.duration` (every loop, Infinity for ever) and `delaySeconds`; `examples/tweens` has a cube leaping over and
+  over (`M11-TWN-03`)
+- [ ] Gameplay, rest: colour / material tweens, hearing (noise events) for perception, a debug view of behaviour trees
 - [x] Virtual cameras (generated in `platypus_render_api`): `VirtualCamera` (priority, follow with a world or turning
   offset, lookAt, damping, field of view, handheld noise, a confining box) and `CameraBrain` on the real camera (the live
   shot with the highest priority, blends of `blendTime` with `easeInOut` / `linear`, `shake(amplitude, seconds)` fading,
@@ -2550,8 +2554,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
   until set) / `defaultLocale` / `get` / `has` / `format` (`{0}`, `{name}`) / `plural` (`.zero` / `.one` / `.other`) /
   `onChanged` / `setFont` / `font`): regional locales fall back to their language, then to the default, and a missing key
   shows itself; `examples/languages` (English, French, German, Japanese) (`M11-LOC-01`)
-- [ ] Localization, rest: plural rules per language (CLDR: Russian, Polish, Arabic forms), loading tables from files by
-  path, right-to-left layout, number and date formats per locale
+- [x] Localization: CLDR plural categories per language (`platypus_engine_api/src/plurals.rs`: English and the default,
+  French / Portuguese, the languages without plurals, Russian / Ukrainian, Croatian / Serbian, Polish, Czech / Slovak,
+  Arabic, Hebrew, Lithuanian, Latvian, Romanian; `plural` picks `.one` / `.two` / `.few` / `.many` / `.other`, an explicit
+  `.zero` still wins for 0; `pluralForm(count)`), and `Localization.loadFile(path)` reading a table from the game's assets
+  (packs and mods included) (`M11-LOC-02..03`)
+- [ ] Localization, rest: right-to-left layout, number and date formats per locale
 - [x] Physics: raycast vehicles (`platypus_physics/src/vehicles.rs` over rapier's `DynamicRayCastVehicleController`,
   script `Vehicle` in `platypus_physics_api/src/vehicle.rs`: `Vehicle.create(rigidbody)`, `addWheel(at, radius, suspension,
   stiffness, grip)`, `setEngine` / `setBrake` / `setSteering` (degrees) per wheel, `wheelGrounded` / `wheelPosition` /
@@ -2569,8 +2577,10 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `platypus_engine_api/src/music.rs`: sections of looping stems, `play(section, { at: "bar" | "beat" | "now", fade })`
   starting every stem on one tick and fading the old section from it, `setStemVolume` carried across sections by name,
   `beat` / `bar` / `onBeat` / `onBar`); `examples/music` (stems synthesised by its `tools/make_stems.rs`) (`M11-MUS-01..02`)
+- [x] Audio: music stingers (`Music.stinger(src, at, volume)`: a one-shot on the music's next bar or beat, or now, on
+  the music's track, played once; the clock starts if it wasn't ticking) (`M11-MUS-03`)
 - [ ] Audio, rest: a lookahead limiter (this one catches peaks at once, which can distort hard transients), ducking
-  (sidechain: music under dialogue), tempo changes and stingers (one-shots on the beat), transition segments between
+  (sidechain: music under dialogue), tempo changes, transition segments between
   sections, `Music` beats read a block late (kira publishes its clock as each block starts, ~10 ms on a device)
 - [x] Shipping: crash report upload (`project.json` `crashReports: { "url" }`, http(s) only: the crash dialog shows "Send
   report", which posts `{ game, reason, report }` as JSON with `fetch` (`crash_send.tsx`, a stub where the host has no

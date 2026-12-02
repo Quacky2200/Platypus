@@ -3,7 +3,8 @@
 
 // Tweens: twelve cubes slide back and forth, each with its own easing curve (`Tween.move(..)
 // .loops(-1, "yoyo")`), a cube in front pops and spins when Space is pressed (`Tween.scale` with
-// `outBack`, `Tween.rotate` with `outElastic`), and the counter counts up with `Tween.value`.
+// `outBack`, `Tween.rotate` with `outElastic`), the counter counts up with `Tween.value`, and a
+// cube on the left leaps and rolls over and over, its tweens one after another (`TweenSequence`).
 // P pauses time (`Time.timeScale = 0`): the eased cubes stop, the counter's unscaled tween goes on.
 
 const EASES: Ease[] = [
@@ -22,6 +23,7 @@ let refresh = () => {};
 
 class Showcase extends Component {
   private popper: GameObject | null = null;
+  private hopper: GameObject | null = null;
   private turns = 0;
 
   override onStart() {
@@ -44,6 +46,27 @@ class Showcase extends Component {
     popper.getComponent(MeshRenderer)!.material = new Material(Color.hex("#f2a541"), Color.black, 0.6);
     this.popper = popper;
     this.pop();
+
+    const hopper = GameObject.createPrimitive("cube", { position: new Vector3(-3, 0.3, 3), scale: Vector3.one.scale(0.5) });
+    hopper.getComponent(MeshRenderer)!.material = new Material(Color.hex("#4fb0c6"), Color.black, 0.6);
+    this.hopper = hopper;
+    this.hop();
+  }
+
+  /** The left cube leaps over to the right, rolling as it goes, rests, and starts again: one
+   * tween after another (`TweenSequence`). */
+  private hop() {
+    const h = this.hopper;
+    if (!h) return;
+    h.transform.position = new Vector3(-3, 0.3, 3);
+    h.transform.rotation = Quaternion.identity;
+    new TweenSequence()
+      .append(Tween.move(h, new Vector3(-3, 1.5, 3), 0.35, "outQuad"))
+      .append(Tween.move(h, new Vector3(-1, 1.5, 3), 0.6, "inOutSine"))
+      .join(Tween.rotate(h, Quaternion.euler(0, 0, -180), 0.6, "inOutQuad"))
+      .append(Tween.move(h, new Vector3(-1, 0.3, 3), 0.35, "outBounce"))
+      .interval(0.5)
+      .onComplete(() => this.hop());
   }
 
   /** The front cube pops up to full size and spins a quarter turn. */
