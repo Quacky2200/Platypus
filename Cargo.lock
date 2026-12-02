@@ -4966,9 +4966,6 @@ dependencies = [
 [[package]]
 name = "platypus_net"
 version = "0.1.0"
-dependencies = [
- "tracing",
-]
 
 [[package]]
 name = "platypus_net_quic"
@@ -4994,7 +4991,6 @@ dependencies = [
  "rtc",
  "serde_json",
  "tokio",
- "tracing",
  "webrtc",
 ]
 
@@ -5017,7 +5013,6 @@ version = "0.1.0"
 dependencies = [
  "platypus_core",
  "rapier3d",
- "tracing",
 ]
 
 [[package]]

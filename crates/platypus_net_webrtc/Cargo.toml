@@ -21,7 +21,6 @@ tokio = { version = "1.53", features = ["rt-multi-thread", "net", "time", "sync"
 async-trait = "0.1"
 bytes = "1"
 serde_json = "1"
-tracing = "0.1.44"
 
 [dev-dependencies]
 platypus_net = { path = "../platypus_net" }

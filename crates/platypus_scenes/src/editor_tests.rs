@@ -133,7 +133,7 @@ fn the_inspector_reads_and_sets_fields_of_built_in_and_kept_components() {
     let fields = api::fields(lamp, "Light", light.handle);
     let ty = fields.iter().find(|f| f.name == "type").unwrap();
     assert_eq!((ty.ty.as_str(), ty.text.as_str()), ("enum", "spot"));
-    assert_eq!(ty.options, "directional|point|spot");
+    assert_eq!(ty.options, "directional|point|spot|area");
     let color = fields.iter().find(|f| f.name == "color").unwrap();
     assert_eq!(color.ty, "color");
     assert_eq!(color.vec.len(), 4);
