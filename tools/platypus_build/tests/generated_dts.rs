@@ -181,7 +181,7 @@ fn declared_types_are_the_ones_games_are_written_against() {
     let dts = platypus_build::types_dts().unwrap();
     for want in [
         "mainTexture?: Texture | null",
-        "get type(): \"directional\" | \"point\" | \"spot\";",
+        "get type(): \"directional\" | \"point\" | \"spot\" | \"area\";",
         "set type(v: string);",
         "let softShadowQuality: \"low\" | \"medium\" | \"high\";",
     ] {

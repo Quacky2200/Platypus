@@ -21,6 +21,17 @@ declare class AbortController :: readonly signal: AbortSignal;
 declare class AbortSignal
 declare class AbortSignal :: readonly aborted: boolean;
 declare class AbortSignal :: static timeout(ms: number): AbortSignal;
+declare class AimIK
+declare class AimIK :: aimAxis: Vector3;
+declare class AimIK :: bone: GameObject | null;
+declare class AimIK :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class AimIK :: maxAngle: number;
+declare class AimIK :: readonly gameObject: GameObject;
+declare class AimIK :: readonly transform: Transform;
+declare class AimIK :: static attach(object: GameObject): AimIK;
+declare class AimIK :: static findOn(object: GameObject): AimIK;
+declare class AimIK :: target: GameObject | null;
+declare class AimIK :: weight: number;
 declare class Animation
 declare class Animation :: addClip(clip: AnimationClip, name?: string): void;
 declare class Animation :: addClip(clip: AnimationClip, options?: { name?: string }): void;
@@ -324,6 +335,12 @@ declare class AudioZone :: static attach(object: GameObject): AudioZone;
 declare class AudioZone :: static findOn(object: GameObject): AudioZone;
 declare class AudioZone :: volume: number;
 declare class AudioZone :: weightAt(point: Vector3): number;
+declare class BehaviorTree
+declare class BehaviorTree :: constructor(root: BtNode);
+declare class BehaviorTree :: readonly root: BtNode;
+declare class BehaviorTree :: reset(): void;
+declare class BehaviorTree :: status: BtStatus;
+declare class BehaviorTree :: tick(dt: number): BtStatus;
 declare class Bounds
 declare class Bounds :: constructor(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number);
 declare class Bounds :: contains(p: Vector3): boolean;
@@ -368,16 +385,79 @@ declare class BoxCollider2D :: readonly transform: Transform;
 declare class BoxCollider2D :: size: Vector2;
 declare class BoxCollider2D :: static attach(object: GameObject): BoxCollider2D;
 declare class BoxCollider2D :: static findOn(object: GameObject): BoxCollider2D;
+declare class BtAction extends BtNode
+declare class BtAction extends BtNode :: constructor(fn: (dt: number) => BtStatus);
+declare class BtAction extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtAction extends BtNode :: private fn;
+declare class BtCondition extends BtNode
+declare class BtCondition extends BtNode :: constructor(fn: () => boolean);
+declare class BtCondition extends BtNode :: override isCondition(): boolean;
+declare class BtCondition extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtCondition extends BtNode :: private fn;
+declare class BtCooldown extends BtNode
+declare class BtCooldown extends BtNode :: constructor(seconds: number, child: BtNode);
+declare class BtCooldown extends BtNode :: override reset(): void;
+declare class BtCooldown extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtCooldown extends BtNode :: private child;
+declare class BtCooldown extends BtNode :: private clock;
+declare class BtCooldown extends BtNode :: private readyAt;
+declare class BtCooldown extends BtNode :: private seconds;
+declare class BtInvert extends BtNode
+declare class BtInvert extends BtNode :: constructor(child: BtNode);
+declare class BtInvert extends BtNode :: override reset(): void;
+declare class BtInvert extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtInvert extends BtNode :: private child;
+declare class BtNode
+declare class BtNode :: isCondition(): boolean;
+declare class BtNode :: tick(dt: number): BtStatus;
+declare class BtParallel extends BtNode
+declare class BtParallel extends BtNode :: constructor(children: BtNode[], need: string);
+declare class BtParallel extends BtNode :: override reset(): void;
+declare class BtParallel extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtParallel extends BtNode :: private children;
+declare class BtParallel extends BtNode :: private needAll;
+declare class BtRepeat extends BtNode
+declare class BtRepeat extends BtNode :: constructor(times: number, child: BtNode);
+declare class BtRepeat extends BtNode :: override reset(): void;
+declare class BtRepeat extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtRepeat extends BtNode :: private child;
+declare class BtRepeat extends BtNode :: private done;
+declare class BtRepeat extends BtNode :: private times;
+declare class BtSelector extends BtNode
+declare class BtSelector extends BtNode :: constructor(children: BtNode[]);
+declare class BtSelector extends BtNode :: override reset(): void;
+declare class BtSelector extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtSelector extends BtNode :: private children;
+declare class BtSelector extends BtNode :: private running;
+declare class BtSequence extends BtNode
+declare class BtSequence extends BtNode :: constructor(children: BtNode[]);
+declare class BtSequence extends BtNode :: override reset(): void;
+declare class BtSequence extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtSequence extends BtNode :: private at;
+declare class BtSequence extends BtNode :: private children;
+declare class BtWait extends BtNode
+declare class BtWait extends BtNode :: constructor(seconds: number);
+declare class BtWait extends BtNode :: override reset(): void;
+declare class BtWait extends BtNode :: override tick(dt: number): BtStatus;
+declare class BtWait extends BtNode :: private left;
+declare class BtWait extends BtNode :: private seconds;
 declare class Bus
 declare class Bus :: pause(fade?: number): void;
 declare class Bus :: pause(options?: { fade?: number }): void;
+declare class Bus :: readonly gainReduction: number;
 declare class Bus :: remove(): void;
+declare class Bus :: removeCompressor(): void;
+declare class Bus :: removeLimiter(): void;
 declare class Bus :: resume(fade?: number): void;
 declare class Bus :: resume(options?: { fade?: number }): void;
+declare class Bus :: setCompressor(options?: { threshold?: number; ratio?: number; attack?: number; release?: number; makeup?: number }): void;
+declare class Bus :: setCompressor(threshold?: number, ratio?: number, attack?: number, release?: number, makeup?: number): void;
 declare class Bus :: setEcho(wet: number, fade?: number): void;
 declare class Bus :: setEcho(wet: number, options?: { fade?: number }): void;
 declare class Bus :: setHighPass(hz: number, fade?: number): void;
 declare class Bus :: setHighPass(hz: number, options?: { fade?: number }): void;
+declare class Bus :: setLimiter(ceiling?: number, release?: number): void;
+declare class Bus :: setLimiter(options?: { ceiling?: number; release?: number }): void;
 declare class Bus :: setLowPass(hz: number, fade?: number): void;
 declare class Bus :: setLowPass(hz: number, options?: { fade?: number }): void;
 declare class Bus :: setReverb(wet: number, fade?: number): void;
@@ -431,6 +511,18 @@ declare class Camera :: static readonly main: Camera | undefined;
 declare class Camera :: targetCanvas: UiNode | undefined;
 declare class Camera :: targetTexture: Texture;
 declare class Camera :: worldToScreenPoint(p: Vector3Like): Vector3;
+declare class CameraBrain
+declare class CameraBrain :: activeCamera(): VirtualCamera;
+declare class CameraBrain :: blendTime: number;
+declare class CameraBrain :: get blendEase(): "easeInOut" | "linear";
+declare class CameraBrain :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class CameraBrain :: isBlending(): boolean;
+declare class CameraBrain :: readonly gameObject: GameObject;
+declare class CameraBrain :: readonly transform: Transform;
+declare class CameraBrain :: set blendEase(v: string);
+declare class CameraBrain :: shake(amplitude: number, seconds: number): void;
+declare class CameraBrain :: static attach(object: GameObject): CameraBrain;
+declare class CameraBrain :: static findOn(object: GameObject): CameraBrain;
 declare class CameraFollow
 declare class CameraFollow :: getComponent<T>(cls: { prototype: T }): T | undefined;
 declare class CameraFollow :: lookAtTarget: boolean;
@@ -486,6 +578,18 @@ declare class CapsuleCollider2D :: readonly transform: Transform;
 declare class CapsuleCollider2D :: size: Vector2;
 declare class CapsuleCollider2D :: static attach(object: GameObject): CapsuleCollider2D;
 declare class CapsuleCollider2D :: static findOn(object: GameObject): CapsuleCollider2D;
+declare class ChainIK
+declare class ChainIK :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class ChainIK :: iterations: number;
+declare class ChainIK :: readonly gameObject: GameObject;
+declare class ChainIK :: readonly transform: Transform;
+declare class ChainIK :: root: GameObject | null;
+declare class ChainIK :: static attach(object: GameObject): ChainIK;
+declare class ChainIK :: static findOn(object: GameObject): ChainIK;
+declare class ChainIK :: target: GameObject | null;
+declare class ChainIK :: tip: GameObject | null;
+declare class ChainIK :: tolerance: number;
+declare class ChainIK :: weight: number;
 declare class CharacterController
 declare class CharacterController :: bounciness: number;
 declare class CharacterController :: center: Vector3;
@@ -517,6 +621,8 @@ declare class CharacterJoint :: readonly gameObject: GameObject;
 declare class CharacterJoint :: readonly transform: Transform;
 declare class CharacterJoint :: static attach(object: GameObject): CharacterJoint;
 declare class CharacterJoint :: static findOn(object: GameObject): CharacterJoint;
+declare class CharacterJoint :: swingLimit: number;
+declare class CharacterJoint :: twistLimit: number;
 declare class CircleCollider2D
 declare class CircleCollider2D :: bounciness: number;
 declare class CircleCollider2D :: closestPoint(position: Vector2): Vector2;
@@ -717,6 +823,17 @@ declare class DateTime :: toString(format?: string): string;
 declare class DateTime :: toString(options?: { format?: string }): string;
 declare class DateTime :: toUniversalTime(): DateTime;
 declare class DateTime :: utc: number;
+declare class Decal
+declare class Decal :: angleFade: number;
+declare class Decal :: color: Color;
+declare class Decal :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class Decal :: opacity: number;
+declare class Decal :: readonly gameObject: GameObject;
+declare class Decal :: readonly transform: Transform;
+declare class Decal :: size: Vector3;
+declare class Decal :: static attach(object: GameObject): Decal;
+declare class Decal :: static findOn(object: GameObject): Decal;
+declare class Decal :: texture: Texture | null;
 declare class EdgeCollider2D
 declare class EdgeCollider2D :: bounciness: number;
 declare class EdgeCollider2D :: closestPoint(position: Vector2): Vector2;
@@ -848,6 +965,16 @@ declare class Goap :: destroy(): void;
 declare class Goap :: plan(facts: readonly string[], goal: readonly string[]): string[];
 declare class Goap :: setMaxExpansions(count: number): void;
 declare class Goap :: static create(): Goap;
+declare class Grass
+declare class Grass :: constructor(width: number, length: number, density: number, heightAt: (x: number, z: number) => number, keep: (x: number, z: number, y: number) => boolean);
+declare class Grass :: readonly material: Material;
+declare class Grass :: readonly root: GameObject;
+declare class Grass :: setColors(root: Color, tip: Color): void;
+declare class Grass :: setFade(start: number, end: number): void;
+declare class Grass :: setPusher(index: number, position: Vector3, radius: number): void;
+declare class Grass :: setWind(strength: number, speed: number, direction: number, gusts: number): void;
+declare class Grass :: static create(width: number, length: number, density: number, heightAt: (x: number, z: number) => number, keep: (x: number, z: number, y: number) => boolean): Grass;
+declare class Grass :: static scatter(count: number, width: number, length: number, seed: number, heightAt: (x: number, z: number) => number, keep: (x: number, z: number, y: number) => boolean, place: (x: number, y: number, z: number) => void): number;
 declare class Headers
 declare class Headers :: append(name: string, value: string): void;
 declare class Headers :: constructor();
@@ -925,6 +1052,26 @@ declare class IncomingMessage :: readonly statusCode: number;
 declare class IncomingMessage :: readonly statusMessage: string;
 declare class IncomingMessage :: removeListener(event: string, listener: any): IncomingMessage;
 declare class IncomingMessage :: resume(): IncomingMessage;
+declare class InputAction
+declare class InputAction :: bindingDisplayName(binding: number, part: string): string;
+declare class InputAction :: bindingParts(binding: number): string[];
+declare class InputAction :: bindingPath(binding: number, part: string): string;
+declare class InputAction :: off(token: number): boolean;
+declare class InputAction :: onCanceled(f: () => void): number;
+declare class InputAction :: onPerformed(f: () => void): number;
+declare class InputAction :: onStarted(f: () => void): number;
+declare class InputAction :: readValue(): number;
+declare class InputAction :: readVector2(): Vector2;
+declare class InputAction :: readonly bindingCount: number;
+declare class InputAction :: readonly isPressed: boolean;
+declare class InputAction :: readonly kind: string;
+declare class InputAction :: readonly map: string;
+declare class InputAction :: readonly name: string;
+declare class InputAction :: readonly valid: boolean;
+declare class InputAction :: readonly wasPressedThisFrame: boolean;
+declare class InputAction :: readonly wasReleasedThisFrame: boolean;
+declare class InputAction :: rebind(binding: number, part: string, path: string): boolean;
+declare class InputAction :: startRebind(binding: number, part: string, done: (a0: string) => void): boolean;
 declare class Keyframe
 declare class Keyframe :: constructor(time: number, value: number, inTangent: number, outTangent: number);
 declare class Keyframe :: inTangent: number;
@@ -951,14 +1098,17 @@ declare class LODGroup :: size: number;
 declare class LODGroup :: static attach(object: GameObject): LODGroup;
 declare class LODGroup :: static findOn(object: GameObject): LODGroup;
 declare class Light
+declare class Light :: areaSize: Vector2;
 declare class Light :: aspectRatio: number;
 declare class Light :: beamIntensity: number;
 declare class Light :: color: Color;
+declare class Light :: cookie: Texture | null;
+declare class Light :: cookieSize: number;
 declare class Light :: cullingMask: number;
 declare class Light :: get bakeMode(): "realtime" | "baked";
 declare class Light :: get shadows(): "none" | "hard" | "soft";
 declare class Light :: get spotShape(): "cone" | "pyramid";
-declare class Light :: get type(): "directional" | "point" | "spot";
+declare class Light :: get type(): "directional" | "point" | "spot" | "area";
 declare class Light :: getComponent<T>(cls: { prototype: T }): T | undefined;
 declare class Light :: haloSize: number;
 declare class Light :: innerSpotAngle: number;
@@ -1019,7 +1169,7 @@ declare class Material :: alphaCutoff: number;
 declare class Material :: clearSpecularColor(): void;
 declare class Material :: color: Color;
 declare class Material :: constructor(color?: Color, emission?: Color, smoothness?: number, unlit?: boolean, mainTexture?: Texture | null, mainTextureScale?: Vector2, mainTextureOffset?: Vector2, metallic?: number);
-declare class Material :: constructor(options?: { color?: ColorLike; emission?: ColorLike; smoothness?: number; unlit?: boolean; mainTexture?: Texture | null; mainTextureScale?: Vector2Like; mainTextureOffset?: Vector2Like; metallic?: number; normalMap?: Texture | null; normalScale?: number; metallicGlossMap?: Texture | null; hasSpecularColor?: boolean; specularColor?: ColorLike; occlusionMap?: Texture | null; occlusionStrength?: number; emissionMap?: Texture | null; detailAlbedoMap?: Texture | null; detailAlbedoMapScale?: Vector2Like; detailAlbedoMapOffset?: Vector2Like; renderingMode?: string; alphaCutoff?: number; doubleSided?: boolean; nearFadeDistance?: number; gltfPacking?: boolean });
+declare class Material :: constructor(options?: { color?: ColorLike; emission?: ColorLike; smoothness?: number; unlit?: boolean; mainTexture?: Texture | null; mainTextureScale?: Vector2Like; mainTextureOffset?: Vector2Like; metallic?: number; normalMap?: Texture | null; normalScale?: number; metallicGlossMap?: Texture | null; hasSpecularColor?: boolean; specularColor?: ColorLike; occlusionMap?: Texture | null; occlusionStrength?: number; emissionMap?: Texture | null; detailAlbedoMap?: Texture | null; detailAlbedoMapScale?: Vector2Like; detailAlbedoMapOffset?: Vector2Like; renderingMode?: string; alphaCutoff?: number; doubleSided?: boolean; nearFadeDistance?: number; gltfPacking?: boolean; shader?: string });
 declare class Material :: copy(): Material;
 declare class Material :: destroy(): void;
 declare class Material :: detailAlbedoMap: Texture | null;
@@ -1029,7 +1179,10 @@ declare class Material :: doubleSided: boolean;
 declare class Material :: emission: Color;
 declare class Material :: emissionMap: Texture | null;
 declare class Material :: get renderingMode(): "opaque" | "cutout" | "fade" | "transparent";
+declare class Material :: getFloat(name: string): number;
+declare class Material :: getVector(name: string): number[];
 declare class Material :: gltfPacking: boolean;
+declare class Material :: hasProperty(name: string): boolean;
 declare class Material :: hasSpecularColor: boolean;
 declare class Material :: mainTexture: Texture | null;
 declare class Material :: mainTextureOffset: Vector2;
@@ -1041,11 +1194,20 @@ declare class Material :: normalMap: Texture | null;
 declare class Material :: normalScale: number;
 declare class Material :: occlusionMap: Texture | null;
 declare class Material :: occlusionStrength: number;
+declare class Material :: readonly assetPath: string;
 declare class Material :: set renderingMode(v: string);
+declare class Material :: setColorProperty(name: string, color: Color): void;
+declare class Material :: setFloat(name: string, value: number): void;
+declare class Material :: setVector(name: string, x: number, options?: { y?: number; z?: number; w?: number }): void;
+declare class Material :: setVector(name: string, x: number, y?: number, z?: number, w?: number): void;
+declare class Material :: shader: string;
 declare class Material :: smoothness: number;
 declare class Material :: specularColor: Color;
 declare class Material :: static create(): Material;
-declare class Material :: static create(options: { color?: ColorLike; emission?: ColorLike; smoothness?: number; unlit?: boolean; mainTexture?: Texture | null; mainTextureScale?: Vector2Like; mainTextureOffset?: Vector2Like; metallic?: number; normalMap?: Texture | null; normalScale?: number; metallicGlossMap?: Texture | null; hasSpecularColor?: boolean; specularColor?: ColorLike; occlusionMap?: Texture | null; occlusionStrength?: number; emissionMap?: Texture | null; detailAlbedoMap?: Texture | null; detailAlbedoMapScale?: Vector2Like; detailAlbedoMapOffset?: Vector2Like; renderingMode?: string; alphaCutoff?: number; doubleSided?: boolean; nearFadeDistance?: number; gltfPacking?: boolean }): Material;
+declare class Material :: static create(options: { color?: ColorLike; emission?: ColorLike; smoothness?: number; unlit?: boolean; mainTexture?: Texture | null; mainTextureScale?: Vector2Like; mainTextureOffset?: Vector2Like; metallic?: number; normalMap?: Texture | null; normalScale?: number; metallicGlossMap?: Texture | null; hasSpecularColor?: boolean; specularColor?: ColorLike; occlusionMap?: Texture | null; occlusionStrength?: number; emissionMap?: Texture | null; detailAlbedoMap?: Texture | null; detailAlbedoMapScale?: Vector2Like; detailAlbedoMapOffset?: Vector2Like; renderingMode?: string; alphaCutoff?: number; doubleSided?: boolean; nearFadeDistance?: number; gltfPacking?: boolean; shader?: string }): Material;
+declare class Material :: static fromJSON(json: string): Material;
+declare class Material :: static load(path: string): Material;
+declare class Material :: static toJSON(material: Material): string;
 declare class Material :: unlit: boolean;
 declare class Material :: withColor(color: Color): Material;
 declare class Material :: withTexture(texture: Texture): Material;
@@ -1078,6 +1240,8 @@ declare class Matrix4x4 :: readonly inverse: Matrix4x4;
 declare class Matrix4x4 :: readonly transpose: Matrix4x4;
 declare class Mesh
 declare class Mesh :: destroy(): void;
+declare class Mesh :: generateLods(levels: number): void;
+declare class Mesh :: readonly lodLevels: number;
 declare class Mesh :: readonly primitive: string;
 declare class Mesh :: readonly triangleCount: number;
 declare class Mesh :: readonly vertexCount: number;
@@ -1119,6 +1283,9 @@ declare class MeshRenderer :: readonly transform: Transform;
 declare class MeshRenderer :: set shadowCastingMode(v: string);
 declare class MeshRenderer :: static attach(object: GameObject): MeshRenderer;
 declare class MeshRenderer :: static findOn(object: GameObject): MeshRenderer;
+declare class MeshRenderer :: vertexAnimation: VertexAnimation;
+declare class MeshRenderer :: vertexAnimationOffset: number;
+declare class MeshRenderer :: vertexAnimationSpeed: number;
 declare class Mirror
 declare class Mirror :: cullingMask: number;
 declare class Mirror :: getComponent<T>(cls: { prototype: T }): T | undefined;
@@ -1142,6 +1309,33 @@ declare class Model :: readonly meshCount: number;
 declare class Model :: readonly src: string;
 declare class Model :: static load(source: string): Model;
 declare class Model :: whenLoaded(): Promise<Model>;
+declare class Music
+declare class Music :: addStem(section: string, name: string, src: string, options?: { volume?: number }): void;
+declare class Music :: addStem(section: string, name: string, src: string, volume?: number): void;
+declare class Music :: constructor(bpm: number, beatsPerBar?: number, bus?: Bus);
+declare class Music :: offBar(token: number): boolean;
+declare class Music :: offBeat(token: number): boolean;
+declare class Music :: onBar(f: (a0: number) => void): number;
+declare class Music :: onBeat(f: (a0: number) => void): number;
+declare class Music :: play(section: string, at?: string, fade?: number): void;
+declare class Music :: play(section: string, options?: { at?: string; fade?: number }): void;
+declare class Music :: readonly bar: number;
+declare class Music :: readonly beat: number;
+declare class Music :: readonly beatInBar: number;
+declare class Music :: readonly beatsPerBar: number;
+declare class Music :: readonly bpm: number;
+declare class Music :: readonly playing: boolean;
+declare class Music :: readonly section: string;
+declare class Music :: remove(): void;
+declare class Music :: setStemVolume(name: string, volume: number, fade?: number): void;
+declare class Music :: setStemVolume(name: string, volume: number, options?: { fade?: number }): void;
+declare class Music :: static create(bpm: number, beatsPerBar?: number, bus?: Bus): Music;
+declare class Music :: static create(bpm: number, options?: { beatsPerBar?: number; bus?: Bus }): Music;
+declare class Music :: stemVolume(name: string): number;
+declare class Music :: stinger(src: string, at?: string, volume?: number): void;
+declare class Music :: stinger(src: string, options?: { at?: string; volume?: number }): void;
+declare class Music :: stop(fade?: number, at?: string): void;
+declare class Music :: stop(options?: { fade?: number; at?: string }): void;
 declare class NavGrid
 declare class NavGrid :: cellToWorld(cellAt: Vector3Like): Vector3;
 declare class NavGrid :: constructor(size: Vector3Like, origin: Vector3Like, cellSize?: number);
@@ -1369,11 +1563,12 @@ declare class Pose :: transformedBy(parent: Pose): Pose;
 declare class PostProcess
 declare class PostProcess :: camera: Camera | null;
 declare class PostProcess :: constructor(effect: PostEffect);
-declare class PostProcess :: constructor(effect: PostEffect, options: { enabled?: boolean; order?: number; camera?: Camera | null; passes?: number; usesDepth?: boolean });
+declare class PostProcess :: constructor(effect: PostEffect, options: { enabled?: boolean; order?: number; camera?: Camera | null; passes?: number; usesDepth?: boolean; hdr?: boolean });
 declare class PostProcess :: destroy(): void;
 declare class PostProcess :: enabled: boolean;
 declare class PostProcess :: getColor(name: string): Color;
 declare class PostProcess :: getFloat(name: string): number;
+declare class PostProcess :: hdr: boolean;
 declare class PostProcess :: order: number;
 declare class PostProcess :: passes: number;
 declare class PostProcess :: readonly effect: string;
@@ -1834,6 +2029,25 @@ declare class Sprite :: static grid(texture: Texture, columns: number, rows: num
 declare class Sprite :: static grid(texture: Texture, columns: number, rows: number, pivot?: Vector2, pixelsPerUnit?: number): Sprite[];
 declare class Sprite :: static gridCell(texture: Texture, columns: number, rows: number, index: number): Sprite;
 declare class Sprite :: texture: Texture | null;
+declare class SpriteAnimator
+declare class SpriteAnimator :: columns: number;
+declare class SpriteAnimator :: firstFrame: number;
+declare class SpriteAnimator :: fps: number;
+declare class SpriteAnimator :: frame(): number;
+declare class SpriteAnimator :: frameCount: number;
+declare class SpriteAnimator :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class SpriteAnimator :: looping: boolean;
+declare class SpriteAnimator :: pixelsPerUnit: number;
+declare class SpriteAnimator :: play(first: number, count?: number, fps?: number): void;
+declare class SpriteAnimator :: play(first: number, options?: { count?: number; fps?: number }): void;
+declare class SpriteAnimator :: playing: boolean;
+declare class SpriteAnimator :: readonly gameObject: GameObject;
+declare class SpriteAnimator :: readonly transform: Transform;
+declare class SpriteAnimator :: rows: number;
+declare class SpriteAnimator :: static attach(object: GameObject): SpriteAnimator;
+declare class SpriteAnimator :: static findOn(object: GameObject): SpriteAnimator;
+declare class SpriteAnimator :: texture: Texture | null;
+declare class SpriteAnimator :: time: number;
 declare class SpriteRenderer
 declare class SpriteRenderer :: color: Color;
 declare class SpriteRenderer :: flipX: boolean;
@@ -1864,6 +2078,25 @@ declare class Swarm :: static create(grid: NavGrid, field: FlowField, options?: 
 declare class Swarm :: static create(grid: NavGrid, field: FlowField, radius?: number): Swarm;
 declare class Swarm :: step(dt: number): void;
 declare class Swarm :: velocity(index: number): Vector3;
+declare class Terrain
+declare class Terrain :: constructor(width: number, length: number, resolution: number);
+declare class Terrain :: heightAt(x: number, z: number): number;
+declare class Terrain :: private collider;
+declare class Terrain :: private heights;
+declare class Terrain :: private mesh;
+declare class Terrain :: readonly gameObject: GameObject;
+declare class Terrain :: readonly length: number;
+declare class Terrain :: readonly material: Material;
+declare class Terrain :: readonly resolution: number;
+declare class Terrain :: readonly width: number;
+declare class Terrain :: rebuild(): void;
+declare class Terrain :: setHeight(i: number, j: number, height: number): void;
+declare class Terrain :: setHeights(fn: (x: number, z: number) => number): void;
+declare class Terrain :: setLayers(sand: Color, grass: Color, rock: Color, snow: Color): void;
+declare class Terrain :: setLevels(sandTop: number, snowStart: number, rockSlope: number, blend: number): void;
+declare class Terrain :: static create(width: number, length: number, resolution: number): Terrain;
+declare class Terrain :: static fractal(x: number, z: number, octaves: number): number;
+declare class Terrain :: static noise(x: number, z: number): number;
 declare class TextMesh
 declare class TextMesh :: color: Color;
 declare class TextMesh :: font: string;
@@ -1933,6 +2166,29 @@ declare class TimeUntil :: length: number;
 declare class TimeUntil :: readonly done: boolean;
 declare class TimeUntil :: readonly fraction: number;
 declare class TimeUntil :: readonly seconds: number;
+declare class Timeline
+declare class Timeline :: active(object: GameObject, start: number, end: number): Timeline;
+declare class Timeline :: constructor();
+declare class Timeline :: constructor(options: { time?: number; duration?: number; speed?: number; looping?: boolean });
+declare class Timeline :: destroy(): void;
+declare class Timeline :: duration: number;
+declare class Timeline :: event(time: number, f: () => void): Timeline;
+declare class Timeline :: looping: boolean;
+declare class Timeline :: onFinished(f: () => void): Timeline;
+declare class Timeline :: pause(): void;
+declare class Timeline :: play(): void;
+declare class Timeline :: positionKey(object: GameObject, time: number, position: Vector3, ease?: string): Timeline;
+declare class Timeline :: positionKey(object: GameObject, time: number, position: Vector3, options?: { ease?: string }): Timeline;
+declare class Timeline :: readonly playing: boolean;
+declare class Timeline :: rotationKey(object: GameObject, time: number, rotation: Quaternion, ease?: string): Timeline;
+declare class Timeline :: rotationKey(object: GameObject, time: number, rotation: Quaternion, options?: { ease?: string }): Timeline;
+declare class Timeline :: sound(time: number, path: string, options?: { volume?: number }): Timeline;
+declare class Timeline :: sound(time: number, path: string, volume?: number): Timeline;
+declare class Timeline :: speed: number;
+declare class Timeline :: static create(): Timeline;
+declare class Timeline :: static create(options: { time?: number; duration?: number; speed?: number; looping?: boolean }): Timeline;
+declare class Timeline :: stop(): void;
+declare class Timeline :: time: number;
 declare class Transform
 declare class Transform :: detachChildren(): void;
 declare class Transform :: eulerAngles: Vector3;
@@ -1977,6 +2233,62 @@ declare class Transform :: transformPoint(p: Vector3): Vector3;
 declare class Transform :: transformVector(v: Vector3): Vector3;
 declare class Transform :: translate(delta: Vector3, options?: { space?: string }): void;
 declare class Transform :: translate(delta: Vector3, space?: string): void;
+declare class Tween
+declare class Tween :: delay(seconds: number): Tween;
+declare class Tween :: ease(ease: Ease): Tween;
+declare class Tween :: kill(): void;
+declare class Tween :: loops(count: number, kind?: TweenLoop): Tween;
+declare class Tween :: loops(count: number, options?: { kind?: TweenLoop }): Tween;
+declare class Tween :: onComplete(f: () => void): Tween;
+declare class Tween :: pause(): void;
+declare class Tween :: play(): void;
+declare class Tween :: readonly active: boolean;
+declare class Tween :: readonly delaySeconds: number;
+declare class Tween :: readonly duration: number;
+declare class Tween :: readonly progress: number;
+declare class Tween :: static count(): number;
+declare class Tween :: static evaluate(ease: Ease, t: number): number;
+declare class Tween :: static killAll(object: GameObject): number;
+declare class Tween :: static move(object: GameObject, to: Vector3, seconds: number, ease?: Ease): Tween;
+declare class Tween :: static move(object: GameObject, to: Vector3, seconds: number, options?: { ease?: Ease }): Tween;
+declare class Tween :: static moveLocal(object: GameObject, to: Vector3, seconds: number, ease?: Ease): Tween;
+declare class Tween :: static moveLocal(object: GameObject, to: Vector3, seconds: number, options?: { ease?: Ease }): Tween;
+declare class Tween :: static rotate(object: GameObject, to: Quaternion, seconds: number, ease?: Ease): Tween;
+declare class Tween :: static rotate(object: GameObject, to: Quaternion, seconds: number, options?: { ease?: Ease }): Tween;
+declare class Tween :: static rotateLocal(object: GameObject, to: Quaternion, seconds: number, ease?: Ease): Tween;
+declare class Tween :: static rotateLocal(object: GameObject, to: Quaternion, seconds: number, options?: { ease?: Ease }): Tween;
+declare class Tween :: static scale(object: GameObject, to: Vector3, seconds: number, ease?: Ease): Tween;
+declare class Tween :: static scale(object: GameObject, to: Vector3, seconds: number, options?: { ease?: Ease }): Tween;
+declare class Tween :: static value(from: number, to: number, seconds: number, onUpdate: (a0: number) => void, ease?: Ease): Tween;
+declare class Tween :: static value(from: number, to: number, seconds: number, onUpdate: (a0: number) => void, options?: { ease?: Ease }): Tween;
+declare class Tween :: unscaled(): Tween;
+declare class TweenSequence
+declare class TweenSequence :: append(tween: Tween): TweenSequence;
+declare class TweenSequence :: get duration(): number;
+declare class TweenSequence :: interval(seconds: number): TweenSequence;
+declare class TweenSequence :: join(tween: Tween): TweenSequence;
+declare class TweenSequence :: kill(): void;
+declare class TweenSequence :: onComplete(fn: () => void): TweenSequence;
+declare class TweenSequence :: pause(): void;
+declare class TweenSequence :: play(): void;
+declare class TweenSequence :: private done;
+declare class TweenSequence :: private end;
+declare class TweenSequence :: private lastStart;
+declare class TweenSequence :: private timer;
+declare class TweenSequence :: private tweens;
+declare class TwoBoneIK
+declare class TwoBoneIK :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class TwoBoneIK :: hint: GameObject | null;
+declare class TwoBoneIK :: matchTargetRotation: boolean;
+declare class TwoBoneIK :: mid: GameObject | null;
+declare class TwoBoneIK :: readonly gameObject: GameObject;
+declare class TwoBoneIK :: readonly transform: Transform;
+declare class TwoBoneIK :: root: GameObject | null;
+declare class TwoBoneIK :: static attach(object: GameObject): TwoBoneIK;
+declare class TwoBoneIK :: static findOn(object: GameObject): TwoBoneIK;
+declare class TwoBoneIK :: target: GameObject | null;
+declare class TwoBoneIK :: tip: GameObject | null;
+declare class TwoBoneIK :: weight: number;
 declare class URL
 declare class URL :: constructor(url: string | URL, base?: string | URL);
 declare class URL :: get host(): string;
@@ -2010,6 +2322,19 @@ declare class URLSearchParams :: set(name: string, value: string): void;
 declare class URLSearchParams :: sort(): void;
 declare class URLSearchParams :: toString(): string;
 declare class URLSearchParams :: values(): string[];
+declare class UtilityAction
+declare class UtilityAction :: constructor(name: string, score: () => number, run: (dt: number) => void);
+declare class UtilityAction :: enter: () => void;
+declare class UtilityAction :: exit: () => void;
+declare class UtilityAction :: readonly name: string;
+declare class UtilityAction :: run: (dt: number) => void;
+declare class UtilityAction :: score: () => number;
+declare class UtilityBrain
+declare class UtilityBrain :: constructor(actions: UtilityAction[]);
+declare class UtilityBrain :: current: UtilityAction | null;
+declare class UtilityBrain :: readonly actions: UtilityAction[];
+declare class UtilityBrain :: stickiness;
+declare class UtilityBrain :: tick(dt: number): UtilityAction | null;
 declare class Vector2
 declare class Vector2 :: add(b: Vector2): Vector2;
 declare class Vector2 :: constructor(x: number, y: number);
@@ -2097,6 +2422,61 @@ declare class Vector4 :: w: number;
 declare class Vector4 :: x: number;
 declare class Vector4 :: y: number;
 declare class Vector4 :: z: number;
+declare class Vehicle
+declare class Vehicle :: addWheel(at: Vector3, radius: number, options?: { suspension?: number; stiffness?: number; grip?: number }): number;
+declare class Vehicle :: addWheel(at: Vector3, radius: number, suspension?: number, stiffness?: number, grip?: number): number;
+declare class Vehicle :: constructor(body: Rigidbody);
+declare class Vehicle :: destroy(): void;
+declare class Vehicle :: readonly speed: number;
+declare class Vehicle :: readonly wheelCount: number;
+declare class Vehicle :: setBrake(wheel: number, force: number): void;
+declare class Vehicle :: setEngine(wheel: number, force: number): void;
+declare class Vehicle :: setSteering(wheel: number, degrees: number): void;
+declare class Vehicle :: static create(body: Rigidbody): Vehicle;
+declare class Vehicle :: wheelGrounded(wheel: number): boolean;
+declare class Vehicle :: wheelPosition(wheel: number): Vector3;
+declare class Vehicle :: wheelSpin(wheel: number): number;
+declare class VertexAnimation
+declare class VertexAnimation :: readonly error: string;
+declare class VertexAnimation :: readonly fps: number;
+declare class VertexAnimation :: readonly frameCount: number;
+declare class VertexAnimation :: readonly isBaked: boolean;
+declare class VertexAnimation :: readonly length: number;
+declare class VertexAnimation :: static bake(root: GameObject, renderer: SkinnedMeshRenderer, clip: AnimationClip, fps?: number): VertexAnimation;
+declare class VertexAnimation :: static bake(root: GameObject, renderer: SkinnedMeshRenderer, clip: AnimationClip, options?: { fps?: number }): VertexAnimation;
+declare class VirtualCamera
+declare class VirtualCamera :: confine: boolean;
+declare class VirtualCamera :: confineMax: Vector3;
+declare class VirtualCamera :: confineMin: Vector3;
+declare class VirtualCamera :: damping: number;
+declare class VirtualCamera :: fieldOfView: number;
+declare class VirtualCamera :: follow: GameObject | null;
+declare class VirtualCamera :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class VirtualCamera :: lookAt: GameObject | null;
+declare class VirtualCamera :: noiseAmplitude: number;
+declare class VirtualCamera :: noiseFrequency: number;
+declare class VirtualCamera :: offset: Vector3;
+declare class VirtualCamera :: offsetInTargetSpace: boolean;
+declare class VirtualCamera :: priority: number;
+declare class VirtualCamera :: readonly gameObject: GameObject;
+declare class VirtualCamera :: readonly transform: Transform;
+declare class VirtualCamera :: static attach(object: GameObject): VirtualCamera;
+declare class VirtualCamera :: static findOn(object: GameObject): VirtualCamera;
+declare class Water
+declare class Water :: constructor(size: number, resolution: number);
+declare class Water :: heightAt(x: number, z: number): number;
+declare class Water :: private choppiness;
+declare class Water :: private direction;
+declare class Water :: private height;
+declare class Water :: private length;
+declare class Water :: private speed;
+declare class Water :: readonly gameObject: GameObject;
+declare class Water :: readonly material: Material;
+declare class Water :: setColors(deep: Color, shallow: Color): void;
+declare class Water :: setFoam(color: Color, amount: number): void;
+declare class Water :: setLook(smoothness: number, opacity: number, choppiness: number): void;
+declare class Water :: setWaves(height: number, length: number, speed: number, direction: number): void;
+declare class Water :: static create(size: number, resolution: number): Water;
 declare class WebSocket
 declare class WebSocket :: addEventListener(type: string, listener: (e: WebSocketEvent) => void): () => void;
 declare class WebSocket :: binaryType: string;
@@ -2265,6 +2645,7 @@ declare function useRef<T>(init: T): RefObject<T>;
 declare function useRef<T>(init: null): RefObject<T | null>;
 declare function useState<T>(init: T | (() => T)): [T, (v: T | ((prev: T) => T)) => void];
 declare function useSyncExternalStore<T>(subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T): T;
+declare function utilityShare(x: number, min: number, max: number): number;
 declare interface AnimatorStateInfo
 declare interface AnimatorStateInfo :: length: number;
 declare interface AnimatorStateInfo :: name: string;
@@ -2500,6 +2881,8 @@ declare module "@platypus/engine" :: export import AbortController = globalThis.
 declare module "@platypus/engine" :: export import AbortSignal = globalThis.AbortSignal;
 declare module "@platypus/engine" :: export import Acoustics = globalThis.Acoustics;
 declare module "@platypus/engine" :: export import AddEventListenerOptions = globalThis.AddEventListenerOptions;
+declare module "@platypus/engine" :: export import AiCore = globalThis.AiCore;
+declare module "@platypus/engine" :: export import AimIK = globalThis.AimIK;
 declare module "@platypus/engine" :: export import Animation = globalThis.Animation;
 declare module "@platypus/engine" :: export import AnimationBlendTree = globalThis.AnimationBlendTree;
 declare module "@platypus/engine" :: export import AnimationBuilder = globalThis.AnimationBuilder;
@@ -2526,6 +2909,7 @@ declare module "@platypus/engine" :: export import AudioSource = globalThis.Audi
 declare module "@platypus/engine" :: export import AudioSurface = globalThis.AudioSurface;
 declare module "@platypus/engine" :: export import AudioZone = globalThis.AudioZone;
 declare module "@platypus/engine" :: export import AutoExposureSettings = globalThis.AutoExposureSettings;
+declare module "@platypus/engine" :: export import BehaviorTree = globalThis.BehaviorTree;
 declare module "@platypus/engine" :: export import BlendChild = globalThis.BlendChild;
 declare module "@platypus/engine" :: export import BlendSpec = globalThis.BlendSpec;
 declare module "@platypus/engine" :: export import BloomSettings = globalThis.BloomSettings;
@@ -2533,13 +2917,26 @@ declare module "@platypus/engine" :: export import BoneWeights = globalThis.Bone
 declare module "@platypus/engine" :: export import Bounds = globalThis.Bounds;
 declare module "@platypus/engine" :: export import BoxCollider = globalThis.BoxCollider;
 declare module "@platypus/engine" :: export import BoxCollider2D = globalThis.BoxCollider2D;
+declare module "@platypus/engine" :: export import BtAction = globalThis.BtAction;
+declare module "@platypus/engine" :: export import BtCondition = globalThis.BtCondition;
+declare module "@platypus/engine" :: export import BtCooldown = globalThis.BtCooldown;
+declare module "@platypus/engine" :: export import BtInvert = globalThis.BtInvert;
+declare module "@platypus/engine" :: export import BtNode = globalThis.BtNode;
+declare module "@platypus/engine" :: export import BtParallel = globalThis.BtParallel;
+declare module "@platypus/engine" :: export import BtRepeat = globalThis.BtRepeat;
+declare module "@platypus/engine" :: export import BtSelector = globalThis.BtSelector;
+declare module "@platypus/engine" :: export import BtSequence = globalThis.BtSequence;
+declare module "@platypus/engine" :: export import BtStatus = globalThis.BtStatus;
+declare module "@platypus/engine" :: export import BtWait = globalThis.BtWait;
 declare module "@platypus/engine" :: export import Bus = globalThis.Bus;
 declare module "@platypus/engine" :: export import Camera = globalThis.Camera;
+declare module "@platypus/engine" :: export import CameraBrain = globalThis.CameraBrain;
 declare module "@platypus/engine" :: export import CameraFollow = globalThis.CameraFollow;
 declare module "@platypus/engine" :: export import CameraOrbit = globalThis.CameraOrbit;
 declare module "@platypus/engine" :: export import Cameras = globalThis.Cameras;
 declare module "@platypus/engine" :: export import CapsuleCollider = globalThis.CapsuleCollider;
 declare module "@platypus/engine" :: export import CapsuleCollider2D = globalThis.CapsuleCollider2D;
+declare module "@platypus/engine" :: export import ChainIK = globalThis.ChainIK;
 declare module "@platypus/engine" :: export import CharacterController = globalThis.CharacterController;
 declare module "@platypus/engine" :: export import CharacterJoint = globalThis.CharacterJoint;
 declare module "@platypus/engine" :: export import CircleCollider2D = globalThis.CircleCollider2D;
@@ -2571,13 +2968,17 @@ declare module "@platypus/engine" :: export import Cursor = globalThis.Cursor;
 declare module "@platypus/engine" :: export import CursorLockMode = globalThis.CursorLockMode;
 declare module "@platypus/engine" :: export import DOMException = globalThis.DOMException;
 declare module "@platypus/engine" :: export import DOMRect = globalThis.DOMRect;
+declare module "@platypus/engine" :: export import DataAssets = globalThis.DataAssets;
 declare module "@platypus/engine" :: export import DateTime = globalThis.DateTime;
 declare module "@platypus/engine" :: export import Debug = globalThis.Debug;
+declare module "@platypus/engine" :: export import Decal = globalThis.Decal;
 declare module "@platypus/engine" :: export import Directivity = globalThis.Directivity;
+declare module "@platypus/engine" :: export import Ease = globalThis.Ease;
 declare module "@platypus/engine" :: export import EdgeCollider2D = globalThis.EdgeCollider2D;
 declare module "@platypus/engine" :: export import Editor = globalThis.Editor;
 declare module "@platypus/engine" :: export import EditorScene = globalThis.EditorScene;
 declare module "@platypus/engine" :: export import Emitter = globalThis.Emitter;
+declare module "@platypus/engine" :: export import EventBus = globalThis.EventBus;
 declare module "@platypus/engine" :: export import EventList = globalThis.EventList;
 declare module "@platypus/engine" :: export import EventListenerOptions = globalThis.EventListenerOptions;
 declare module "@platypus/engine" :: export import ExposureMetering = globalThis.ExposureMetering;
@@ -2600,6 +3001,8 @@ declare module "@platypus/engine" :: export import Gamepad = globalThis.Gamepad;
 declare module "@platypus/engine" :: export import Gizmos = globalThis.Gizmos;
 declare module "@platypus/engine" :: export import Goap = globalThis.Goap;
 declare module "@platypus/engine" :: export import GraphicsSettings = globalThis.GraphicsSettings;
+declare module "@platypus/engine" :: export import Grass = globalThis.Grass;
+declare module "@platypus/engine" :: export import GrassCore = globalThis.GrassCore;
 declare module "@platypus/engine" :: export import Headers = globalThis.Headers;
 declare module "@platypus/engine" :: export import HeightFogSettings = globalThis.HeightFogSettings;
 declare module "@platypus/engine" :: export import HideFlags = globalThis.HideFlags;
@@ -2607,6 +3010,8 @@ declare module "@platypus/engine" :: export import HingeJoint = globalThis.Hinge
 declare module "@platypus/engine" :: export import HingeJoint2D = globalThis.HingeJoint2D;
 declare module "@platypus/engine" :: export import Htn = globalThis.Htn;
 declare module "@platypus/engine" :: export import IncomingMessage = globalThis.IncomingMessage;
+declare module "@platypus/engine" :: export import InputAction = globalThis.InputAction;
+declare module "@platypus/engine" :: export import InputActions = globalThis.InputActions;
 declare module "@platypus/engine" :: export import InputEventArgs = globalThis.InputEventArgs;
 declare module "@platypus/engine" :: export import InputEventType = globalThis.InputEventType;
 declare module "@platypus/engine" :: export import InstantiateObjectOptions = globalThis.InstantiateObjectOptions;
@@ -2618,6 +3023,7 @@ declare module "@platypus/engine" :: export import Lightmapping = globalThis.Lig
 declare module "@platypus/engine" :: export import LineRenderer = globalThis.LineRenderer;
 declare module "@platypus/engine" :: export import LineRenderer2D = globalThis.LineRenderer2D;
 declare module "@platypus/engine" :: export import LoadSceneMode = globalThis.LoadSceneMode;
+declare module "@platypus/engine" :: export import Localization = globalThis.Localization;
 declare module "@platypus/engine" :: export import LodLevel = globalThis.LodLevel;
 declare module "@platypus/engine" :: export import Log = globalThis.Log;
 declare module "@platypus/engine" :: export import LogRecord = globalThis.LogRecord;
@@ -2631,6 +3037,8 @@ declare module "@platypus/engine" :: export import MeshRenderer = globalThis.Mes
 declare module "@platypus/engine" :: export import Microphone = globalThis.Microphone;
 declare module "@platypus/engine" :: export import Mirror = globalThis.Mirror;
 declare module "@platypus/engine" :: export import Model = globalThis.Model;
+declare module "@platypus/engine" :: export import Mods = globalThis.Mods;
+declare module "@platypus/engine" :: export import Music = globalThis.Music;
 declare module "@platypus/engine" :: export import NavGrid = globalThis.NavGrid;
 declare module "@platypus/engine" :: export import Net = globalThis.Net;
 declare module "@platypus/engine" :: export import NetCore = globalThis.NetCore;
@@ -2640,6 +3048,7 @@ declare module "@platypus/engine" :: export import NumberList = globalThis.Numbe
 declare module "@platypus/engine" :: export import ParticleBurst = globalThis.ParticleBurst;
 declare module "@platypus/engine" :: export import ParticleShapeSpec = globalThis.ParticleShapeSpec;
 declare module "@platypus/engine" :: export import ParticleSystem = globalThis.ParticleSystem;
+declare module "@platypus/engine" :: export import Perception = globalThis.Perception;
 declare module "@platypus/engine" :: export import Physics = globalThis.Physics;
 declare module "@platypus/engine" :: export import Physics2D = globalThis.Physics2D;
 declare module "@platypus/engine" :: export import PhysicsBody = globalThis.PhysicsBody;
@@ -2652,6 +3061,7 @@ declare module "@platypus/engine" :: export import PlaneRenderer = globalThis.Pl
 declare module "@platypus/engine" :: export import Playback = globalThis.Playback;
 declare module "@platypus/engine" :: export import PlayerPrefs = globalThis.PlayerPrefs;
 declare module "@platypus/engine" :: export import PolygonCollider2D = globalThis.PolygonCollider2D;
+declare module "@platypus/engine" :: export import Pool = globalThis.Pool;
 declare module "@platypus/engine" :: export import Pose = globalThis.Pose;
 declare module "@platypus/engine" :: export import PostEffect = globalThis.PostEffect;
 declare module "@platypus/engine" :: export import PostProcess = globalThis.PostProcess;
@@ -2685,6 +3095,7 @@ declare module "@platypus/engine" :: export import RTCSessionDescriptionInit = g
 declare module "@platypus/engine" :: export import RTCStats = globalThis.RTCStats;
 declare module "@platypus/engine" :: export import RTCTrackEvent = globalThis.RTCTrackEvent;
 declare module "@platypus/engine" :: export import RTCTrackEventHandler = globalThis.RTCTrackEventHandler;
+declare module "@platypus/engine" :: export import Ragdoll = globalThis.Ragdoll;
 declare module "@platypus/engine" :: export import Random = globalThis.Random;
 declare module "@platypus/engine" :: export import Ray = globalThis.Ray;
 declare module "@platypus/engine" :: export import RaycastHit = globalThis.RaycastHit;
@@ -2711,10 +3122,12 @@ declare module "@platypus/engine" :: export import Rng = globalThis.Rng;
 declare module "@platypus/engine" :: export import Rolloff = globalThis.Rolloff;
 declare module "@platypus/engine" :: export import Rope = globalThis.Rope;
 declare module "@platypus/engine" :: export import RopeJoint = globalThis.RopeJoint;
+declare module "@platypus/engine" :: export import SaveGame = globalThis.SaveGame;
 declare module "@platypus/engine" :: export import Scene = globalThis.Scene;
 declare module "@platypus/engine" :: export import SceneData = globalThis.SceneData;
 declare module "@platypus/engine" :: export import SceneManager = globalThis.SceneManager;
 declare module "@platypus/engine" :: export import SceneObjectData = globalThis.SceneObjectData;
+declare module "@platypus/engine" :: export import SceneStreaming = globalThis.SceneStreaming;
 declare module "@platypus/engine" :: export import Screen = globalThis.Screen;
 declare module "@platypus/engine" :: export import ShadowQualityMode = globalThis.ShadowQualityMode;
 declare module "@platypus/engine" :: export import Shapes = globalThis.Shapes;
@@ -2734,6 +3147,7 @@ declare module "@platypus/engine" :: export import SplineLoopMode = globalThis.S
 declare module "@platypus/engine" :: export import SplineNearest = globalThis.SplineNearest;
 declare module "@platypus/engine" :: export import SpringJoint = globalThis.SpringJoint;
 declare module "@platypus/engine" :: export import Sprite = globalThis.Sprite;
+declare module "@platypus/engine" :: export import SpriteAnimator = globalThis.SpriteAnimator;
 declare module "@platypus/engine" :: export import SpriteRenderer = globalThis.SpriteRenderer;
 declare module "@platypus/engine" :: export import StateOpts = globalThis.StateOpts;
 declare module "@platypus/engine" :: export import Steam = globalThis.Steam;
@@ -2741,6 +3155,8 @@ declare module "@platypus/engine" :: export import Steering = globalThis.Steerin
 declare module "@platypus/engine" :: export import Swarm = globalThis.Swarm;
 declare module "@platypus/engine" :: export import SystemInfo = globalThis.SystemInfo;
 declare module "@platypus/engine" :: export import TangentMode = globalThis.TangentMode;
+declare module "@platypus/engine" :: export import Terrain = globalThis.Terrain;
+declare module "@platypus/engine" :: export import TerrainCore = globalThis.TerrainCore;
 declare module "@platypus/engine" :: export import TextMesh = globalThis.TextMesh;
 declare module "@platypus/engine" :: export import Texture = globalThis.Texture;
 declare module "@platypus/engine" :: export import TextureOptions = globalThis.TextureOptions;
@@ -2749,8 +3165,13 @@ declare module "@platypus/engine" :: export import Time = globalThis.Time;
 declare module "@platypus/engine" :: export import TimeSince = globalThis.TimeSince;
 declare module "@platypus/engine" :: export import TimeSpan = globalThis.TimeSpan;
 declare module "@platypus/engine" :: export import TimeUntil = globalThis.TimeUntil;
+declare module "@platypus/engine" :: export import Timeline = globalThis.Timeline;
 declare module "@platypus/engine" :: export import Transform = globalThis.Transform;
 declare module "@platypus/engine" :: export import TransitionSpec = globalThis.TransitionSpec;
+declare module "@platypus/engine" :: export import Tween = globalThis.Tween;
+declare module "@platypus/engine" :: export import TweenLoop = globalThis.TweenLoop;
+declare module "@platypus/engine" :: export import TweenSequence = globalThis.TweenSequence;
+declare module "@platypus/engine" :: export import TwoBoneIK = globalThis.TwoBoneIK;
 declare module "@platypus/engine" :: export import URL = globalThis.URL;
 declare module "@platypus/engine" :: export import URLSearchParams = globalThis.URLSearchParams;
 declare module "@platypus/engine" :: export import UiInspector = globalThis.UiInspector;
@@ -2758,6 +3179,8 @@ declare module "@platypus/engine" :: export import UiNode = globalThis.UiNode;
 declare module "@platypus/engine" :: export import UiResources = globalThis.UiResources;
 declare module "@platypus/engine" :: export import UiScale = globalThis.UiScale;
 declare module "@platypus/engine" :: export import UnderlyingSource = globalThis.UnderlyingSource;
+declare module "@platypus/engine" :: export import UtilityAction = globalThis.UtilityAction;
+declare module "@platypus/engine" :: export import UtilityBrain = globalThis.UtilityBrain;
 declare module "@platypus/engine" :: export import Vector2 = globalThis.Vector2;
 declare module "@platypus/engine" :: export import Vector2Int = globalThis.Vector2Int;
 declare module "@platypus/engine" :: export import Vector2Like = globalThis.Vector2Like;
@@ -2765,10 +3188,15 @@ declare module "@platypus/engine" :: export import Vector3 = globalThis.Vector3;
 declare module "@platypus/engine" :: export import Vector3Int = globalThis.Vector3Int;
 declare module "@platypus/engine" :: export import Vector3Like = globalThis.Vector3Like;
 declare module "@platypus/engine" :: export import Vector4 = globalThis.Vector4;
+declare module "@platypus/engine" :: export import Vehicle = globalThis.Vehicle;
+declare module "@platypus/engine" :: export import VertexAnimation = globalThis.VertexAnimation;
+declare module "@platypus/engine" :: export import VirtualCamera = globalThis.VirtualCamera;
 declare module "@platypus/engine" :: export import Voice = globalThis.Voice;
 declare module "@platypus/engine" :: export import VolumeDenoising = globalThis.VolumeDenoising;
 declare module "@platypus/engine" :: export import VolumeDetail = globalThis.VolumeDetail;
 declare module "@platypus/engine" :: export import VolumetricFogSettings = globalThis.VolumetricFogSettings;
+declare module "@platypus/engine" :: export import Water = globalThis.Water;
+declare module "@platypus/engine" :: export import WaterCore = globalThis.WaterCore;
 declare module "@platypus/engine" :: export import WebSocket = globalThis.WebSocket;
 declare module "@platypus/engine" :: export import WebSocketEvent = globalThis.WebSocketEvent;
 declare module "@platypus/engine" :: export import Window = globalThis.Window;
@@ -2796,6 +3224,7 @@ declare module "@platypus/engine" :: export import rpc = globalThis.rpc;
 declare module "@platypus/engine" :: export import setInterval = globalThis.setInterval;
 declare module "@platypus/engine" :: export import setTimeout = globalThis.setTimeout;
 declare module "@platypus/engine" :: export import sync = globalThis.sync;
+declare module "@platypus/engine" :: export import utilityShare = globalThis.utilityShare;
 declare module "@platypus/engine" :: export import window = globalThis.window;
 declare module "@platypus/react"
 declare module "@platypus/react" :: export import AnimationEvent = globalThis.AnimationEvent;
@@ -2875,6 +3304,7 @@ declare namespace Acoustics :: let occlusionLayers: number;
 declare namespace Acoustics :: let pulseInterval: number;
 declare namespace Acoustics :: let raySpread: number;
 declare namespace Acoustics :: let speedOfSound: number;
+declare namespace AiCore
 declare namespace AnimationCullingType
 declare namespace AnimationCullingType :: function name(index: number): AnimationCullingType;
 declare namespace AnimationCullingType :: function parse(name: string): number;
@@ -2912,6 +3342,9 @@ declare namespace Application :: function showVideoSettings(): void;
 declare namespace Application :: let runInBackground: boolean;
 declare namespace Application :: let targetFrameRate: number;
 declare namespace Assets
+declare namespace Assets :: const failedLoads: number;
+declare namespace Assets :: const pending: number;
+declare namespace Assets :: const progress: number;
 declare namespace Assets :: function count(): number;
 declare namespace Assets :: function exists(path: string): boolean;
 declare namespace Assets :: function guidAt(index: number): string;
@@ -2925,6 +3358,7 @@ declare namespace Assets :: function pathAt(index: number): string;
 declare namespace Assets :: function pathToGuid(path: string): string;
 declare namespace Assets :: function resolve(src: string): string;
 declare namespace Assets :: function takeChanges(): string;
+declare namespace Assets :: function whenAllLoaded(): Promise<void>;
 declare namespace Bounds
 declare namespace Bounds :: function create(center: Vector3, size: Vector3): Bounds;
 declare namespace Bounds :: function minMax(min: Vector3, max: Vector3): Bounds;
@@ -2957,6 +3391,14 @@ declare namespace CursorLockMode
 declare namespace CursorLockMode :: const Confined: string;
 declare namespace CursorLockMode :: const Locked: string;
 declare namespace CursorLockMode :: const None: string;
+declare namespace DataAssets
+declare namespace DataAssets :: function fromJson(path: string, json: string): GameObject;
+declare namespace DataAssets :: function get(path: string): GameObject;
+declare namespace DataAssets :: function isLoaded(path: string): boolean;
+declare namespace DataAssets :: function load(path: string): Promise<GameObject>;
+declare namespace DataAssets :: function loaded(): string[];
+declare namespace DataAssets :: function toJSON(object: GameObject): string;
+declare namespace DataAssets :: function unload(path: string): boolean;
 declare namespace DateTime
 declare namespace DateTime :: const now: DateTime;
 declare namespace DateTime :: const today: DateTime;
@@ -2978,6 +3420,9 @@ declare namespace Debug :: function logWarning(message: string): void;
 declare namespace Directivity
 declare namespace Directivity :: function name(index: number): Directivity;
 declare namespace Directivity :: function parse(name: string): number;
+declare namespace Ease
+declare namespace Ease :: function name(index: number): Ease;
+declare namespace Ease :: function parse(name: string): number;
 declare namespace Editor
 declare namespace Editor :: const isAvailable: boolean;
 declare namespace Editor :: const lastError: string;
@@ -3020,6 +3465,14 @@ declare namespace EditorScene :: function savePrefab(object: GameObject, path: s
 declare namespace EditorScene :: function saveScene(path: string): boolean;
 declare namespace EditorScene :: function setField(object: GameObject, kind: string, handle: number, name: string, json: string): boolean;
 declare namespace EditorScene :: function snapshot(object: GameObject): string;
+declare namespace EventBus
+declare namespace EventBus :: function emit(name: string, data?: string): number;
+declare namespace EventBus :: function emit(name: string, options?: { data?: string }): number;
+declare namespace EventBus :: function listenerCount(name: string): number;
+declare namespace EventBus :: function off(token: number): boolean;
+declare namespace EventBus :: function on(name: string, f: (a0: string) => void): number;
+declare namespace EventBus :: function once(name: string, f: (a0: string) => void): number;
+declare namespace EventBus :: function sent(name: string): number;
 declare namespace ExposureMetering
 declare namespace ExposureMetering :: function name(index: number): ExposureMetering;
 declare namespace ExposureMetering :: function parse(name: string): number;
@@ -3054,6 +3507,7 @@ declare namespace Gizmos :: let color: Color;
 declare namespace Gizmos :: let matrix: Matrix4x4;
 declare namespace GraphicsSettings
 declare namespace GraphicsSettings :: const lightUnits: string;
+declare namespace GrassCore
 declare namespace HideFlags
 declare namespace HideFlags :: const DontSave: number;
 declare namespace HideFlags :: const DontSaveInBuild: number;
@@ -3064,6 +3518,19 @@ declare namespace HideFlags :: const HideInHierarchy: number;
 declare namespace HideFlags :: const HideInInspector: number;
 declare namespace HideFlags :: const None: number;
 declare namespace HideFlags :: const NotEditable: number;
+declare namespace InputActions
+declare namespace InputActions :: const lastDevice: string;
+declare namespace InputActions :: function conflicts(map: string, path: string, except: InputAction): string[];
+declare namespace InputActions :: function disableMap(name: string): boolean;
+declare namespace InputActions :: function displayName(path: string): string;
+declare namespace InputActions :: function enableMap(name: string): boolean;
+declare namespace InputActions :: function find(name: string): InputAction;
+declare namespace InputActions :: function isMapEnabled(name: string): boolean;
+declare namespace InputActions :: function isRebinding(): boolean;
+declare namespace InputActions :: function load(json: string): boolean;
+declare namespace InputActions :: function loadOverrides(json: string): boolean;
+declare namespace InputActions :: function saveOverrides(): string;
+declare namespace InputActions :: function toJSON(): string;
 declare namespace InputEventType
 declare namespace InputEventType :: function name(index: number): InputEventType;
 declare namespace InputEventType :: function parse(name: string): number;
@@ -3100,6 +3567,22 @@ declare namespace Lightmapping :: let spacing: number;
 declare namespace LoadSceneMode
 declare namespace LoadSceneMode :: function name(index: number): LoadSceneMode;
 declare namespace LoadSceneMode :: function parse(name: string): number;
+declare namespace Localization
+declare namespace Localization :: const font: string;
+declare namespace Localization :: function fontFor(locale: string): string;
+declare namespace Localization :: function format(key: string, values: readonly string[]): string;
+declare namespace Localization :: function get(key: string): string;
+declare namespace Localization :: function has(key: string): boolean;
+declare namespace Localization :: function load(json: string): number;
+declare namespace Localization :: function loadFile(path: string): number;
+declare namespace Localization :: function locales(): string[];
+declare namespace Localization :: function offChanged(token: number): boolean;
+declare namespace Localization :: function onChanged(f: (a0: string) => void): () => void;
+declare namespace Localization :: function plural(key: string, count: number): string;
+declare namespace Localization :: function pluralForm(count: number): string;
+declare namespace Localization :: function setFont(locale: string, family: string): void;
+declare namespace Localization :: let defaultLocale: string;
+declare namespace Localization :: let locale: string;
 declare namespace Log
 declare namespace Log :: function error(message: string): void;
 declare namespace Log :: function info(message: string): void;
@@ -3146,6 +3629,12 @@ declare namespace Microphone :: const running: boolean;
 declare namespace Microphone :: function start(bus?: Bus, emitter?: Emitter, volume?: number): Playback;
 declare namespace Microphone :: function start(options?: { bus?: Bus; emitter?: Emitter; volume?: number }): Playback;
 declare namespace Microphone :: function stop(): void;
+declare namespace Mods
+declare namespace Mods :: const enabledCount: number;
+declare namespace Mods :: function addFolder(id: string, folder: string): void;
+declare namespace Mods :: function list(): string;
+declare namespace Mods :: function setEnabled(id: string, on: boolean): boolean;
+declare namespace Mods :: function setEnabled(id: string, options?: { on?: boolean }): boolean;
 declare namespace Net
 declare namespace NetCore
 declare namespace Network
@@ -3203,6 +3692,13 @@ declare namespace Network :: function tick(): number;
 declare namespace Network :: function tickRate(): number;
 declare namespace Network :: function time(): number;
 declare namespace Network :: function watch(address: string, name: string): void;
+declare namespace Perception
+declare namespace Perception :: function canSee(eye: GameObject, target: GameObject, fov?: number, range?: number, layerMask?: number): boolean;
+declare namespace Perception :: function canSee(eye: GameObject, target: GameObject, options?: { fov?: number; range?: number; layerMask?: number }): boolean;
+declare namespace Perception :: function inCone(eye: GameObject, point: Vector3, fov?: number, range?: number): boolean;
+declare namespace Perception :: function inCone(eye: GameObject, point: Vector3, options?: { fov?: number; range?: number }): boolean;
+declare namespace Perception :: function seen(eye: GameObject, targets: readonly GameObject[], fov?: number, range?: number, layerMask?: number): GameObject[];
+declare namespace Perception :: function seen(eye: GameObject, targets: readonly GameObject[], options?: { fov?: number; range?: number; layerMask?: number }): GameObject[];
 declare namespace Physics
 declare namespace Physics :: const snapshotCount: number;
 declare namespace Physics :: function addBall(radius: number): PhysicsCollider;
@@ -3254,6 +3750,11 @@ declare namespace PlayerPrefs :: function save(): void;
 declare namespace PlayerPrefs :: function setFloat(key: string, value: number): void;
 declare namespace PlayerPrefs :: function setInt(key: string, value: number): void;
 declare namespace PlayerPrefs :: function setString(key: string, value: string): void;
+declare namespace Pool
+declare namespace Pool :: function freeCount(prefab: Prefab): number;
+declare namespace Pool :: function get(prefab: Prefab): GameObject;
+declare namespace Pool :: function prewarm(prefab: Prefab, count: number): void;
+declare namespace Pool :: function release(object: GameObject): boolean;
 declare namespace Pose
 declare namespace Pose :: const identity: Pose;
 declare namespace Pose :: function create(position: Vector3, rotation: Quaternion): Pose;
@@ -3295,6 +3796,9 @@ declare namespace QualitySettings :: let shadowDistance: number;
 declare namespace QualitySettings :: let shadowResolution: number;
 declare namespace QualitySettings :: let shadows: ShadowQualityMode;
 declare namespace QualitySettings :: let softShadowQuality: "low" | "medium" | "high";
+declare namespace QualitySettings :: let streamingMipBias: number;
+declare namespace QualitySettings :: let streamingMipmapsActive: boolean;
+declare namespace QualitySettings :: let streamingMipmapsMemoryBudget: number;
 declare namespace QualitySettings :: let vSyncCount: number;
 declare namespace QualitySettings :: let volumetricFog: boolean;
 declare namespace Quaternion
@@ -3309,6 +3813,14 @@ declare namespace Quaternion :: function fromToRotation(from: Vector3, to: Vecto
 declare namespace Quaternion :: function lookRotation(direction: Vector3): Quaternion;
 declare namespace Quaternion :: function lookRotation(direction: Vector3, up: Vector3): Quaternion;
 declare namespace RTCMedia
+declare namespace Ragdoll
+declare namespace Ragdoll :: function build(root: GameObject, options?: { totalMass?: number; thickness?: number; swingLimit?: number; twistLimit?: number }): number;
+declare namespace Ragdoll :: function build(root: GameObject, totalMass?: number, thickness?: number, swingLimit?: number, twistLimit?: number): number;
+declare namespace Ragdoll :: function isActive(root: GameObject): boolean;
+declare namespace Ragdoll :: function remove(root: GameObject): boolean;
+declare namespace Ragdoll :: function restore(root: GameObject): boolean;
+declare namespace Ragdoll :: function setActive(root: GameObject, on: boolean): boolean;
+declare namespace Ragdoll :: function setActive(root: GameObject, options?: { on?: boolean }): boolean;
 declare namespace Random
 declare namespace Random :: const insideUnitCircle: Vector2;
 declare namespace Random :: const insideUnitSphere: Vector3;
@@ -3403,12 +3915,15 @@ declare namespace RenderStats
 declare namespace RenderStats :: const culledLights: number;
 declare namespace RenderStats :: const culledMeshes: number;
 declare namespace RenderStats :: const culledQuads: number;
+declare namespace RenderStats :: const desiredTextureMemory: number;
 declare namespace RenderStats :: const fogCulled: number;
 declare namespace RenderStats :: const lights: number;
 declare namespace RenderStats :: const meshes: number;
 declare namespace RenderStats :: const quads: number;
 declare namespace RenderStats :: const shadowCasters: number;
 declare namespace RenderStats :: const shadowMaps: number;
+declare namespace RenderStats :: const streamedTextureMemory: number;
+declare namespace RenderStats :: const streamedTextures: number;
 declare namespace RigidbodyConstraints
 declare namespace RigidbodyConstraints :: const FreezeAll: number;
 declare namespace RigidbodyConstraints :: const FreezePosition: number;
@@ -3423,6 +3938,19 @@ declare namespace RigidbodyConstraints :: const None: number;
 declare namespace Rolloff
 declare namespace Rolloff :: function name(index: number): Rolloff;
 declare namespace Rolloff :: function parse(name: string): number;
+declare namespace SaveGame
+declare namespace SaveGame :: const data: string;
+declare namespace SaveGame :: function exists(slot: string): boolean;
+declare namespace SaveGame :: function load(slot: string): boolean;
+declare namespace SaveGame :: function loadText(text: string): boolean;
+declare namespace SaveGame :: function read(slot: string): string;
+declare namespace SaveGame :: function save(slot: string, data?: string): boolean;
+declare namespace SaveGame :: function save(slot: string, options?: { data?: string }): boolean;
+declare namespace SaveGame :: function saveData(slot: string, data: string): boolean;
+declare namespace SaveGame :: function savedAt(slot: string): number;
+declare namespace SaveGame :: function slots(): string[];
+declare namespace SaveGame :: function versionOf(slot: string): number;
+declare namespace SaveGame :: let version: number;
 declare namespace Scene
 declare namespace Scene :: function active(object: GameObject): boolean;
 declare namespace Scene :: function count(): number;
@@ -3472,6 +4000,20 @@ declare namespace SceneManager :: function onSceneUnloaded(f: (a0: Scene) => voi
 declare namespace SceneManager :: function sceneOf(object: GameObject): Scene;
 declare namespace SceneManager :: function setActiveScene(scene: Scene): boolean;
 declare namespace SceneManager :: function unloadScene(scene: Scene): boolean;
+declare namespace SceneStreaming
+declare namespace SceneStreaming :: const cellCount: number;
+declare namespace SceneStreaming :: const loadedCount: number;
+declare namespace SceneStreaming :: const loadingCount: number;
+declare namespace SceneStreaming :: function addCell(path: string, x: number, z: number, width: number, depth: number): number;
+declare namespace SceneStreaming :: function addGrid(pattern: string, size: number, columns: number, rows: number, options?: { originX?: number; originZ?: number }): number;
+declare namespace SceneStreaming :: function addGrid(pattern: string, size: number, columns: number, rows: number, originX?: number, originZ?: number): number;
+declare namespace SceneStreaming :: function addTile(path: string, x: number, z: number, width: number, depth: number): number;
+declare namespace SceneStreaming :: function clear(): void;
+declare namespace SceneStreaming :: function loaded(): string[];
+declare namespace SceneStreaming :: function update(x: number, z: number): void;
+declare namespace SceneStreaming :: let loadDistance: number;
+declare namespace SceneStreaming :: let maxLoading: number;
+declare namespace SceneStreaming :: let unloadDistance: number;
 declare namespace Screen
 declare namespace Screen :: const aspect: number;
 declare namespace Screen :: const currentResolution: Resolution;
@@ -3521,11 +4063,19 @@ declare namespace SplineLoopMode
 declare namespace SplineLoopMode :: function name(index: number): SplineLoopMode;
 declare namespace SplineLoopMode :: function parse(name: string): number;
 declare namespace Steam
+declare namespace Steam :: const cloudEnabled: boolean;
 declare namespace Steam :: function addLobbyFilter(key: string, value: string): void;
 declare namespace Steam :: function appId(): number;
 declare namespace Steam :: function clearAchievement(name: string): boolean;
 declare namespace Steam :: function clearRichPresence(): void;
+declare namespace Steam :: function cloudDelete(name: string): boolean;
+declare namespace Steam :: function cloudExists(name: string): boolean;
+declare namespace Steam :: function cloudFiles(): string;
+declare namespace Steam :: function cloudRead(name: string): string;
+declare namespace Steam :: function cloudWrite(name: string, text: string): boolean;
 declare namespace Steam :: function createLobby(visibility: string, maxMembers: number): void;
+declare namespace Steam :: function downloadScores(board: string, options?: { range?: string; start?: number; end?: number }): Promise<string>;
+declare namespace Steam :: function downloadScores(board: string, range?: string, start?: number, end?: number): Promise<string>;
 declare namespace Steam :: function findLobbies(): void;
 declare namespace Steam :: function getStat(name: string): number;
 declare namespace Steam :: function inviteToLobby(userId: string): boolean;
@@ -3551,8 +4101,11 @@ declare namespace Steam :: function setStat(name: string, value: number): boolea
 declare namespace Steam :: function storeStats(): boolean;
 declare namespace Steam :: function takeEvents(): string;
 declare namespace Steam :: function unlockAchievement(name: string): boolean;
+declare namespace Steam :: function uploadScore(board: string, score: number, keepBest?: boolean, ascending?: boolean): Promise<string>;
+declare namespace Steam :: function uploadScore(board: string, score: number, options?: { keepBest?: boolean; ascending?: boolean }): Promise<string>;
 declare namespace Steam :: function userId(): string;
 declare namespace Steam :: function userName(): string;
+declare namespace Steam :: function workshopItems(): string;
 declare namespace Steering
 declare namespace Steering :: function arrive(position: Vector3Like, velocity: Vector3Like, target: Vector3Like, slowRadius: number, maxSpeed: number, maxForce: number): Vector3;
 declare namespace Steering :: function evade(position: Vector3Like, velocity: Vector3Like, threat: Vector3Like, threatVelocity: Vector3Like, maxSpeed: number, maxForce: number): Vector3;
@@ -3584,6 +4137,7 @@ declare namespace SystemInfo :: const touchSupported: boolean;
 declare namespace TangentMode
 declare namespace TangentMode :: function name(index: number): TangentMode;
 declare namespace TangentMode :: function parse(name: string): number;
+declare namespace TerrainCore
 declare namespace TextureWrapMode
 declare namespace TextureWrapMode :: function name(index: number): TextureWrapMode;
 declare namespace TextureWrapMode :: function parse(name: string): number;
@@ -3595,6 +4149,9 @@ declare namespace Time :: const realtimeSinceStartup: number;
 declare namespace Time :: const time: number;
 declare namespace Time :: const unscaledDeltaTime: number;
 declare namespace Time :: const unscaledTime: number;
+declare namespace Time :: function nextFrame(): Promise<void>;
+declare namespace Time :: function wait(seconds: number): Promise<void>;
+declare namespace Time :: function waitRealtime(seconds: number): Promise<void>;
 declare namespace Time :: let timeScale: number;
 declare namespace TimeSince
 declare namespace TimeSince :: function ago(seconds: number): TimeSince;
@@ -3609,6 +4166,9 @@ declare namespace TimeSpan :: function fromMinutes(m: number): TimeSpan;
 declare namespace TimeSpan :: function fromSeconds(s: number): TimeSpan;
 declare namespace TimeSpan :: function parse(text: string): TimeSpan;
 declare namespace TimeUntil
+declare namespace TweenLoop
+declare namespace TweenLoop :: function name(index: number): TweenLoop;
+declare namespace TweenLoop :: function parse(name: string): number;
 declare namespace UiInspector
 declare namespace UiInspector :: function boxFocus(): number;
 declare namespace UiInspector :: function childAt(id: number, i: number): number;
@@ -3759,6 +4319,7 @@ declare namespace VolumeDenoising :: function parse(name: string): number;
 declare namespace VolumeDetail
 declare namespace VolumeDetail :: function name(index: number): VolumeDetail;
 declare namespace VolumeDetail :: function parse(name: string): number;
+declare namespace WaterCore
 declare namespace WindowStyle
 declare namespace WindowStyle :: function name(index: number): WindowStyle;
 declare namespace WindowStyle :: function parse(name: string): number;
@@ -3769,6 +4330,7 @@ declare namespace ZoneShape
 declare namespace ZoneShape :: function name(index: number): ZoneShape;
 declare namespace ZoneShape :: function parse(name: string): number;
 declare namespace audio
+declare namespace audio :: const masterGainReduction: number;
 declare namespace audio :: const masterVolume: number;
 declare namespace audio :: const soundCount: number;
 declare namespace audio :: function createBus(options?: { volume?: number; parent?: Bus; effects?: boolean }): Bus;
@@ -3779,7 +4341,13 @@ declare namespace audio :: function load(path: string, options?: { stream?: bool
 declare namespace audio :: function load(path: string, stream: boolean): Sound;
 declare namespace audio :: function play(src: string, options?: { volume?: number; rate?: number; pan?: number; loop?: boolean; fadeIn?: number; start?: number; bus?: Bus; emitter?: Emitter }): Playback;
 declare namespace audio :: function play(src: string, volume?: number, rate?: number, pan?: number, loop?: boolean, fadeIn?: number, start?: number, bus?: Bus, emitter?: Emitter): Playback;
+declare namespace audio :: function removeMasterCompressor(): void;
+declare namespace audio :: function removeMasterLimiter(): void;
 declare namespace audio :: function setListener(position: Vector3, rotation: Quaternion): void;
+declare namespace audio :: function setMasterCompressor(options?: { threshold?: number; ratio?: number; attack?: number; release?: number; makeup?: number }): void;
+declare namespace audio :: function setMasterCompressor(threshold?: number, ratio?: number, attack?: number, release?: number, makeup?: number): void;
+declare namespace audio :: function setMasterLimiter(ceiling?: number, release?: number): void;
+declare namespace audio :: function setMasterLimiter(options?: { ceiling?: number; release?: number }): void;
 declare namespace audio :: function setMasterVolume(volume: number, fade?: number): void;
 declare namespace audio :: function setMasterVolume(volume: number, options?: { fade?: number }): void;
 declare namespace input
@@ -3826,13 +4394,14 @@ declare type AnimationCullingType = "alwaysAnimate" | "basedOnRenderers";
 declare type AnimatorController = AnimationController;
 declare type AnimatorCullingMode = "alwaysAnimate" | "cullUpdateTransforms" | "cullCompletely";
 declare type Directivity = "omni" | "semiDirectional" | "directional" | "custom";
+declare type Ease = "linear" | "inQuad" | "outQuad" | "inOutQuad" | "inCubic" | "outCubic" | "inOutCubic" | "inSine" | "outSine" | "inOutSine" | "inExpo" | "outExpo" | "inOutExpo" | "inBack" | "outBack" | "inOutBack" | "outElastic" | "outBounce";
 declare type ExposureMetering = "average" | "centerWeighted" | "spot";
 declare type FilterMode = "point" | "bilinear" | "trilinear";
 declare type FogMode = "linear" | "exponential" | "exponentialSquared";
 declare type FullScreenMode = "ExclusiveFullScreen" | "FullScreenWindow" | "MaximizedWindow" | "Windowed";
 declare type InputEventType = "keydown" | "keyup" | "gamepadconnected" | "gamepaddisconnected" | "gamepadbuttondown" | "gamepadbuttonup" | "gamepadaxis";
 declare type LoadSceneMode = "single" | "additive";
-declare type PostEffect = "chromaticAberration" | "blur" | "depthOfField" | "tiltShift" | "outline" | "vignette" | "pixelate" | "filmGrain" | "colorGrading" | "crt" | "posterize";
+declare type PostEffect = "chromaticAberration" | "blur" | "depthOfField" | "tiltShift" | "outline" | "vignette" | "pixelate" | "filmGrain" | "colorGrading" | "crt" | "posterize" | "ambientOcclusion";
 declare type PrimitiveMesh = PrimitiveType;
 declare type PrimitiveType = "cube" | "sphere" | "capsule" | "cylinder" | "plane" | "quad";
 declare type Rolloff = "default" | "inverse" | "linear" | "exponential";
@@ -3841,6 +4410,7 @@ declare type SplineAlignment = "none" | "path";
 declare type SplineLoopMode = "loop" | "pingPong" | "once";
 declare type TangentMode = "auto" | "bezier" | "linear";
 declare type TextureWrapMode = "repeat" | "clamp" | "mirror";
+declare type TweenLoop = "restart" | "yoyo";
 declare type UiNode = number & { readonly __handle: "UiNode" };
 declare type VolumeDenoising = "none" | "reprojection" | "gaussian" | "both";
 declare type VolumeDetail = "low" | "medium" | "high" | "ultra";
@@ -4483,6 +5053,7 @@ interface WindowEventMap :: scroll: ScrollEvent;
 interface WindowEventMap :: wheel: WheelEvent;
 type BlendMode = | "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity";
 type BorderStyle = | "none" | "hidden" | "solid" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset";
+type BtStatus = "success" | "failure" | "running";
 type ClassOf<T> = { prototype: T };
 type ColorLike = { r: number; g: number; b: number; a: number };
 type ComponentClass<T = Component> = new () => T;

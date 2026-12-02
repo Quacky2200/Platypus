@@ -214,34 +214,55 @@ Caller.defineNetwork();
 #[test]
 fn the_engines_property_decorator_builds() {
     let out = build_source("dec_property", PROPERTY_GAME);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
 fn the_engines_sync_decorator_builds() {
     let out = build_source("dec_sync", SYNC_GAME);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
 fn the_engines_rpc_decorator_builds() {
     let out = build_source("dec_rpc", RPC_GAME);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
 fn the_engines_decorators_build_together_in_one_program() {
     let all = format!("{PROPERTY_GAME}{SYNC_GAME}{RPC_GAME}");
     let out = build_source("dec_all", &all);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 // The example that showed it: its program, built in a folder of its own (nothing is written
 // into the example).
 #[test]
 fn the_net_decorators_example_builds() {
-    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/net-decorators/src/main.ts");
+    let main =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/net-decorators/src/main.ts");
     let source = std::fs::read_to_string(main).unwrap();
     let out = build_source("dec_example", &source);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
