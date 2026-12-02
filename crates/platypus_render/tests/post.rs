@@ -39,7 +39,8 @@ fn builtin(name: &str, set: &[(&str, [f32; 4])]) -> PostEffect {
         params,
         def.passes,
         def.depth,
-    );
+    )
+    .with_hdr(def.hdr);
     let mut effect = PostEffect::new(Arc::new(shader));
     for (slot, p) in def.params.iter().enumerate() {
         effect.params[slot] = set
@@ -509,4 +510,49 @@ fn hdr_effects_run_before_tonemapping() {
     let grey_after_bright = rig.with(&gpu, vec![hdr(custom(BRIGHT)), grey]);
     assert_eq!(differing(&both, &grey_after_bright, 0), 0);
     assert!(both.chunks(4).all(|p| p[0].abs_diff(p[1]) <= 2), "greyed");
+}
+
+// M11-AO-01
+#[test]
+fn ambient_occlusion_darkens_contacts_and_leaves_the_open_alone() {
+    let gpu = shared_gpu();
+    let mut rig = Rig::new(&gpu);
+    // The usual scene with a crate standing on the floor near the camera, its base in view.
+    let with_crate = |post: Vec<PostEffect>| {
+        let mut v = scene([0.0, 0.0, 1.0, 1.0]);
+        v.meshes.push(MeshInstance {
+            mesh: primitive_id("cube").unwrap(),
+            model: Mat4::from_translation(Vec3::new(1.2, 0.4, 1.5)) * Mat4::from_scale(Vec3::splat(0.8)),
+            color: [0.7, 0.6, 0.45, 1.0],
+            ..Default::default()
+        });
+        v.post = post;
+        v
+    };
+    let plain = rig.render(&gpu, &[with_crate(Vec::new())]);
+    let ao = rig.render(
+        &gpu,
+        &[with_crate(vec![builtin(
+            "ambientOcclusion",
+            &[("radius", [0.6, 0.0, 0.0, 0.0])],
+        )])],
+    );
+    let pairs = || {
+        plain
+            .chunks(4)
+            .zip(ao.chunks(4))
+            .map(|(p, a)| (luma([p[0], p[1], p[2], 255]), luma([a[0], a[1], a[2], 255])))
+    };
+    // It only ever darkens, and clearly somewhere: along the crate's base and under the balls.
+    let brighter = pairs().filter(|(p, a)| *a > *p + 2.0).count();
+    assert_eq!(brighter, 0, "brighter pixels");
+    let darker = pairs().filter(|(p, a)| *a < *p * 0.85).count();
+    assert!(darker > 20, "only {darker} pixels darker");
+    // The sky and the open floor near the camera stay as they were.
+    for (x, y) in [(80, 1), (150, 116), (120, 112)] {
+        let (p, a) = (luma(at(&plain, x, y)), luma(at(&ao, x, y)));
+        assert!((p - a).abs() < 4.0, "({x}, {y}): {p} became {a}");
+    }
+    let (w, h, pixels) = sheet(&[&plain, &ao], 2);
+    assert_golden("M11-AO-01", w, h, &pixels, 3);
 }

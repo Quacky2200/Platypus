@@ -2477,8 +2477,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [ ] Animation, rest: blending from a ragdoll back to animation (get-up), joint frames along the bone for the limits,
   humanoid retargeting, foot placement on uneven ground (IK targets from ground rays), joint limits for `ChainIK`, named
   flipbook clips and frame events
-- [ ] Rendering: SSAO, decals, terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights, light
-  cookies
+- [x] Rendering: screen-space ambient occlusion, the built-in `PostProcess.create("ambientOcclusion")` (`radius`, `intensity`,
+  `bias`, `power`; three passes: twelve golden-angle samples per pixel from positions rebuilt from depth (`view_pos`, the
+  post uniform's new `proj`), then a depth-aware blur along x and y; on the HDR picture by default, so before tonemapping);
+  `examples/postfx` has it on `[` (`M11-AO-01`)
+- [ ] Rendering, rest: decals, terrain (heightmap, splat layers, holes), foliage and grass instancing, water, area lights,
+  light cookies; AO that darkens only the ambient light (it darkens the whole picture now), at half resolution
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;

@@ -51,6 +51,8 @@ pub struct EffectDef {
     pub passes: u32,
     /// Reads the scene's depth and normals.
     pub depth: bool,
+    /// Starts on the HDR picture (`PostProcess.hdr`), before bloom and tonemapping.
+    pub hdr: bool,
     /// The WGSL, joined (a shared part first).
     pub sources: &'static [&'static str],
 }
@@ -94,6 +96,7 @@ pub const EFFECTS: &[EffectDef] = &[
         params: &[float("amount", 0.015)],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/chromatic_aberration.wgsl")],
     },
     EffectDef {
@@ -101,6 +104,7 @@ pub const EFFECTS: &[EffectDef] = &[
         params: &[float("radius", 6.0)],
         passes: 2,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/blur.wgsl")],
     },
     EffectDef {
@@ -115,6 +119,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ],
         passes: 1,
         depth: true,
+        hdr: false,
         sources: &[
             include_str!("postfx/focus_gather.wgsl"),
             include_str!("postfx/depth_of_field.wgsl"),
@@ -132,6 +137,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[
             include_str!("postfx/focus_gather.wgsl"),
             include_str!("postfx/tilt_shift.wgsl"),
@@ -149,6 +155,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ],
         passes: 1,
         depth: true,
+        hdr: false,
         sources: &[include_str!("postfx/outline.wgsl")],
     },
     EffectDef {
@@ -161,6 +168,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/vignette.wgsl")],
     },
     EffectDef {
@@ -168,6 +176,7 @@ pub const EFFECTS: &[EffectDef] = &[
         params: &[float("size", 6.0), float("levels", 0.0)],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/pixelate.wgsl")],
     },
     EffectDef {
@@ -180,6 +189,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/film_grain.wgsl")],
     },
     EffectDef {
@@ -196,6 +206,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/color_grading.wgsl")],
     },
     EffectDef {
@@ -208,6 +219,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/crt.wgsl")],
     },
     EffectDef {
@@ -215,7 +227,21 @@ pub const EFFECTS: &[EffectDef] = &[
         params: &[float("levels", 4.0), float("softness", 0.12)],
         passes: 1,
         depth: false,
+        hdr: false,
         sources: &[include_str!("postfx/posterize.wgsl")],
+    },
+    EffectDef {
+        name: "ambientOcclusion",
+        params: &[
+            float("radius", 0.5),
+            float("intensity", 1.0),
+            float("bias", 0.1),
+            float("power", 1.5),
+        ],
+        passes: 3,
+        depth: true,
+        hdr: true,
+        sources: &[include_str!("postfx/ambient_occlusion.wgsl")],
     },
 ];
 
@@ -233,6 +259,7 @@ pub enum PostEffectKind {
     ColorGrading,
     Crt,
     Posterize,
+    AmbientOcclusion,
 }
 
 /// A built-in effect's index in [`EFFECTS`], or none for a name that is not one.
@@ -387,7 +414,7 @@ fn builtin_shader(index: usize) -> Arc<ShaderDef> {
                         .collect(),
                     passes: e.passes,
                     depth: e.depth,
-                    hdr: false,
+                    hdr: e.hdr,
                 })
             })
             .clone()
@@ -479,7 +506,7 @@ fn parameter_names(p: PostProcessRef) -> Vec<String> {
     enums(
         /// The built-in post-process effects.
         PostEffect = PostEffectKind [ChromaticAberration, Blur, DepthOfField, TiltShift, Outline,
-            Vignette, Pixelate, FilmGrain, ColorGrading, Crt, Posterize]
+            Vignette, Pixelate, FilmGrain, ColorGrading, Crt, Posterize, AmbientOcclusion]
     )
 )]
 pub mod post_process_api {

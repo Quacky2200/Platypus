@@ -65,6 +65,8 @@ const EFFECTS: Fx[] = [
     setup: (p) => { p.setFloat("size", 5); p.setFloat("levels", 6); } },
   { key: "-", code: "Minus", name: "crt", label: "CRT", order: 80, tweak: { param: "curvature", min: 0, max: 1, step: 0.1 },
     setup: (p) => { p.setFloat("curvature", 0.35); } },
+  { key: "[", code: "BracketLeft", name: "ambientOcclusion", label: "Ambient occlusion", order: 0, tweak: { param: "intensity", min: 0, max: 3, step: 0.25 },
+    setup: (p) => { p.setFloat("radius", 0.6); p.setFloat("intensity", 1.25); } },
   { key: "=", code: "Equal", name: "ripple", label: "Ripple (own WGSL)", order: 90, tweak: { param: "strength", min: 0, max: 3, step: 0.25 },
     setup: (p) => { p.setFloat("strength", 0.4); p.setColor("tint", new Color(0.8, 0.95, 1.1, 1)); } },
 ];

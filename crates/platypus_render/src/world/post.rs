@@ -141,6 +141,9 @@ struct Fx {
     size: vec4<f32>,
     // Seconds, this pass, the passes, the frame.
     info: vec4<f32>,
+    // The view's half extent per metre of depth: tan(fov / 2) across and up; orthographic (z = 1),
+    // half its width and height.
+    proj: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> fx: Fx;
 @group(0) @binding(1) var src_tex: texture_2d<f32>;
@@ -187,6 +190,21 @@ fn scene_normal(uv: vec2<f32>) -> vec3<f32> {
 // `uv` across the view's own part of the target, 0..1.
 fn view_uv(uv: vec2<f32>) -> vec2<f32> {
     return (uv - fx.rect.xy) / fx.rect.zw;
+}
+// How much of the view one metre spans at distance `d` (1 for every distance when orthographic).
+fn view_scale(d: f32) -> f32 {
+    return select(d, 1.0, fx.proj.z > 0.5);
+}
+// Where what is drawn at `uv` is, in the camera's space: x right, y up, z the distance forward
+// (metres). Needs `depth`.
+fn view_pos(uv: vec2<f32>) -> vec3<f32> {
+    let d = scene_depth(uv);
+    let ndc = view_uv(uv) * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    return vec3<f32>(ndc * fx.proj.xy * view_scale(d), d);
+}
+// How far `metres` across is in uv (x and y) at distance `d`.
+fn metres_to_uv(metres: f32, d: f32) -> vec2<f32> {
+    return metres / (2.0 * max(fx.proj.xy, vec2<f32>(1e-6)) * view_scale(d)) * fx.rect.zw;
 }
 // One pixel in uv.
 fn pixel() -> vec2<f32> {
@@ -305,6 +323,22 @@ struct FxUniform {
     rect: [f32; 4],
     size: [f32; 4],
     info: [f32; 4],
+    proj: [f32; 4],
+}
+
+/// A camera's half extent per metre of depth (`Fx.proj`): tan(fov / 2) across and up for a
+/// perspective camera, half the width and height (and z = 1) for an orthographic one. Found by
+/// taking three points back through the projection, as the camera keeps only `view_proj`.
+fn view_extent(cam: &super::WorldCamera) -> [f32; 4] {
+    let inv = cam.view_proj.inverse();
+    let at = |x: f32, y: f32| inv.project_point3(platypus_core::glam::Vec3::new(x, y, 0.5));
+    let (centre, right, up) = (at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0));
+    let (w, h) = ((right - centre).length(), (up - centre).length());
+    if cam.orthographic {
+        return [w, h, 1.0, 0.0];
+    }
+    let ahead = (centre - cam.position).dot(cam.forward).max(1e-6);
+    [w / ahead, h / ahead, 0.0, 0.0]
 }
 
 #[repr(C)]
@@ -825,18 +859,25 @@ impl PostChain {
             effect: &'a PostEffect,
             rect: [u32; 4],
             pass: u32,
+            proj: [f32; 4],
         }
         let mut steps: Vec<Step<'_>> = Vec::new();
         for view in views {
             let Some(rect) = viewport_px(view.viewport, size) else {
                 continue;
             };
+            let proj = view_extent(&view.camera);
             for effect in view.post.iter().filter(|e| e.shader.hdr == hdr) {
                 if self.pipeline(gpu, &effect.shader, format).is_none() {
                     continue;
                 }
                 for pass in 0..effect.shader.passes {
-                    steps.push(Step { effect, rect, pass });
+                    steps.push(Step {
+                        effect,
+                        rect,
+                        pass,
+                        proj,
+                    });
                 }
             }
         }
@@ -869,9 +910,11 @@ impl PostChain {
         let geo = self.geo.as_ref();
         for slot in 0..total {
             let copying_in = slot < lead;
-            let (effect, rect, pass, count) = match steps.get(slot.wrapping_sub(lead)) {
-                Some(s) if !copying_in => (s.effect, s.rect, s.pass, s.effect.shader.passes),
-                _ => (&blit_effect, full, 0, 1),
+            let (effect, rect, pass, count, proj) = match steps.get(slot.wrapping_sub(lead)) {
+                Some(s) if !copying_in => {
+                    (s.effect, s.rect, s.pass, s.effect.shader.passes, s.proj)
+                }
+                _ => (&blit_effect, full, 0, 1, [1.0, 1.0, 0.0, 0.0]),
             };
             let covers = rect == full;
             let into_target = slot + 1 == total;
@@ -889,6 +932,7 @@ impl PostChain {
                 ],
                 size: [width, height, 1.0 / width, 1.0 / height],
                 info: [time, pass as f32, count as f32, frame_index as f32],
+                proj,
             };
             gpu.queue.write_buffer(
                 &self.uniforms,
