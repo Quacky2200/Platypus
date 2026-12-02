@@ -6,9 +6,13 @@
 // (1.2 s) when that changes. 1 is a wide shot from a tower, 2 rides behind the cart (its offset
 // turns with it, damped), 3 is a handheld close-up from the infield (noise, a narrow lens, kept
 // inside the infield box). Space shakes the camera; the shake fades by itself.
+//
+// C plays a cutscene (`Timeline`): a drone flies over the track on position keys while the
+// timeline switches two cutscene shots on in turn (their high priority takes over the brain, which
+// blends between them), shows captions from its events, and hands back when it ends.
 
 const SHOTS = ["wide", "chase", "handheld"];
-const hud = { shot: 0 };
+const hud = { shot: 0, caption: "" };
 let refresh = () => {};
 
 class Track extends Component {
@@ -16,6 +20,32 @@ class Track extends Component {
   private shots: VirtualCamera[] = [];
   private brain: CameraBrain | null = null;
   private angle = 0;
+  private cutscene: Timeline | null = null;
+
+  /** The drone's flight and its two shots, switched by the timeline. */
+  private buildCutscene() {
+    const drone = GameObject.createPrimitive("sphere", { position: new Vector3(-14, 6, -14), scale: Vector3.one.scale(0.6) });
+    drone.getComponent(MeshRenderer)!.material = new Material(Color.hex("#e07a5f"), Color.hex("#e07a5f"), 0.8);
+    const low = new GameObject("Cutscene: low");
+    low.addComponent(VirtualCamera, { follow: drone, lookAt: drone, offset: new Vector3(3, -2, 5), damping: 0.2, fieldOfView: 55, priority: 50 });
+    const high = new GameObject("Cutscene: high", { position: new Vector3(0, 22, 0.1) });
+    high.addComponent(VirtualCamera, { lookAt: drone, fieldOfView: 70, priority: 50 });
+    low.enabled = false;
+    high.enabled = false;
+    const caption = (text: string) => () => {
+      hud.caption = text;
+    };
+    this.cutscene = Timeline.create()
+      .positionKey(drone, 0, new Vector3(-14, 6, -14))
+      .positionKey(drone, 3, new Vector3(0, 3, 0), "outCubic")
+      .positionKey(drone, 6, new Vector3(14, 8, 12), "inCubic")
+      .active(low, 0, 3)
+      .active(high, 3, 6)
+      .event(0, caption("A drone comes in low..."))
+      .event(3, caption("...over the infield..."))
+      .event(5, caption("...and away."))
+      .onFinished(caption(""));
+  }
 
   override onStart() {
     const sun = new GameObject("Sun", { rotation: Quaternion.euler(-55, 30, 0) });
@@ -52,6 +82,7 @@ class Track extends Component {
     const cam = new GameObject("Main Camera", { position: new Vector3(0, 16, 18) });
     cam.addComponent(Camera, { fieldOfView: 50, backgroundColor: Color.hex("#a9c6dc") });
     this.brain = cam.addComponent(CameraBrain, { blendTime: 1.2 });
+    this.buildCutscene();
   }
 
   private pick(i: number) {
@@ -64,6 +95,7 @@ class Track extends Component {
   override onUpdate(dt: number) {
     for (let i = 0; i < 3; i++) if (input.getKeyDown(`Digit${i + 1}`)) this.pick(i);
     if (input.getKeyDown("Space")) this.brain?.shake(0.4, 0.5);
+    if (input.getKeyDown("KeyC")) this.cutscene?.play();
     // Round the ring, facing the way it goes (forward is -z).
     this.angle += dt * 0.35;
     const cart = this.cart;
@@ -90,7 +122,8 @@ function Hud() {
       {SHOTS.map((s, i) => (
         <text key={s} style={{ color: i === hud.shot ? "#f0c674" : "#c8d4e4", fontSize: 13 }}>{`${i + 1}  ${s}`}</text>
       ))}
-      <text style={{ color: "#8f9bb0", fontSize: 12 }}>Space shake</text>
+      <text style={{ color: "#8f9bb0", fontSize: 12 }}>Space shake  ·  C cutscene</text>
+      {hud.caption !== "" && <text style={{ color: "#f0c674", fontSize: 14 }}>{hud.caption}</text>}
     </box>
   );
 }

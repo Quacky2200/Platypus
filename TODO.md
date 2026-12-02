@@ -2505,7 +2505,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `activeCamera`, `isBlending`), run after the other camera late updates; `examples/cameras` (`M11-CAM-01`)
 - [ ] Cameras, rest: dolly tracks (a shot riding a `Spline`), framing composers (dead zones, screen position), blends
   per pair of shots, 2D confiners from colliders
-- [ ] Cinematics: a timeline / sequencer (animation, audio, cameras, events)
+- [x] Cinematics: `Timeline` (`platypus_engine_api/src/timeline.rs`): position and rotation keys per object (eased with
+  `Tween` ease names), activation windows (props, or a `VirtualCamera`'s object for a cut), sounds and events; `play` /
+  `pause` / `stop`, `time` (setting it scrubs: keys and activations follow, events and sounds don't fire), `duration`,
+  `speed`, `looping`, `onFinished`; run in `time::advance` after tweens; `examples/cameras` has a cutscene on C
+  (`M11-TL-01`)
+- [ ] Cinematics, rest: animation clip tracks (an `Animator` state or clip over a span), a timeline file format the
+  editor can make, blending between keyframed and gameplay transforms
 - [ ] Localization: string tables, locale switching, font fallback per language
 - [ ] Physics: vehicles (wheel collider / raycast vehicle), convex decomposition for dynamic concave colliders
 - [ ] Audio: compressor / limiter, a music system (stems, transitions on the beat)

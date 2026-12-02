@@ -50,6 +50,7 @@ pub fn advance(unscaled_dt: f64) {
     // Tweens move their objects before the frame's `onUpdate` sees them.
     let t = state();
     crate::tween::update(t.delta_time, t.unscaled_delta_time);
+    crate::timeline::update(t.delta_time);
     // `await Time.wait(..)` code carries on (its continuation runs with the microtasks).
     resolve_waits();
 }
