@@ -18,6 +18,7 @@ mod events;
 #[cfg(test)]
 mod fake_wire;
 mod hub;
+mod scores;
 mod sockets;
 mod transport;
 
@@ -29,8 +30,8 @@ pub use transport::{MAX_MESSAGE, SteamTransport};
 use api::{Api, LOBBY_CREATED, LOBBY_ENTER, LOBBY_MATCH_LIST, Polled};
 use events::Raw;
 use platypus_engine_api::steam::{
-    Backend, Event, LobbyInfo, LobbyKind, LobbyState, LobbyStatus, Member, SearchState,
-    SearchStatus, install as install_backend,
+    Answer, Backend, Event, LobbyInfo, LobbyKind, LobbyState, LobbyStatus, Member, ScoreRange,
+    SearchState, SearchStatus, install as install_backend,
 };
 use platypus_engine_api::steam_events::emit;
 use std::path::PathBuf;
@@ -60,6 +61,8 @@ pub struct SteamBackend {
     pending: Vec<(u64, Pending)>,
     lobby: LobbyState,
     search: SearchState,
+    /// Leaderboard requests (`scores.rs`).
+    scores: scores::Scores,
     /// `PLATYPUS_STEAM_TRACE=1`: print every callback Steam sends (for finding out what it does).
     trace: bool,
 }
@@ -83,6 +86,7 @@ pub fn connect(app_id: u32, search: &[PathBuf]) -> Result<SteamBackend, String> 
         pending: Vec::new(),
         lobby: LobbyState::default(),
         search: SearchState::default(),
+        scores: scores::Scores::default(),
         trace: std::env::var_os("PLATYPUS_STEAM_TRACE").is_some_and(|v| v != "0"),
     })
 }
@@ -319,10 +323,59 @@ impl Backend for SteamBackend {
         self.api.overlay_enabled()
     }
 
+    fn upload_score(
+        &mut self,
+        board: &str,
+        score: i32,
+        keep_best: bool,
+        ascending: bool,
+    ) -> Option<u64> {
+        self.scores
+            .upload(&self.api, board, score, keep_best, ascending)
+    }
+
+    fn download_scores(
+        &mut self,
+        board: &str,
+        range: ScoreRange,
+        start: i32,
+        end: i32,
+    ) -> Option<u64> {
+        self.scores.download(&self.api, board, range, start, end)
+    }
+
+    fn take_answers(&mut self) -> Vec<(u64, Result<Answer, String>)> {
+        self.scores.take()
+    }
+
+    fn cloud_enabled(&self) -> bool {
+        scores::cloud::enabled(&self.api)
+    }
+
+    fn cloud_write(&mut self, name: &str, data: &[u8]) -> bool {
+        scores::cloud::write(&self.api, name, data)
+    }
+
+    fn cloud_read(&mut self, name: &str) -> Option<Vec<u8>> {
+        scores::cloud::read(&self.api, name)
+    }
+
+    fn cloud_delete(&mut self, name: &str) -> bool {
+        scores::cloud::delete(&self.api, name)
+    }
+
+    fn cloud_files(&self) -> Vec<(String, u64)> {
+        scores::cloud::files(&self.api)
+    }
+
     fn pump(&mut self) {
         self.api.pump();
         for polled in self.api.take_lobby_events() {
             match polled {
+                Polled::Call { handle, id, result }
+                    if self
+                        .scores
+                        .finished(&self.api, handle, id, result.as_deref()) => {}
                 Polled::Call { handle, id, result } => {
                     // A call counts only for the kind of result it was started for.
                     if let Some(at) = self

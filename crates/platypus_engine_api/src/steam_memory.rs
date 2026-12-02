@@ -15,6 +15,7 @@ use crate::steam::{
     Backend, LobbyInfo, LobbyKind, LobbyState, LobbyStatus, Member, SearchState, SearchStatus,
 };
 use crate::steam_events::{Event, LeftReason, emit};
+use crate::steam_scores::{Answer, ScoreEntry, ScoreRange, ranked};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -39,6 +40,8 @@ struct World {
     names: BTreeMap<u64, String>,
     /// Events waiting for each player's next `pump`.
     inboxes: BTreeMap<u64, Vec<Event>>,
+    /// Leaderboards by name: lowest first or not, and each player's score in the order they came.
+    boards: BTreeMap<String, (bool, Vec<(u64, i32)>)>,
 }
 
 impl World {
@@ -133,6 +136,11 @@ pub struct MemoryBackend {
     pub opened: Vec<String>,
     /// What `is_overlay_enabled` says.
     pub overlay_on: bool,
+    /// The player's cloud files.
+    pub cloud: BTreeMap<String, Vec<u8>>,
+    /// Leaderboard answers waiting for the next `take_answers`, and the last request id.
+    answers: Vec<(u64, Result<Answer, String>)>,
+    requests: u64,
 }
 
 impl Default for MemoryBackend {
@@ -164,7 +172,17 @@ impl MemoryBackend {
             search: SearchState::default(),
             opened: Vec::new(),
             overlay_on: false,
+            cloud: BTreeMap::new(),
+            answers: Vec::new(),
+            requests: 0,
         }
+    }
+
+    /// Queues `answer` as a new request's (it arrives with the next `take_answers`).
+    fn answer(&mut self, answer: Result<Answer, String>) -> Option<u64> {
+        self.requests += 1;
+        self.answers.push((self.requests, answer));
+        Some(self.requests)
     }
 
     fn fail(&mut self, error: &str) {
@@ -459,6 +477,114 @@ impl Backend for MemoryBackend {
 
     fn search(&self) -> SearchState {
         self.search.clone()
+    }
+
+    fn upload_score(
+        &mut self,
+        board: &str,
+        score: i32,
+        keep_best: bool,
+        ascending: bool,
+    ) -> Option<u64> {
+        let user = self.user;
+        let answer = {
+            let mut world = self.world.lock();
+            let (ascending, scores) = world
+                .boards
+                .entry(board.to_string())
+                .or_insert_with(|| (ascending, Vec::new()));
+            let rank_of = |scores: &[(u64, i32)]| {
+                ranked(scores, *ascending)
+                    .into_iter()
+                    .find(|r| r.1 == user)
+                    .map_or(0, |r| r.0)
+            };
+            let previous_rank = rank_of(scores);
+            let better = |old: i32| if *ascending { score < old } else { score > old };
+            let changed = match scores.iter_mut().find(|s| s.0 == user) {
+                Some(s) if !keep_best || better(s.1) => {
+                    s.1 = score;
+                    true
+                }
+                Some(_) => false,
+                None => {
+                    scores.push((user, score));
+                    true
+                }
+            };
+            Answer::Uploaded {
+                changed,
+                rank: rank_of(scores),
+                previous_rank,
+            }
+        };
+        self.answer(Ok(answer))
+    }
+
+    fn download_scores(
+        &mut self,
+        board: &str,
+        range: ScoreRange,
+        start: i32,
+        end: i32,
+    ) -> Option<u64> {
+        let answer = {
+            let world = self.world.lock();
+            match world.boards.get(board) {
+                None => Err(format!("no leaderboard `{board}`")),
+                Some((ascending, scores)) => {
+                    let all = ranked(scores, *ascending);
+                    let mine = all.iter().find(|r| r.1 == self.user).map(|r| r.0 as i32);
+                    let (from, to) = match (range, mine) {
+                        (ScoreRange::Global, _) => (start.max(1), end),
+                        (ScoreRange::AroundUser, Some(me)) => (me + start, me + end),
+                        (ScoreRange::AroundUser, None) => (1, 0),
+                        // Everyone in a memory world is everyone's friend.
+                        (ScoreRange::Friends, _) => (1, i32::MAX),
+                    };
+                    Ok(Answer::Scores(
+                        all.into_iter()
+                            .filter(|r| (from..=to).contains(&(r.0 as i32)))
+                            .map(|(rank, user, score)| ScoreEntry {
+                                rank,
+                                score,
+                                user,
+                                name: world.name(user),
+                            })
+                            .collect(),
+                    ))
+                }
+            }
+        };
+        self.answer(answer)
+    }
+
+    fn take_answers(&mut self) -> Vec<(u64, Result<Answer, String>)> {
+        std::mem::take(&mut self.answers)
+    }
+
+    fn cloud_enabled(&self) -> bool {
+        true
+    }
+
+    fn cloud_write(&mut self, name: &str, data: &[u8]) -> bool {
+        self.cloud.insert(name.to_string(), data.to_vec());
+        true
+    }
+
+    fn cloud_read(&mut self, name: &str) -> Option<Vec<u8>> {
+        self.cloud.get(name).cloned()
+    }
+
+    fn cloud_delete(&mut self, name: &str) -> bool {
+        self.cloud.remove(name).is_some()
+    }
+
+    fn cloud_files(&self) -> Vec<(String, u64)> {
+        self.cloud
+            .iter()
+            .map(|(n, d)| (n.clone(), d.len() as u64))
+            .collect()
     }
 
     fn pump(&mut self) {

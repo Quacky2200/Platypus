@@ -268,6 +268,11 @@ impl Api {
         interface(&self._lib, names)
     }
 
+    /// `ISteamUserStats` (leaderboards are in it too).
+    pub(crate) fn stats(&self) -> Ptr {
+        self.stats
+    }
+
     /// Loads the library from the first place [`library_candidates`] finds it.
     pub fn load(extra: &[PathBuf]) -> Result<Api, String> {
         let mut last = String::new();

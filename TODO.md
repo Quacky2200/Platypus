@@ -2541,7 +2541,15 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Shipping: crash report upload (`project.json` `crashReports: { "url" }`, http(s) only: the crash dialog shows "Send
   report", which posts `{ game, reason, report }` as JSON with `fetch` (`crash_send.tsx`, a stub where the host has no
   networking), only on the player's click) (`M11-CRS-01..03`)
-- [ ] Shipping, rest: a mod story (script mods, sandbox), Steam Workshop, leaderboards, Steam Cloud
+- [x] Shipping: Steam leaderboards and Steam Cloud (`Steam.uploadScore` / `downloadScores` as promises of JSON, boards
+  found or made by name; `cloudEnabled` / `cloudWrite` / `cloudRead` / `cloudExists` / `cloudDelete` / `cloudFiles` for text
+  files; `platypus_steam/src/scores.rs` over the flat API, looked up on first use; `MemoryBackend` has both for tests;
+  `examples/steam` posts a score, reads the top five and saves a cloud file) (`M11-STM-01..03`). Not yet run against a real
+  Steam app (needs the game's own app id with a leaderboard set up: posting to another game's boards would be public)
+- [ ] Shipping, rest: a mod story (script mods, sandbox), Steam Workshop, leaderboard details and attached UGC, cloud files
+  as bytes and a `SaveGame` slot that syncs through Steam Cloud
+- [ ] Compiler gap (reported to the ts-lang session, 2026-12-02): an options object to a `#[promise]` function with
+  `#[optional]` parameters (`Steam.uploadScore(b, s, { keepBest })`) is rejected though its d.ts declares it; positional works
 
 ## M10 — Optional extras
 

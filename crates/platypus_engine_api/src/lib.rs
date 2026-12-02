@@ -46,6 +46,7 @@ pub mod spline;
 pub mod steam;
 pub mod steam_events;
 pub mod steam_memory;
+pub mod steam_scores;
 pub mod time;
 pub mod timeline;
 pub mod tween;

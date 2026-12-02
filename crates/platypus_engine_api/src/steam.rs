@@ -19,6 +19,7 @@ use ts_api::ts_api;
 
 pub use crate::steam_events::{Event, LeftReason};
 pub use crate::steam_memory::{MEMORY_USER, MemoryBackend, MemoryWorld};
+pub use crate::steam_scores::{Answer, ScoreEntry, ScoreRange};
 
 /// Who can find and join a lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,6 +171,51 @@ pub trait Backend {
         false
     }
 
+    /// Starts sending `score` to leaderboard `board` (made the first time: highest first, or
+    /// lowest first when `ascending`); with `keep_best` a worse score leaves the old one. The
+    /// request's id, whose answer [`Backend::take_answers`] gives later; `None` when it can't start.
+    fn upload_score(
+        &mut self,
+        _board: &str,
+        _score: i32,
+        _keep_best: bool,
+        _ascending: bool,
+    ) -> Option<u64> {
+        None
+    }
+    /// Starts downloading entries of `board` (see [`ScoreRange`]); a request id as for uploads.
+    fn download_scores(
+        &mut self,
+        _board: &str,
+        _range: ScoreRange,
+        _start: i32,
+        _end: i32,
+    ) -> Option<u64> {
+        None
+    }
+    /// Leaderboard requests that finished since the last call.
+    fn take_answers(&mut self) -> Vec<(u64, Result<Answer, String>)> {
+        Vec::new()
+    }
+
+    /// Whether Steam Cloud is on for the player and the game.
+    fn cloud_enabled(&self) -> bool {
+        false
+    }
+    fn cloud_write(&mut self, _name: &str, _data: &[u8]) -> bool {
+        false
+    }
+    fn cloud_read(&mut self, _name: &str) -> Option<Vec<u8>> {
+        None
+    }
+    fn cloud_delete(&mut self, _name: &str) -> bool {
+        false
+    }
+    /// The game's cloud files: names and sizes in bytes.
+    fn cloud_files(&self) -> Vec<(String, u64)> {
+        Vec::new()
+    }
+
     /// Runs the backend's callbacks and moves finished requests into the state (each frame).
     /// What happened without the script asking goes out through [`crate::steam_events::emit`].
     fn pump(&mut self);
@@ -184,11 +230,17 @@ thread_local! {
 pub fn install(backend: Option<Box<dyn Backend>>) {
     BACKEND.with(|b| *b.borrow_mut() = backend);
     FILTERS.with(|f| f.borrow_mut().clear());
+    crate::steam_scores::forget();
 }
 
-/// Runs the backend's callbacks; the host calls this once per frame.
+/// Runs the backend's callbacks and settles finished leaderboard requests; the host calls this
+/// once per frame.
 pub fn pump() {
-    with(|b| b.pump());
+    let answers = with(|b| {
+        b.pump();
+        b.take_answers()
+    });
+    crate::steam_scores::settle(answers.unwrap_or_default());
 }
 
 fn with<R>(f: impl FnOnce(&mut dyn Backend) -> R) -> Option<R> {
@@ -241,7 +293,8 @@ pub fn lobbies_json(results: &[LobbyInfo]) -> String {
 
 #[ts_api(namespace = "Steam")]
 pub mod steam_api {
-    use super::{FILTERS, LobbyKind, id_text, lobbies_json, lobby_json, with};
+    use super::{FILTERS, LobbyKind, ScoreRange, id_text, lobbies_json, lobby_json, with};
+    use ts_api::Callback;
 
     /// True when Steam is running and the game is connected to it.
     pub fn is_available() -> bool {
@@ -413,6 +466,79 @@ pub mod steam_api {
     pub fn launch_connect() -> String {
         crate::steam_events::launch_connect()
     }
+
+    /// Sends `score` (a whole number) to leaderboard `board`, which is made the first time
+    /// (highest first, or lowest first with `ascending`: for times). With `keepBest` a worse score
+    /// leaves the player's old one. Resolves with JSON `{ "changed", "rank", "previousRank" }`;
+    /// rejects without Steam or when Steam refuses.
+    #[promise]
+    #[optional(keep_best = true, ascending = false)]
+    pub fn upload_score(
+        board: &str,
+        score: f64,
+        keep_best: bool,
+        ascending: bool,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let score = score
+            .round()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+        let id = with(|b| b.upload_score(board, score, keep_best, ascending)).flatten();
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// Downloads entries of leaderboard `board`: `range` `"global"` (the default: ranks `start` to
+    /// `end`, from 1), `"aroundUser"` (`start` to `end` places around the player, such as -4 to 5)
+    /// or `"friends"`. Resolves with a JSON array of `{ "rank", "score", "userId", "name" }`.
+    #[promise]
+    #[optional(range, start = 1, end = 10)]
+    pub fn download_scores(
+        board: &str,
+        range: &str,
+        start: f64,
+        end: f64,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let range = ScoreRange::parse(range);
+        let id = with(|b| b.download_scores(board, range, start as i32, end as i32)).flatten();
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// Whether Steam Cloud is on for the player and the game (files still save locally when it
+    /// isn't, and sync once it is).
+    #[property]
+    pub fn cloud_enabled() -> bool {
+        with(|b| b.cloud_enabled()).unwrap_or(false)
+    }
+
+    /// Writes a text file to the game's Steam Cloud (a save, settings): Steam keeps it on disk and
+    /// syncs it to the player's other machines.
+    pub fn cloud_write(name: &str, text: &str) -> bool {
+        with(|b| b.cloud_write(name, text.as_bytes())).unwrap_or(false)
+    }
+
+    /// A cloud file's text ("" when there is none).
+    pub fn cloud_read(name: &str) -> String {
+        with(|b| b.cloud_read(name))
+            .flatten()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_default()
+    }
+
+    pub fn cloud_exists(name: &str) -> bool {
+        with(|b| b.cloud_files().iter().any(|(n, _)| n == name)).unwrap_or(false)
+    }
+
+    pub fn cloud_delete(name: &str) -> bool {
+        with(|b| b.cloud_delete(name)).unwrap_or(false)
+    }
+
+    /// The game's cloud files as JSON: `[{ "name", "size" }]`.
+    pub fn cloud_files() -> String {
+        crate::steam_scores::files_json(&with(|b| b.cloud_files()).unwrap_or_default())
+    }
 }
 
 #[cfg(test)]
@@ -532,5 +658,113 @@ mod tests {
         // Not a number: nothing is asked of Steam.
         steam::join_lobby("not-an-id");
         assert_eq!(steam::lobby_status(), "failed");
+    }
+
+    use ts_api::Callback;
+
+    /// A promise's outcome: `Ok(json)` or `Err(why)`, once settled.
+    type Outcome = std::rc::Rc<RefCell<Option<Result<String, String>>>>;
+
+    fn promise() -> (Outcome, Callback<(String,)>, Callback<(String,)>) {
+        let out: Outcome = Default::default();
+        let (a, b) = (out.clone(), out.clone());
+        (
+            out,
+            Callback::from_fn(move |(v,): (String,)| *a.borrow_mut() = Some(Ok(v))),
+            Callback::from_fn(move |(e,): (String,)| *b.borrow_mut() = Some(Err(e))),
+        )
+    }
+
+    fn upload(board: &str, score: f64, keep_best: bool) -> Value {
+        let (out, resolve, reject) = promise();
+        steam::upload_score(board, score, keep_best, false, resolve, reject);
+        assert!(out.borrow().is_none(), "answered later, like Steam");
+        pump();
+        let json = out.borrow().clone().expect("settled").expect("uploaded");
+        serde_json::from_str(&json).unwrap()
+    }
+
+    fn download(board: &str, range: &str, start: f64, end: f64) -> Result<Value, String> {
+        let (out, resolve, reject) = promise();
+        steam::download_scores(board, range, start, end, resolve, reject);
+        pump();
+        let r = out.borrow().clone().expect("settled");
+        r.map(|json| serde_json::from_str(&json).unwrap())
+    }
+
+    // M11-STM-01
+    #[test]
+    fn scores_rank_keep_the_best_and_download_by_range() {
+        let world = MemoryWorld::new();
+        install(Some(Box::new(MemoryBackend::in_world(
+            world.clone(),
+            MEMORY_USER,
+            "Ada",
+        ))));
+        // Two rivals already on the board (their own backends, the same "Steam").
+        for (id, name, score) in [(201, "Bob", 900), (202, "Cy", 300)] {
+            let mut rival = MemoryBackend::in_world(world.clone(), id, name);
+            rival.upload_score("arena", score, true, false);
+        }
+        let first = upload("arena", 500.0, true);
+        assert_eq!(first["changed"], true);
+        assert_eq!(
+            (first["rank"].clone(), first["previousRank"].clone()),
+            (json!(2), json!(0))
+        );
+        let worse = upload("arena", 400.0, true);
+        assert_eq!(worse["changed"], false, "keepBest leaves the better score");
+        let forced = upload("arena", 950.4, false);
+        assert_eq!(
+            (forced["rank"].clone(), forced["previousRank"].clone()),
+            (json!(1), json!(2))
+        );
+
+        let top = download("arena", "", 1.0, 2.0).unwrap();
+        assert_eq!(top.as_array().unwrap().len(), 2);
+        assert_eq!(top[0]["name"], "Ada");
+        assert_eq!(top[0]["score"], 950, "whole numbers");
+        assert_eq!(top[0]["userId"], MEMORY_USER.to_string());
+        assert_eq!(top[1]["name"], "Bob");
+        let around = download("arena", "aroundUser", 0.0, 1.0).unwrap();
+        assert_eq!(around[0]["rank"], 1);
+        assert_eq!(around[1]["name"], "Bob");
+        assert_eq!(
+            download("arena", "friends", 0.0, 0.0)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(download("nowhere", "", 1.0, 10.0).is_err());
+
+        // Without Steam the promise rejects at once.
+        install(None);
+        let (out, resolve, reject) = promise();
+        steam::upload_score("arena", 1.0, true, false, resolve, reject);
+        assert_eq!(
+            *out.borrow(),
+            Some(Err("Steam is not available".to_string()))
+        );
+    }
+
+    // M11-STM-02
+    #[test]
+    fn cloud_files_write_read_list_and_delete() {
+        with_memory();
+        assert!(steam::cloud_enabled());
+        assert!(!steam::cloud_exists("save1.json"));
+        assert_eq!(steam::cloud_read("save1.json"), "");
+        assert!(steam::cloud_write("save1.json", "{\"level\":3}"));
+        assert!(steam::cloud_exists("save1.json"));
+        assert_eq!(steam::cloud_read("save1.json"), "{\"level\":3}");
+        let files: Value = serde_json::from_str(&steam::cloud_files()).unwrap();
+        assert_eq!(files, json!([{ "name": "save1.json", "size": 11 }]));
+        assert!(steam::cloud_delete("save1.json"));
+        assert!(!steam::cloud_delete("save1.json"));
+        assert_eq!(steam::cloud_files(), "[]");
+        install(None);
+        assert!(!steam::cloud_enabled() && !steam::cloud_write("a", "b"));
     }
 }
