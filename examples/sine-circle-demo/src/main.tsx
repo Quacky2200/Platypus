@@ -1,6 +1,7 @@
 // Sine Circle: a closed curve whose radius wobbles like a sine wave around a circle, ported
 // from MiniGameEngine's SineDemo. The engine draws it with a LineRenderer2D (thick strokes drawn by Rust) and moves,
-// sizes, rotates and recolours it with transitions (`tween.ts`). Keys 1-4 pick a sine formula
+// sizes, rotates and recolours it with transitions (`tween.ts`). Keys 1-6 pick a formula (the
+// original's four, then two new ones: Gielis's superformula and a Maurer rose)
 // (left click cycles them), right click flips the background, Space pauses, F5 shows the
 // centre point, F11 toggles fullscreen. The HUD is text only, as the original was. The music
 // ("Oldskool" by Of Far Different Nature, CC0; see assets/CREDITS.md) loops and plays while
@@ -30,14 +31,17 @@ const PEN_WIDTH = 2;
 /** Spline samples between each pair of the 361 points (about 1,100 segments in all). */
 const SPLINE_STEPS = 3;
 
-type SineType = "pi" | "normal" | "doubleSine" | "doubleCos";
+type SineType = "pi" | "normal" | "doubleSine" | "doubleCos" | "superformula" | "maurer";
 
-/** The four formulas, in the order left click cycles them; fast or slow transitions. */
+/** The formulas, in the order left click cycles them; fast or slow transitions. The first four
+ * are the original's; the superformula and the Maurer rose are new here. */
 const SINE_TYPES: { type: SineType; fast: boolean }[] = [
   { type: "pi", fast: true },
   { type: "normal", fast: true },
   { type: "doubleSine", fast: false },
   { type: "doubleCos", fast: false },
+  { type: "superformula", fast: true },
+  { type: "maurer", fast: true },
 ];
 
 const SINE_TYPE_ORDER: SineType[] = SINE_TYPES.map((t) => t.type);
@@ -48,7 +52,30 @@ const SINE_NAMES: Record<SineType, string> = {
   normal: "Normal sine",
   doubleSine: "Double sine",
   doubleCos: "Double cos",
+  superformula: "Superformula",
+  maurer: "Maurer rose",
 };
+
+/**
+ * Gielis's superformula (a = b = 1): r = (|cos(m angle / 4)|^n2 + |sin(m angle / 4)|^n3)^(-1 / n1).
+ * `m` sets the petals, `n1` how pinched they are (small: spiky stars, big: rounded), `n2` and
+ * `n3` the shape of each petal's two sides (under 2 they curve in, over 2 they bulge; unequal,
+ * the petals lean). With n2 = n3 it repeats every 1/m of a turn, so any whole m closes; with
+ * n2 != n3 only every 2/m, so m must be even.
+ */
+function superformula(angle: number, m: number, n1: number, n2: number, n3: number): number {
+  const c = Math.abs(Math.cos((m * angle) / 4));
+  const s = Math.abs(Math.sin((m * angle) / 4));
+  return Math.pow(Math.pow(c, n2) + Math.pow(s, n3), -1 / n1);
+}
+
+/** Petal counts the superformula picks from, one at a time, on the beat. */
+const SUPER_PETALS = [3, 4, 5, 6, 7, 8, 9, 10, 12];
+
+/** Steps (degrees) the Maurer rose picks from: those sharing no factor with 360 (not even,
+ * nor a multiple of 3 or 5), so its 360 steps visit 360 different points and weave a full web.
+ * A step like 78 revisits only 60 points and draws a doubled outline instead. */
+const ROSE_STEPS = Array.from({ length: 113 }, (_, i) => i + 7).filter((d) => d % 2 !== 0 && d % 3 !== 0 && d % 5 !== 0);
 
 const hsl = (h: number, s: number, l: number): Color => {
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
@@ -128,6 +155,16 @@ class SineCircle {
   type: SineType = "normal";
   maxDegrees = 360;
   color = Color.white;
+  /** The superformula's petals (a whole number, changed on the beat) and its three shape knobs,
+   * which morph continuously. */
+  superPetals = 5;
+  superN1 = 1;
+  superN2 = 1;
+  superN3 = 1;
+  /** The Maurer rose's petal count n and step d (degrees), not rounded, so the web morphs
+   * instead of jumping (see `maurerPoints`). */
+  roseN = 4;
+  roseStep = 31;
 
   // The original's drawing (its four `getPath(Degree)`s, ported as they were): each point is
   // worked out on its own, so nothing checks that the 360 degree point comes back to the 0 one,
@@ -187,15 +224,21 @@ class SineCircle {
         const first = this.type === "doubleSine" ? Math.sin(up * d) : Math.cos(up * d);
         return R + f * first * Math.sin(down * d);
       }
+      case "superformula":
+      case "maurer":
+        // Worked out for the whole turn at once: `superRadii`, `maurerPoints`.
+        return R;
     }
   }
 
-  /** The point for one degree at radius `r`, in whole form pixels (y down, as the original's
-   * WinForms space; the normal sine turns inside its wave, the others turn the whole curve). */
+  /** The point for one degree at radius `r`, in form pixels (y down, as the original's WinForms
+   * space; the normal sine turns inside its wave, the others turn the whole curve). Not rounded
+   * to whole pixels as the original's were: the window scales the curve up, so whole pixels
+   * showed as small flat steps along the line. */
   private pointAt(d: number, r: number): { x: number; y: number } {
     const rad = (d * Math.PI) / 180;
     const angle = this.type === "normal" ? rad : rad + (this.rotation * Math.PI) / 180;
-    return { x: cint(this.center.x + r * Math.cos(angle)), y: cint(this.center.y + r * Math.sin(angle)) };
+    return { x: this.center.x + r * Math.cos(angle), y: this.center.y + r * Math.sin(angle) };
   }
 
   /**
@@ -204,9 +247,11 @@ class SineCircle {
    * tension 0.5, which is a Catmull-Rom spline; each segment is sampled `SPLINE_STEPS` times.
    */
   points(): { x: number; y: number }[] {
-    // A point a degree, rounded to whole pixels as the original's were.
+    if (this.type === "maurer") return this.maurerPoints();
+    // A point a degree.
+    const radii = this.type === "superformula" ? this.superRadii() : null;
     const raw: { x: number; y: number }[] = [];
-    for (let d = 0; d <= this.maxDegrees; d++) raw.push(this.pointAt(d, this.radiusAt(d)));
+    for (let d = 0; d <= this.maxDegrees; d++) raw.push(this.pointAt(d, radii ? radii[d]! : this.radiusAt(d)));
     const n = raw.length;
     const out: { x: number; y: number }[] = [];
     for (let i = 0; i < n; i++) {
@@ -222,6 +267,52 @@ class SineCircle {
         const y = 0.5 * (2 * p1.y + (p2.y - p0.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (3 * p1.y - p0.y - 3 * p2.y + p3.y) * t3);
         out.push({ x: (x - CENTER.x) * UNITS_PER_PX, y: (CENTER.y - y) * UNITS_PER_PX });
       }
+    }
+    return out;
+  }
+
+  /**
+   * The superformula's radius a degree (0 to 360): the shape scaled so its widest point is 1.2 x
+   * the radius (its knobs can make some angles far bigger than others, so it is measured over
+   * the whole turn), then a light ripple on top, the normal sine's (`frequency` waves of
+   * `depth` / 12 pixels), whole waves, so it closes. Odd petal counts keep n3 = n2 (see `superformula`).
+   */
+  private superRadii(): number[] {
+    const m = this.superPetals;
+    const n3 = m % 2 === 0 ? this.superN3 : this.superN2;
+    const shape: number[] = [];
+    let widest = 0;
+    for (let d = 0; d <= 360; d++) {
+      const v = superformula((d * Math.PI) / 180, m, this.superN1, this.superN2, n3);
+      shape.push(v);
+      widest = Math.max(widest, v);
+    }
+    const scale = (this.radius * 1.2) / Math.max(widest, 1e-6);
+    return shape.map((v, d) => v * scale + (this.depth / 12) * Math.sin((this.frequency * d * Math.PI) / 180));
+  }
+
+  /**
+   * A Maurer rose, in world units: the rose r = sin(n * angle) visited every `d` degrees (0, d,
+   * 2d, .. 360d) and joined by straight lines, which weave a web across its petals. It is drawn
+   * as an open line (`draw`): at a whole step the 360th point lands exactly on the first, so it
+   * closes; while the step drifts off a whole number it simply ends, rather than a closing
+   * thread jumping back across the web. Between whole petal counts the two roses' radii are
+   * blended at the same angles.
+   */
+  private maurerPoints(): { x: number; y: number }[] {
+    const n0 = Math.floor(this.roseN);
+    const tn = this.roseN - n0;
+    const d = this.roseStep;
+    const rot = (this.rotation * Math.PI) / 180;
+    // Bigger than the other curves: its threads pack in tightly.
+    const size = (this.radius + 60) * 1.6;
+    const out: { x: number; y: number }[] = [];
+    for (let k = 0; k <= 360; k++) {
+      const angle = ((k * d) % 360) * (Math.PI / 180);
+      const r = size * ((1 - tn) * Math.sin(n0 * angle) + tn * Math.sin((n0 + 1) * angle));
+      const x = this.center.x + r * Math.cos(angle + rot);
+      const y = this.center.y + r * Math.sin(angle + rot);
+      out.push({ x: (x - CENTER.x) * UNITS_PER_PX, y: (CENTER.y - y) * UNITS_PER_PX });
     }
     return out;
   }
@@ -249,6 +340,13 @@ class SineDemo extends Component {
   private position!: Tween<{ x: number; y: number }>;
   private rotation!: Tween<number>;
   private colour!: Tween<Color>;
+  /** The superformula's shape knobs (n1, n2, n3), wandering continuously. */
+  private superN1!: Tween<number>;
+  private superN2!: Tween<number>;
+  private superN3!: Tween<number>;
+  /** The Maurer rose's whole-degree step, picked on the beat, and a slow drift off it. */
+  private roseBase = 31;
+  private roseDrift!: Tween<number>;
   private blink = new Tween<number>({ start: 0, lerp: lerpNumber, pick: () => 1, duration: 0.1, loop: true, pingPong: true, enabled: true });
 
   private paused = true;
@@ -309,6 +407,19 @@ class SineDemo extends Component {
       pingPong: true,
       enabled: true,
     });
+    // The superformula's knobs, each wandering to a new value every 8 beats. n1 stays low, where
+    // the petals stand out (above 2 the shape is nearly a circle). n2 / n3 avoid 2, where
+    // cos^2 + sin^2 = 1 makes a plain circle whatever n1 is: pinched petals from 0.3 to 1.4 or
+    // bulging ones from 2.6 to 3.5 (they only pass through 2 on the way between).
+    const knob = (start: number, pick: () => number) =>
+      new Tween<number>({ start, lerp: lerpNumber, pick, duration: 8 * BEAT_SECONDS, easing: Easings.easeIn, loop: true, enabled: true });
+    const side = () => (Math.random() < 0.6 ? rand(0.3, 1.4) : rand(2.6, 3.5));
+    this.superN1 = knob(0.6, () => rand(0.3, 1.6));
+    this.superN2 = knob(1, side);
+    this.superN3 = knob(1.4, side);
+    // The rose's step drifts no more than half a degree, over 16 beats: point k of the web moves
+    // k times as far as the step does, so faster or wider would make the web flicker.
+    this.roseDrift = new Tween<number>({ start: 0, lerp: lerpNumber, pick: () => rand(-0.5, 0.5), duration: 16 * BEAT_SECONDS, easing: Easings.easeInOut, loop: true, enabled: true });
 
     this.advanceType();
     this.setPaused(true);
@@ -361,8 +472,18 @@ class SineDemo extends Component {
     return Math.max(0.05, beat * BEAT_SECONDS - this.songTime);
   }
 
-  /** Each beat: a beat before every second bar, start the move that arrives on its downbeat. */
-  private onBeat(beat: number): void {    if (beat % BEATS_PER_BAR !== BEATS_PER_BAR - 1) return;
+  /** Each beat: on every second bar's downbeat the superformula and the rose take new whole
+   * petal counts (and the rose a new step), a clean change on the beat; a beat before every
+   * second bar, start the move that arrives on its downbeat. */
+  private onBeat(beat: number): void {
+    if (beat % (BEATS_PER_BAR * 2) === 0) {
+      const s = this.sine;
+      const others = SUPER_PETALS.filter((p) => p !== s.superPetals);
+      s.superPetals = others[Math.floor(Math.random() * others.length)]!;
+      s.roseN = 2 + Math.floor(Math.random() * 8);
+      this.roseBase = ROSE_STEPS[Math.floor(Math.random() * ROSE_STEPS.length)]!;
+    }
+    if (beat % BEATS_PER_BAR !== BEATS_PER_BAR - 1) return;
     const downbeat = beat + 1;
     const bar = downbeat / BEATS_PER_BAR;
     if (bar % 4 === 0) {
@@ -394,7 +515,7 @@ class SineDemo extends Component {
   override onUpdate(dt: number): void {
     if (!this.paused) {
       const step = this.songStep(dt);
-      for (const t of [this.radius, this.frequency, this.depth, this.position, this.rotation, this.colour]) t.update(step);
+      for (const t of [this.radius, this.frequency, this.depth, this.position, this.rotation, this.colour, this.superN1, this.superN2, this.superN3, this.roseDrift]) t.update(step);
       this.applyFrame();
     }
     this.blink.update(dt);
@@ -426,6 +547,11 @@ class SineDemo extends Component {
     s.frequency = cint(this.frequency.value);
     s.depth = cint(this.depth.value);
     s.rotation = Math.min(360, Math.max(0, cint(this.rotation.value)));
+    // The superformula's knobs and the rose's step (its petals change on the beat, `onBeat`).
+    s.superN1 = this.superN1.value;
+    s.superN2 = this.superN2.value;
+    s.superN3 = this.superN3.value;
+    s.roseStep = this.roseBase + this.roseDrift.value;
     s.center = { x: this.position.value.x, y: this.position.value.y };
     s.color = this.colour.value;
     this.draw();
@@ -433,6 +559,8 @@ class SineDemo extends Component {
 
   /** Hands the curve (and the centre ring, F5) to their line renderers. */
   private draw(): void {
+    // The rose is an open line that closes itself at a whole step (see `maurerPoints`).
+    this.curve.loop = this.sine.type !== "maurer";
     this.curve.points = this.sine.points();
     this.curve.color = this.sine.color;
     const c = this.sine.center;
@@ -446,13 +574,24 @@ class SineDemo extends Component {
   }
 
   /** What the HUD shows. */
-  get stats(): { debug: string; paused: boolean; textColor: string; blink: string; typeIndex: number } {
+  get stats(): { debug: string; extra: string; paused: boolean; textColor: string; blink: string; typeIndex: number } {
     const s = this.sine;
     const c = this.colour.value;
     const css = (x: Color) => `rgb(${Math.round(x.r * 255)}, ${Math.round(x.g * 255)}, ${Math.round(x.b * 255)})`;
     const blinkColour = lerpColor(Color.black, Color.white, this.blink.value);
+    // The new formulas' own settings, beyond the original's frequency and depth (which the
+    // superformula only uses for its ripple, and the rose not at all).
+    let extra = "";
+    if (s.type === "superformula") {
+      const n3 = s.superPetals % 2 === 0 ? s.superN3 : s.superN2;
+      extra = `Superformula [Petals:${s.superPetals}, n1:${s.superN1.toFixed(2)}, n2:${s.superN2.toFixed(2)}, n3:${n3.toFixed(2)}${s.superPetals % 2 === 0 ? "" : " (= n2: odd petals)"}, Ripple:${s.frequency} x ${(s.depth / 12).toFixed(1)}px]`;
+    } else if (s.type === "maurer") {
+      const drift = this.roseDrift.value;
+      extra = `Maurer rose [Petals:${s.roseN}, Step:${s.roseStep.toFixed(2)}° (${this.roseBase} ${drift < 0 ? "-" : "+"} ${Math.abs(drift).toFixed(2)})]`;
+    }
     return {
       debug: `Sine Generator [Position:${Math.round(s.center.x)},${Math.round(s.center.y)}, Rotation:${s.rotation.toFixed(2)}, Radius:${s.radius.toFixed(2)}, Frequency:${Math.round(s.frequency)}, Depth:${Math.round(s.depth)}, Type:${SINE_TYPES[this.typeIndex]?.type ?? "none"}]`,
+      extra,
       paused: this.paused,
       textColor: css(c),
       blink: css(blinkColour),
@@ -471,7 +610,7 @@ function notify() {
 
 /** Re-renders the HUD whenever the demo says something changed. */
 function useStats() {
-  const read = () => demo?.stats ?? { debug: "", paused: true, textColor: "#000", blink: "#000", typeIndex: -1 };
+  const read = () => demo?.stats ?? { debug: "", extra: "", paused: true, textColor: "#000", blink: "#000", typeIndex: -1 };
   const [view, setView] = useState(read);
   useEffect(() => {
     const update = () => setView(read());
@@ -485,7 +624,7 @@ function useStats() {
 }
 
 // Text only, as the original: its stats line, the keys, and a blinking [paused].
-const HUD_KEYS = "1-4: sine type · Space: pause · F5: centre · F11: fullscreen";
+const HUD_KEYS = "1-6: sine type · Space: pause · F5: centre · F11: fullscreen";
 const HUD_MOUSE = "Left-click: next sine circle · Right-click: switch background";
 
 function Hud() {
@@ -493,6 +632,7 @@ function Hud() {
   return (
     <box style={{ width: "100%", height: "100%", padding: 14, flexDirection: "column", pointerEvents: "none" }}>
       <text style={{ color: s.textColor, fontSize: 12, fontFamily: "monospace" }}>{s.debug}</text>
+      {s.extra !== "" ? <text style={{ color: s.textColor, fontSize: 12, fontFamily: "monospace" }}>{s.extra}</text> : null}
       <text style={{ color: "#808080", fontSize: 12, fontFamily: "monospace" }}>{`${SINE_TYPE_ORDER.map((t, i) => `${i + 1} ${SINE_NAMES[t]}${i === s.typeIndex ? "*" : ""}`).join(" · ")}`}</text>
 
       <box style={{ position: "absolute", left: 0, right: 0, bottom: 14, alignItems: "center", flexDirection: "column" }}>
