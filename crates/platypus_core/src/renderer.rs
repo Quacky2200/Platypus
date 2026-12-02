@@ -69,7 +69,13 @@ pub const TAGS: &[(&str, Tier)] = &[
     ("Transform", Tier::World2d),
     ("LineRenderer2D", Tier::World2d),
     ("Sprite", Tier::World2d),
+    ("SpriteAnimator", Tier::World2d),
     ("SpriteRenderer", Tier::World2d),
+    ("SceneStreaming", Tier::World2d),
+    // IK turns the scene's objects; what draws them sets 2D or 3D.
+    ("AimIK", Tier::World2d),
+    ("ChainIK", Tier::World2d),
+    ("TwoBoneIK", Tier::World2d),
     ("TextMesh", Tier::World2d),
     ("Texture", Tier::World2d),
     // The 3D world.

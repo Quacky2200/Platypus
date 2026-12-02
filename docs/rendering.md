@@ -33,7 +33,8 @@ light paths' wgpu fallback builds the world renderer on first use instead (`lazy
 **The tiers** (`crates/platypus_core/src/renderer.rs`, `platypus_core::renderer`) are one table keyed on the API's class and namespace names:
 `world2d` for the scene itself (`GameObject`, `Transform`, `Scene`, `SceneManager`, `Prefab`, and the prelude class
 `Component`: a component class, registered or not, or a `register(..)` call that runs), cameras (`Camera`,
-`Cameras`, `CameraFollow`), sprites (`Sprite`, `SpriteRenderer`, `Texture`), 2D lines and shapes (`LineRenderer2D`,
+`Cameras`, `CameraFollow`), sprites (`Sprite`, `SpriteRenderer`, `SpriteAnimator`, `Texture`), IK (`TwoBoneIK`,
+`AimIK`, `ChainIK`), world streaming (`SceneStreaming`), 2D lines and shapes (`LineRenderer2D`,
 the TypeScript `Shapes` helpers draw through it) and world text (`TextMesh`); `world3d` for meshes, materials,
 lights, primitives, models, particles, cloth and rope, mirrors and reflection probes, fog volumes, render and
 graphics settings, post-processing, gizmos, `LODGroup`, `CameraOrbit` and world panels. Everything else (React and
