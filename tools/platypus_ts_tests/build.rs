@@ -124,6 +124,7 @@ const PROGRAMS: &[(&str, &str, u32)] = &[
     ("outlines", "otl_", 7800),
     ("toplevel", "tl_", 7600),
     ("originals_engine", "ogn_", 7900),
+    ("ai", "ai_", 8000),
 ];
 
 fn api_of(name: &str) -> Api {
@@ -136,7 +137,9 @@ fn api_of(name: &str) -> Api {
         | "rotations" | "shapes" | "anim_clips" | "anim_player" | "anim_animator"
         | "scene_objects" | "comp_query" | "comp_life" | "scenes" | "physics" | "contacts"
         | "comp_api" | "physics_comp" | "callbacks" | "audio_native" | "render_native"
-        | "assets_native" | "facade" | "windows" | "outlines" | "originals_engine" => Api::Engine,
+        | "assets_native" | "facade" | "windows" | "outlines" | "originals_engine" | "ai" => {
+            Api::Engine
+        }
         _ => Api::None,
     }
 }

@@ -86,7 +86,7 @@ fn ik_components_move_their_joints_to_reach_and_aim() {
         near(scene::position(tail[0]), v3(5.0, 0.0, 0.0)),
         "the chain's root stays"
     );
-    let forward = scene::rotation(head).rotate(v3(0.0, 0.0, 1.0));
+    let forward = scene::rotation(head).rotate(v3(0.0, 0.0, -1.0));
     assert!(near(forward, v3(-1.0, 0.0, 0.0)), "{forward:?}");
     // Solving again from the same pose gives the same answer (it starts from the pose under it,
     // not from last frame's).

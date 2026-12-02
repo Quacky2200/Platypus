@@ -122,6 +122,7 @@ pub fn manifests() -> Vec<String> {
         ai::htn_api::MANIFEST.to_json(),
         ai::flow_field_api::MANIFEST.to_json(),
         ai::crowd_api::MANIFEST.to_json(),
+        ai::ai_core_api::MANIFEST.to_json(),
     ]);
     // web-ui's web APIs the build links (`fetch`, `WebSocket`, `RTCPeerConnection`, ..).
     all.extend(web_apis::manifests());

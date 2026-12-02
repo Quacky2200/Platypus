@@ -1,0 +1,5 @@
+{
+  "name": "guards",
+  "title": "Platypus - Guards",
+  "description": "A guard run by a behaviour tree with a view cone, and a deer run by a utility brain (BehaviorTree, UtilityBrain, Perception)."
+}

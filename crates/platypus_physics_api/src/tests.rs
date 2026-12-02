@@ -698,19 +698,74 @@ fn a_ragdoll_follows_the_bones_until_it_goes_limp_and_restores() {
     );
     assert_eq!(made, 3, "the tip gets no body");
     run(30);
-    assert!((pos(bones[0]).y - 3.0).abs() < 1e-4, "kinematic: still where it was");
+    assert!(
+        (pos(bones[0]).y - 3.0).abs() < 1e-4,
+        "kinematic: still where it was"
+    );
     assert!(crate::ragdoll::set_active(bones[0], true));
     run(240);
     let ys: Vec<f32> = bones.iter().map(|&b| pos(b).y).collect();
     assert!(ys.iter().all(|&y| y < 1.0), "fallen onto the floor: {ys:?}");
     for w in bones.windows(2) {
         let d = pos(w[1]).distance(pos(w[0]));
-        assert!((d - 0.2f32.hypot(0.5)).abs() < 0.05, "the joints hold the bones together: {d}");
+        assert!(
+            (d - 0.2f32.hypot(0.5)).abs() < 0.05,
+            "the joints hold the bones together: {d}"
+        );
     }
     assert!(crate::ragdoll::restore(bones[0]));
-    assert!((pos(bones[3]).y - 4.5).abs() < 1e-4, "back where it was built");
+    assert!(
+        (pos(bones[3]).y - 4.5).abs() < 1e-4,
+        "back where it was built"
+    );
     run(30);
     assert!((pos(bones[3]).y - 4.5).abs() < 1e-3, "and kinematic again");
     assert!(crate::ragdoll::remove(bones[0]));
     assert!(!crate::ragdoll::set_active(bones[0], true));
+}
+
+// M11-PER-01
+//
+// `Perception`: a guard looking down -z sees a player in front within range, not one behind it,
+// beside it outside its cone or too far, and not one behind a wall; its own collider and the
+// player's don't block.
+#[test]
+fn a_guard_sees_what_is_in_its_cone_in_range_and_not_behind_a_wall() {
+    use crate::perception::{Sight, can_see, in_cone};
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    let guard = make("guard");
+    place(guard, 0.0, 1.0, 0.0);
+    comp::col_attach(guard, unit_box());
+    let player = make("player");
+    place(player, 0.0, 1.0, -5.0);
+    comp::col_attach(player, unit_box());
+    let sight = Sight {
+        fov: 90.0,
+        range: 10.0,
+        layer_mask: u32::MAX,
+    };
+    run(1);
+    assert!(can_see(guard, player, sight), "in front, in range");
+    place(player, 0.0, 1.0, 5.0);
+    run(1);
+    assert!(!can_see(guard, player, sight), "behind");
+    place(player, 6.0, 1.0, -1.0);
+    run(1);
+    assert!(!can_see(guard, player, sight), "beside, outside the cone");
+    assert!(in_cone(guard, point(-1.0, 1.0, -6.0), 90.0, 10.0));
+    place(player, 0.0, 1.0, -15.0);
+    run(1);
+    assert!(!can_see(guard, player, sight), "too far");
+    // A wall between them.
+    place(player, 0.0, 1.0, -6.0);
+    let wall = make("wall");
+    place(wall, 0.0, 1.0, -3.0);
+    comp::col_attach(wall, unit_box());
+    run(1);
+    assert!(!can_see(guard, player, sight), "behind a wall");
+}
+
+fn point(x: f64, y: f64, z: f64) -> V3 {
+    V3 { x, y, z }
 }

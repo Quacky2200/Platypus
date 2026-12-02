@@ -73,7 +73,8 @@ class Rigs extends Component {
     const nose = GameObject.createPrimitive("cube", { position: new Vector3(0, 1.9, -2.55), scale: new Vector3(0.15, 0.15, 0.3) });
     nose.getComponent(MeshRenderer)!.material = new Material(Color.hex("#3d405b"), Color.black, 0.5);
     nose.transform.setParent(head.transform, true);
-    this.head = head.addComponent(AimIK, { target: ball, maxAngle: 70 });
+    // The nose is on the head's +z (towards the camera), so that is the axis that aims.
+    this.head = head.addComponent(AimIK, { target: ball, maxAngle: 70, aimAxis: new Vector3(0, 0, 1) });
   }
 
   override onUpdate(dt: number) {

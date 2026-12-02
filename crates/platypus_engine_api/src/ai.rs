@@ -827,6 +827,20 @@ pub mod steering_api {
     }
 }
 
+/// Behaviour trees (`BehaviorTree`, `Bt.sequence` / `selector` / `parallel` / `action` /
+/// `condition` / `wait` / `invert` / `repeat` / `cooldown`) and utility AI (`UtilityBrain`,
+/// `UtilityAction`, `Utility` response curves) are TypeScript (`ai_facade.ts`), compiled with the
+/// game when it uses them: their leaves are the game's own functions, which return a status the
+/// engine's callbacks could not carry back (`M11-BT-*`).
+#[ts_api(namespace = "AiCore", facade = "ai_facade.ts")]
+pub mod ai_core_api {
+    /// The facade's version (it calls no natives yet).
+    #[hidden]
+    pub fn version() -> f64 {
+        1.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

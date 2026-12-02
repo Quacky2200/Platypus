@@ -2862,8 +2862,8 @@ pub struct ClothBox {
                 ts: r#"aimAxis"#,
                 rs: r#"aim_axis"#,
                 ty: r#"v3"#,
-                default: Dv::Tuple(&[0.0, 0.0, 1.0]),
-                doc: r#"The bone's own axis that points at the target (its forward unless set)."#,
+                default: Dv::Tuple(&[0.0, 0.0, -1.0]),
+                doc: r#"The bone's own axis that points at the target (its forward, `transform.forward`: -z, unless set)."#,
             },
             Field {
                 ts: r#"weight"#,

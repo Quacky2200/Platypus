@@ -10,6 +10,7 @@
 #[path = "../common/cases.rs"]
 mod cases;
 
+mod ai;
 mod app;
 mod assets;
 mod assets_native;

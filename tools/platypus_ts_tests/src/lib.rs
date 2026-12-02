@@ -1383,3 +1383,15 @@ pub mod outlines_t {
 pub mod originals_engine_t {
     include!(concat!(env!("OUT_DIR"), "/originals_engine_bindings.rs"));
 }
+
+/// `bench/ai.ts` (behaviour trees and utility brains of the engine's AI facade), prefix `ai_`.
+#[allow(
+    dead_code,
+    non_camel_case_types,
+    non_upper_case_globals,
+    clippy::all,
+    unused_imports
+)]
+pub mod ai_t {
+    include!(concat!(env!("OUT_DIR"), "/ai_bindings.rs"));
+}

@@ -2489,7 +2489,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] A game-wide event bus (`EventBus.on` / `once` / `off` / `emit`, `listenerCount`, `sent`; string data) (`M11-BUS-01`)
 - [x] Object pools (`Pool.get` / `release` / `prewarm` / `freeCount` over prefabs: released copies switched off and handed
   back first, destroyed ones skipped) (`M11-POL-01`); `examples/fountain` uses all three
-- [ ] Gameplay, rest: behaviour trees, utility AI, perception (sight cones), tween sequences and colour / material tweens
+- [x] Behaviour trees (`BehaviorTree`, `Bt.sequence` / `selector` / `parallel` / `action` / `condition` / `wait` /
+  `invert` / `repeat` / `cooldown`; sequences re-check their conditions every tick, selectors interrupt a running branch
+  below) and utility AI (`UtilityBrain` with stickiness, `UtilityAction` enter / exit, `Utility` response curves): the
+  engine's first TypeScript facade (`platypus_engine_api/src/ai_facade.ts`, compiled with a game that uses them)
+  (`M11-BT-01..04`, compiled-program tests in `platypus_ts_tests` `engine_api::ai`)
+- [x] Perception (`Perception.canSee` / `seen` / `inCone`: view cone around `transform.forward`, range, nothing on the
+  layer mask in the way, the eye's and target's own colliders aside) (`M11-PER-01`); `examples/guards`
+- [x] Fixed: `AimIK`'s default aim axis is the engine's forward (-z), not +z
+- [ ] Gameplay, rest: tween sequences and colour / material tweens, hearing (noise events) for perception, a debug view
+  of behaviour trees
 - [ ] Cameras: virtual cameras (blends, priorities, shake, confiners, dolly tracks)
 - [ ] Cinematics: a timeline / sequencer (animation, audio, cameras, events)
 - [ ] Localization: string tables, locale switching, font fallback per language

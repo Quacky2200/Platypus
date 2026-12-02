@@ -24,6 +24,7 @@ pub mod contacts;
 pub mod joints;
 mod kind_fields;
 mod kinds;
+pub mod perception;
 pub mod physics2d;
 pub mod ragdoll;
 #[cfg(test)]
@@ -1174,6 +1175,7 @@ pub fn manifests() -> Vec<String> {
         physics2d::physics2d_api::MANIFEST.to_json(),
         contacts::contacts_api::MANIFEST.to_json(),
         ragdoll::ragdoll_api::MANIFEST.to_json(),
+        perception::perception_api::MANIFEST.to_json(),
     ]
 }
 
