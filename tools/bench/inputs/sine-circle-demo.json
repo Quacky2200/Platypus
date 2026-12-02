@@ -3,6 +3,6 @@
   "segments": [
     { "name": "start", "frames": 30, "input": [{ "frame": 0, "kind": "key", "code": "Space", "hold": 2 }] },
     { "name": "playing", "frames": 3000 },
-    { "name": "stinger", "frames": 600, "input": [{ "frame": 0, "kind": "key", "code": "KeyS", "hold": 2 }] }
+    { "name": "slow", "frames": 600, "input": [{ "frame": 0, "kind": "key", "code": "Digit3", "hold": 2 }] }
   ]
 }
