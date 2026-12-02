@@ -294,7 +294,7 @@ for maps, chosen per binding. A texture's `srgb` flag (false for `linear` textur
 mip chain average in linear space. Samplers are keyed by filter, wrap and anisotropy (`SamplerKey`).
 
 **Lights from scripts.** `Light` sends `render.light component object type [r g b] intensity range
-spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio`. `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. Colour is
+spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked cookie cookieSize`. `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. `cookie` (argument 18, a texture id, 0 or null for none) and `cookieSize` (19, metres, default 10) are the light's cookie (see "Light cookies"). Colour is
 multiplied by intensity before it reaches `Light`. A light shines along its object's -z, like
 Unity's. `RenderSettings.ambientLight` sends `render.ambient` (the default is a dim blue-grey).
 
@@ -674,6 +674,25 @@ Forward decals (`world/decals.rs`, `world.wgsl`): an image projected onto the me
 sprayed where rays land, each decal placed with `Quaternion.lookRotation(-normal, up)`. Tests: `M11-DCL-01` (atlas
 slots and uniform size), `M11-DCL-02` (golden: colour and textured decals, none on the turned-away side) and
 `M11-DCL-03` (a script's `Decal` reaching every view as a box; `world_view.rs`).
+
+## Light cookies
+
+A light shines through an image (Unity's cookie): a window's frame, a torch's pattern, stained glass. The cookie shares the decal atlas.
+
+- **Data.** The renderer's `Light.cookie` is `Option<LightCookie { texture, size }>`. The GPU light's `cookie` is a
+  rectangle in the decal atlas (width 0: none). The Light struct grew a vec4 (112 bytes). The atlas draws cookie
+  images as well as decal images: `DecalAtlas::update(gpu, decals, cookies, source)`, and `rect_of` finds a slot.
+- **Shader.** The mesh shader's `light_cookie(light, p, travel)` multiplies each light's colour (diffuse and
+  specular) by the image's colour times its alpha.
+- **Spot lights.** The image fills the cone (or pyramid) along the light's own axes, from `spot_axes` and `spot.w`,
+  with the image's up along the light's up.
+- **Directional lights.** The image repeats every `size` metres square onto the light. The size travels in `spot.x`,
+  which directional lights don't use.
+- **Point lights** ignore it.
+- **Limits.** Cookies light surfaces only, not the fog's light shafts.
+- **App.** The `light` op's arguments 18 (`cookie`) and 19 (`cookieSize`) become `LightCookie` in `world_view.rs`.
+
+`examples/decals` has a spot light through a stained-glass window image. Test: `M11-COOKIE-01` (golden).
 
 ## Render textures
 

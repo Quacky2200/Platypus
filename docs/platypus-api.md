@@ -732,7 +732,7 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   unions in the declarations). The per-field natives (`heightFogDensity`, `skyZenith`, ...) are still there.
 - **`Camera`**: `fog` (show the fog, on), `exposure` / `sceneBrightness` (EV100, read back from the GPU a frame or two late, NaN
   before: the app calls `camera::set_exposure`), `resetExposure()`, `aperture` / `shutterSpeed` / `iso` and `physicalExposure`.
-- **`Light`**: `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`; `Light.illuminanceAt(point, normal?)` and
+- **`Light`**: `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`, `cookie` (a Texture the light shines through: a spot light's fills its cone, a directional light's repeats every `cookieSize` metres, default 10; not for point lights; `docs/world-rendering.md`, "Light cookies"); `Light.illuminanceAt(point, normal?)` and
   `Light.measureIlluminance(point, normal?)` (native, `crates/platypus_render_api/src/light_meter.rs`: the sum over every light, the
   shadowed form casting a physics ray to each, so `platypus_render_api` depends on `platypus_physics_api`; `measureIlluminance` is a
   `#[promise]` that resolves after the next physics step, through `Physics.afterNextStep`, as the TypeScript tier does;
