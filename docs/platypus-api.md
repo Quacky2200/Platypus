@@ -244,6 +244,13 @@ GameObject shared by its Rigidbody and colliders, joints, rope, per-step sync), 
 `physics2d.rs` (the generated-looking class impls: same members repeated per class), `kinds.rs` (`register_kinds()`
 puts the 18 classes into `platypus_kinds` for scene files and `instantiate`).
 
+### Ragdolls
+
+`Ragdoll.build(root, totalMass?, thickness?, swingLimit?, twistLimit?)` gives each bone under `root` a kinematic
+`Rigidbody`, a capsule or sphere collider and a limited `CharacterJoint` (`swingLimit` / `twistLimit` in degrees,
+0 = free). `setActive(root, on)` goes limp or back to kinematic, `isActive`, `restore` and `remove` finish the set.
+Details in [physics-and-audio.md](physics-and-audio.md#ragdolls).
+
 ### Rewindable physics
 
 `Physics.snapshot()` returns a number for a copy of the world in memory (`crates/platypus_physics/src/rewind.rs`: every body's

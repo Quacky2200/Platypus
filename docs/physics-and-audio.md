@@ -200,7 +200,10 @@ The result is returned so `step_physics` can still call `__platypus_physics`.
 - `CharacterController`: a capsule on a kinematic body (`radius`, `height`, `slopeLimit`, `stepOffset`)
   moved with `move(motion)` or `simpleMove(speed)` (which adds gravity). `isGrounded` and `velocity`
   come from the last step. It is a handle-level character underneath (`makeCharacter`).
-- Joints (`Joint` subclasses): `FixedJoint`, `CharacterJoint` (ball and socket), `HingeJoint` (axis,
+- Joints (`Joint` subclasses): `FixedJoint`, `CharacterJoint` (ball and socket; `swingLimit` and
+  `twistLimit` in degrees, 0 = free, saved in scene files and shown in the Inspector: the `ball` joint
+  op takes `[swing, twist]`, swing limits the angular y and z axes and twist the x axis of the bodies'
+  local frames, through rapier's `SphericalJointBuilder::limits`), `HingeJoint` (axis,
   limits, motor), `SpringJoint` (rest length, stiffness, damping) and `RopeJoint` (max distance). Each
   joins the object's Rigidbody to `connectedBody`, or to the world when it is null. `anchor` is in the
   object's space; `connectedAnchor` is worked out from where the bodies are unless
@@ -248,6 +251,26 @@ Additions (readiness port, compiled games, `platypus_physics_api`):
 - `HingeJoint2D` (kind `hinge2d`, `joints.rs`) hinges about +z and connects `Rigidbody2D`s (`RDY-PHY-02`).
 - A body without colliders gets box inertia from its object's scale (`set_mass(id, mass, size)`), so a hinged chain
   swings when pushed (`RDY-PHY-05`).
+
+### Ragdolls
+
+`Ragdoll` (`platypus_physics_api/src/ragdoll.rs`, tests `M11-RAG-*`, `examples/ragdoll`) makes a ragdoll from a
+skeleton that animation drives until it goes limp.
+
+- `Ragdoll.build(root, totalMass = 70, thickness = 0.2, swingLimit = 45, twistLimit = 25)` walks the bones under
+  `root` (the hips), parents first. Each bone with a child gets a kinematic `Rigidbody` and a collider from the
+  bone to its longest child. The collider is a capsule centred half way when the bone points within 30 degrees
+  of its own local y, as exported skeletons do, and a sphere otherwise. Each body below the first gets a
+  `CharacterJoint` to the nearest bone above with a body, with the given limits. Mass is spread by bone length.
+  Tips get no body. It returns the number of bodies. Building again replaces the ragdoll.
+- `Ragdoll.setActive(root, on)` makes the bodies dynamic (limp; they keep the speed the animation gave them) or
+  kinematic again. Switch the figure's `Animator` off first, or it keeps posing the bones. `isActive(root)` reads it.
+- `Ragdoll.restore(root)` puts every bone back where it was built, makes the bodies kinematic and clears their
+  velocities. `Ragdoll.remove(root)` removes the bodies, colliders and joints.
+- Gaps: no blend from ragdoll back to animation (a get-up), and the joint frames are the bodies' own axes rather
+  than along the bone.
+
+`examples/ragdoll` is a stick figure that waves by script. Space goes limp with a shove, R restores it.
 
 ### Audio components
 
