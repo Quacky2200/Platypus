@@ -495,6 +495,24 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   height. Place the terrain by moving `gameObject`; it is not meant to be turned or scaled. Limits: no heightmap image yet, no painted splat layers or
   textures, no holes, one mesh (no LOD chunks), and a triangle-mesh collider, not a heightfield. `examples/terrain` is an island in the sea from `Water`,
   rocks set with `heightAt` and balls rolling down it. Test `M11-WAT-01` (the shader's properties).
+- **Grass (`Grass`).** A TypeScript facade (`grass_facade.ts` in `platypus_render_api`, anchored by `grass.rs`), compiled only into games that
+  use it. `Grass.create(width, length, density, heightAt, keep)` scatters `density` tufts a square metre over `width` x `length` metres around the
+  origin, each of four blade triangles, standing on `heightAt(x, z)` where `keep(x, z, y)` allows. The tufts are merged into one mesh per 16 m
+  chunk (one draw each, culled by chunk), shadows off, on a cut-out, double-sided `Material` with the engine's shader `builtin:grass`
+  (`world-rendering.md`, "Grass"). Members: `root` (the parent object), `material`, `setWind(strength, speed, directionDegrees, gusts)`,
+  `setColors(root, tip)` and `setFade(start, end)`. `Grass.scatter(count, width, length, seed, heightAt, keep, place)` calls `place(x, y, z)` at up
+  to `count` spots the same way (for bushes, rocks and trees), seeds `Random` with `seed` (the same seed, the same spots) and returns how
+  many it placed. `examples/meadow` is hills (`Terrain`) under grass in still, breeze and gale winds, with trees and bushes. Test `M11-WAT-01`.
+
+### Mods (`Mods`)
+
+`platypus_engine_api::mods`: content mods, folders of assets laid over the game's own (how the host mounts them: [platypus-build.md](platypus-build.md, "Content mods")).
+`Mods.list()` is JSON, `[{ id, name, version, description, folder, enabled }]` in mount order (a later one wins). `Mods.enabledCount` is how many
+are on. `Mods.setEnabled(id, on)` turns one on or off at once in the list, remembers it for the next start and returns false for an id that
+isn't a mod. `Mods.addFolder(id, folder)` adds a folder after the others (a Steam Workshop item's: `Mods.addFolder("workshop:" + item.id, item.folder)`).
+A change reaches assets loaded after it; ones already loaded stay as they were. Tests `M11-MOD-01`..`02`; `examples/mods`.
+
+`Steam.workshopItems()` lists the subscribed Workshop items (JSON; [steam.md](steam.md#workshop-items)).
 
 ## Closures given to the engine (`ts_api::callback`)
 
@@ -751,7 +769,7 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   unions in the declarations). The per-field natives (`heightFogDensity`, `skyZenith`, ...) are still there.
 - **`Camera`**: `fog` (show the fog, on), `exposure` / `sceneBrightness` (EV100, read back from the GPU a frame or two late, NaN
   before: the app calls `camera::set_exposure`), `resetExposure()`, `aperture` / `shutterSpeed` / `iso` and `physicalExposure`.
-- **`Light`**: `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`, `cookie` (a Texture the light shines through: a spot light's fills its cone, a directional light's repeats every `cookieSize` metres, default 10; not for point lights; `docs/world-rendering.md`, "Light cookies"); `Light.illuminanceAt(point, normal?)` and
+- **`Light`**: `type` takes `area` (a rectangle light) and `areaSize` (width along the object's x, then height; `docs/world-rendering.md`, "Meshes and lights"), `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`, `cookie` (a Texture the light shines through: a spot light's fills its cone, a directional light's repeats every `cookieSize` metres, default 10; not for point lights; `docs/world-rendering.md`, "Light cookies"); `Light.illuminanceAt(point, normal?)` and
   `Light.measureIlluminance(point, normal?)` (native, `crates/platypus_render_api/src/light_meter.rs`: the sum over every light, the
   shadowed form casting a physics ray to each, so `platypus_render_api` depends on `platypus_physics_api`; `measureIlluminance` is a
   `#[promise]` that resolves after the next physics step, through `Physics.afterNextStep`, as the TypeScript tier does;

@@ -611,6 +611,15 @@ windows through the pack's chunk table (`Vfs::open_range`, `platypus_core::Range
 The asset database scripts see (`Assets`, fed by `asset_db::scan`) lists the `.meta` assets of the folder and of the packs. Packs are read-only:
 the asset watcher runs only over a folder.
 
+**Content mods.** `mods/` beside the assets (the game folder in the dev loop, the data folder of a packaged game) holds one folder per
+mod, each with an optional `mod.json` (`name`, `version`, `description`; the folder's name when missing). `platypus_app/src/mods.rs`
+(`Mods::scan`) sorts them by folder name and mounts the enabled ones as `DirSource`s over the base `Vfs`, so a later one wins and a path
+no mod has is the game's. The disabled ids are the PlayerPrefs key `platypus.mods.disabled` (a JSON list). A change (from `Mods.setEnabled` /
+`Mods.addFolder`, applied in `native_pump.rs` after the call returns) makes a new `Vfs`, installed with `set_asset_fs`, and refreshes
+the asset index. Assets already loaded stay as they were; read them again on the next frame (`examples/mods` calls `DataAssets.unload`
+then `load`). Code mods are not loaded: a mod is data. A Workshop item's folder is added with `Mods.addFolder("workshop:<id>", folder)`.
+The script API is in [platypus-api.md](platypus-api.md#mods-mods). Tests `M11-MOD-01`..`02`.
+
 Errors name where the lookup went, top to bottom: `asset "assets/sfx/boom.wav" not found in scene data, assets.dat or folder`
 (`not found in assets.dat` for a packaged game, `not found in folder` in the dev loop), with ` (the file on disk is "assets/sfx/boom.wav";
 asset paths are case-sensitive)` added when only the case differs. Pack keys are exact-case; loose lookups follow the OS. Where the OS

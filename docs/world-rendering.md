@@ -171,6 +171,14 @@ like Unity's Standard shader:
   pyramid falloff, `spot_bound_cos` the cone round it, and `spot_axes` the two axes across the direction
   (the same in `mod.rs`) that the pyramid's turn is measured from. `GpuLight.spot` carries cosines in x/y,
   the aspect in z (0: a cone) and the turn in w.
+- **Area lights.** `LightKind::Area { width, height, right }` is a glowing rectangle (Unity's rectangle area light, lit live as in
+  HDRP: a window, a light panel, a screen). It shines along `direction` from its front only and fades out at `range`; `right` is the
+  width's direction (the light object's +x, set by the app). It is kind 3 on the GPU: its half sizes in `spot.xy`, its turn about the
+  facing in `spot.w` (as a pyramid's). The mesh shader's `area_light` uses the representative-point method: the diffuse light comes
+  from the rectangle's point nearest the surface, the highlight from where the mirror ray meets the rectangle's plane (clamped onto
+  the rectangle, so glossy floors show its shape), mixed by smoothness. The strength is `area / (area + d²)` times the range fade,
+  so it stays finite up close. The fog treats it as a point that lights only its front half. Spot falloff and cookies skip it, it has
+  no shadow slots, and baking treats it as a point at its centre. Test `M11-AREA-01` (golden).
 - Light from all around comes from the environment (below): `albedo * ambient_light(n)` for the diffuse
   and `env_brdf_approx(f0, roughness, N.V) * reflected` for the specular. `env_brdf_approx` is Karis's
   analytic fit of the split-sum environment BRDF, so there is no lookup texture.
@@ -291,15 +299,15 @@ too, wind grass (vertex only), a hologram rim, waves on a script grid, and world
 
 **Built-in shaders.** The engine brings its own shaders: `shader::BUILTINS` lists `(name, source)` pairs and
 `builtin(path)` returns the source of a path like `builtin:water` (none for a game file). A material whose `shader`
-is `builtin:<name>` gets the engine's source: `world_view/shaders.rs` reads it instead of a game file. The first
-is `builtin:water`, the second `builtin:terrain`.
+is `builtin:<name>` gets the engine's source: `world_view/shaders.rs` reads it instead of a game file. They are
+`builtin:water`, `builtin:terrain` and `builtin:grass`.
 
 Textures keep two views: `Rgba8UnormSrgb` for colours and a linear `Rgba8Unorm` view of the same data
 for maps, chosen per binding. A texture's `srgb` flag (false for `linear` textures) also makes the CPU
 mip chain average in linear space. Samplers are keyed by filter, wrap and anisotropy (`SamplerKey`).
 
 **Lights from scripts.** `Light` sends `render.light component object type [r g b] intensity range
-spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked cookie cookieSize`. `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. `cookie` (argument 18, a texture id, 0 or null for none) and `cookieSize` (19, metres, default 10) are the light's cookie (see "Light cookies"). Colour is
+spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked cookie cookieSize [areaWidth areaHeight]` (`type`: directional, point, spot or area; the area size is argument 20, default 1 x 1). `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. `cookie` (argument 18, a texture id, 0 or null for none) and `cookieSize` (19, metres, default 10) are the light's cookie (see "Light cookies"). Colour is
 multiplied by intensity before it reaches `Light`. A light shines along its object's -z, like
 Unity's. `RenderSettings.ambientLight` sends `render.ambient` (the default is a dim blue-grey).
 
@@ -343,6 +351,22 @@ heights). Grass is the base. Sand mixes in below `levels.x` and snow above `leve
 wobble from value noise (a hash of the cell, smoothed). Rock mixes in where `in.normal.y` falls below `levels.z`, at any
 height, with a little noise on the slope. The colour is then shaded by two noise octaves. Smoothness differs per band
 (grass 0.1, sand 0.2, rock 0.25, snow 0.45); metallic is 0. Test `M11-WAT-01`; `examples/terrain` shows an island in a sea.
+
+## Grass
+
+[grass.wgsl](../crates/platypus_render/src/world/builtin/grass.wgsl) is `builtin:grass`, made by `Grass.create`
+(`docs/platypus-api.md`). Its `Properties`:
+
+- `root`, `tip`: the colour at the roots and at the tips.
+- `wind`: strength (how far tips move, metres), speed, direction (radians about y) and gusts (0 to 1).
+- `fade`: where blades start thinning out and where none are left (metres from the camera).
+
+A blade's height is the mesh's v read bottom-up (`1 - uv.y` in the shader: 0 at the root, 1 at the tip). `vertex` bends a vertex
+by `h²` along the wind, so tips move and roots stay: a sway (a sine by place and time, with a per-cell phase) plus a gust, a soft
+blob of value noise blown along the wind; a bent tip also drops a little. `surface` mixes `root` to `tip` by height (varied a
+little per cell), leans the normal towards up (as a lawn reads from a distance), and fades with distance by a dither: a hash of the
+place (stable, not per frame) against how much is kept, written as a cut-out alpha (the material is `cutout`, double-sided,
+no shadows). Test `M11-WAT-01` (its properties too); `examples/meadow` is hills under grass in still, breeze and gale winds.
 
 ## Sky and environment
 
@@ -731,6 +755,7 @@ A light shines through an image (Unity's cookie): a window's frame, a torch's pa
 - **App.** The `light` op's arguments 18 (`cookie`) and 19 (`cookieSize`) become `LightCookie` in `world_view.rs`.
 
 `examples/decals` has a spot light through a stained-glass window image. Test: `M11-COOKIE-01` (golden).
+Area lights ignore cookies.
 
 ## Render textures
 

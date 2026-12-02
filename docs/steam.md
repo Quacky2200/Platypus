@@ -171,6 +171,20 @@ Files are text. Steam keeps a local copy and syncs it itself, so reads and write
 is true when the player's account and the app both have Cloud on. The app's Steamworks settings must give it cloud
 quota (bytes and files), or writes fail. It runs over `ISteamRemoteStorage`.
 
+### Workshop items
+
+```ts
+const items = JSON.parse(Steam.workshopItems()) as {
+  id: string; folder: string; size: number; updated: number;
+  installed: boolean; needsUpdate: boolean; downloading: boolean }[];
+for (const i of items) if (i.installed) Mods.addFolder("workshop:" + i.id, i.folder);
+```
+
+The items the player is subscribed to; ids are strings (they don't fit a double). An installed item's files are in `folder`; what a
+game does with them is its own (`Mods.addFolder` lays them over the game's assets, [platypus-api.md](platypus-api.md#mods-mods)). Without
+Steam the list is empty. It runs over `ISteamUGC` (interface versions v016 to v021, tried newest first). Newer versions add a trailing
+`bool includeLocallyDisabled` to the count and list calls; it is always passed, as false. Not run against real Steam.
+
 ### Lobbies
 
 A lobby is a room of players found through Steam. The calls **start** the work; the result arrives some frames later
@@ -439,7 +453,7 @@ fetch it. See [platypus-build.md](platypus-build.md).
 ## Tests
 
 `M11-STM-01..03` in [TESTS.md](../TESTS.md): leaderboards over `MemoryBackend` (01), Cloud files (02) and the decoding
-of Steam's leaderboard results (03). `examples/steam` has buttons for posting a score, the top five, a cloud save and a load.
+of Steam's leaderboard results (03); `M11-STM-04` the Workshop list over `MemoryBackend`. `examples/steam` has buttons for posting a score, the top five, a cloud save and a load.
 
 `M8-STM-01..43` in [TESTS.md](../TESTS.md): the namespace with no backend and with `MemoryBackend` (01 to 05, 24), lobby
 kinds and result decoding (07, 10 to 12), the `project.json` rules (09), the packaging step (13, 14), events and the
