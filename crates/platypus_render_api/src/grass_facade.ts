@@ -110,6 +110,15 @@ class Grass {
     this.material.setVector("wind", strength, speed, (direction * Math.PI) / 180, gusts);
   }
 
+  /** Grass bends away from pusher `index` (0 to 3) at `position` within `radius` metres (a player
+   * walking through, a ball rolling): call it each frame as the thing moves; a radius of 0 frees
+   * the slot. */
+  setPusher(index: number, position: Vector3, radius: number): void {
+    const i = Math.floor(index);
+    if (i < 0 || i > 3) return;
+    this.material.setVector(`push${i}`, position.x, position.y, position.z, Math.max(0, radius));
+  }
+
   /** Blades start thinning out `start` metres from the camera, and are gone by `end`. */
   setFade(start: number, end: number): void {
     this.material.setVector("fade", start, end, 0, 0);

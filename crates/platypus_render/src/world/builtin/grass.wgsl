@@ -16,7 +16,30 @@ struct Properties {
     wind: vec4<f32>,
     // x: where blades start thinning out, y: where none are left (metres from the camera).
     fade: vec4<f32>,
+    // Up to four things the grass bends away from (a player, a ball): xyz where, w how far
+    // (metres; 0: unused).
+    push0: vec4<f32>,
+    push1: vec4<f32>,
+    push2: vec4<f32>,
+    push3: vec4<f32>,
 };
+
+// How far a blade's vertex at `p` (`h` up the blade) is pushed aside by `push` (xyz, radius w).
+fn grass_push(p: vec3<f32>, h: f32, push: vec4<f32>) -> vec3<f32> {
+    if (push.w <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let d = p.xz - push.xz;
+    let dist = length(d);
+    // Only near its height: a ball rolling overhead doesn't flatten the grass from far above.
+    if (dist >= push.w || abs(p.y - push.y) > push.w + 1.0) {
+        return vec3<f32>(0.0);
+    }
+    let strength = 1.0 - dist / push.w;
+    let away = select(vec2<f32>(1.0, 0.0), d / max(dist, 1e-4), dist > 1e-4);
+    let bend = strength * strength * h * push.w * 0.6;
+    return vec3<f32>(away.x * bend, -bend * 0.5 * h, away.y * bend);
+}
 
 fn grass_hash(p: vec2<f32>) -> f32 {
     var h = bitcast<u32>(p.x) * 747796405u + bitcast<u32>(p.y) * 2891336453u + 2891336453u;
@@ -49,8 +72,10 @@ fn vertex(v: VertexIn) -> vec3<f32> {
     let gust = grass_noise(v.world.xz * 0.08 - dir * t * 0.6) * props.wind.w;
     let sway = sin(t * 2.3 + dot(v.world.xz, dir) * 0.7 + grass_hash(floor(v.world.xz * 3.0)) * 6.28) * 0.35;
     let bend = (sway + 0.4 + gust * 1.5) * props.wind.x * h * h;
-    // Bent over, the tip also drops a little.
-    return v.world + vec3<f32>(dir.x * bend, -abs(bend) * 0.3 * h, dir.y * bend);
+    // Bent over, the tip also drops a little; then pushed aside by whatever is in it.
+    let pushed = grass_push(v.world, h, props.push0) + grass_push(v.world, h, props.push1)
+        + grass_push(v.world, h, props.push2) + grass_push(v.world, h, props.push3);
+    return v.world + vec3<f32>(dir.x * bend, -abs(bend) * 0.3 * h, dir.y * bend) + pushed;
 }
 
 fn surface(in: SurfaceIn, s: Surface) -> Surface {

@@ -3,8 +3,9 @@
 
 // Grass and foliage (`Grass.create`, `Grass.scatter`): a meadow of rolling hills (`Terrain`) under
 // grass that sways in gusts of wind, merged into a mesh per 16 m chunk and thinning out in the
-// distance, with trees and bushes scattered where the ground isn't too steep. 1 / 2 / 3: still,
-// a breeze, a gale. The camera drifts across the field.
+// distance, with trees and bushes scattered where the ground isn't too steep. A ball rolls through
+// it and the blades bend away (`setPusher`). 1 / 2 / 3: still, a breeze, a gale. The camera
+// drifts across the field.
 
 const WINDS = [
   { name: "Still", strength: 0.04, speed: 0.6, gusts: 0.1 },
@@ -16,6 +17,8 @@ let refresh = () => {};
 
 class Meadow extends Component {
   private grass: Grass | null = null;
+  private land: Terrain | null = null;
+  private ball: GameObject | null = null;
   private time = 0;
 
   override onStart() {
@@ -35,7 +38,12 @@ class Meadow extends Component {
     const gentle = (x: number, z: number, y: number) => Math.abs(height(x + 1, z) - y) + Math.abs(height(x, z + 1) - y) < 0.6;
 
     this.grass = Grass.create(120, 120, 5, height, gentle);
+    this.land = land;
     this.setWind(1);
+    // A ball rolling a circle through the grass, which bends away from it.
+    this.ball = GameObject.createPrimitive("sphere", { scale: Vector3.one.scale(1.2) });
+    this.ball.getComponent(MeshRenderer)!.material = new Material(Color.hex("#e63946"), Color.black, 0.5);
+    this.ball.getComponent(SphereCollider)?.destroy();
 
     const bark = new Material(Color.hex("#5a4632"), Color.black, 0.1);
     const leaves = new Material(Color.hex("#3f6b2a"), Color.black, 0.15);
@@ -65,6 +73,16 @@ class Meadow extends Component {
     if (input.getKeyDown("Digit2")) this.setWind(1);
     if (input.getKeyDown("Digit3")) this.setWind(2);
     this.time += dt;
+    const ball = this.ball;
+    const land = this.land;
+    if (ball && land) {
+      const a = this.time * 0.4;
+      const x = Math.sin(a) * 9;
+      const z = 18 + Math.cos(a) * 6;
+      const p = new Vector3(x, land.heightAt(x, z) + 0.6, z);
+      ball.transform.position = p;
+      this.grass?.setPusher(0, p, 1.4);
+    }
     const t = this.time * 0.05;
     const cam = Camera.main!.transform;
     cam.position = new Vector3(Math.sin(t) * 30, 16, 40);

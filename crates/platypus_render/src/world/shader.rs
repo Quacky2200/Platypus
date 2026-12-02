@@ -381,6 +381,11 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         assert_eq!(names, ["sand", "grass", "rock", "snow", "levels", "detail"]);
         let grass = shader_info(builtin("builtin:grass").unwrap(), "grass").unwrap();
         let names: Vec<&str> = grass.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["root", "tip", "wind", "fade"]);
+        assert_eq!(
+            names,
+            [
+                "root", "tip", "wind", "fade", "push0", "push1", "push2", "push3"
+            ]
+        );
     }
 }
