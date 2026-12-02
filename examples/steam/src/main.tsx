@@ -96,7 +96,7 @@ function App() {
             const score = Math.floor(Math.random() * 1000);
             try {
               // The board is made the first time (highest first); a worse score keeps the best.
-              const r = JSON.parse(await Steam.uploadScore(BOARD, score, true));
+              const r = JSON.parse(await Steam.uploadScore(BOARD, score, { keepBest: true }));
               setNote(`posted ${score}: rank ${r.rank} (was ${r.previousRank}), ${r.changed ? "a new best" : "not your best"}`);
             } catch (e) {
               setNote(`could not post: ${e}`);
@@ -107,7 +107,7 @@ function App() {
           label="Top 5"
           onClick={async () => {
             try {
-              const entries = JSON.parse(await Steam.downloadScores(BOARD, "global", 1, 5)) as ScoreEntry[];
+              const entries = JSON.parse(await Steam.downloadScores(BOARD, { range: "global", start: 1, end: 5 })) as ScoreEntry[];
               setTop(entries.map((e) => `#${e.rank} ${e.name}: ${e.score}`));
             } catch (e) {
               setNote(`could not download: ${e}`);

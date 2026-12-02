@@ -2558,8 +2558,9 @@ per-object CPU work, not the draw count, is what grows. Steps:
   Steam app (needs the game's own app id with a leaderboard set up: posting to another game's boards would be public)
 - [ ] Shipping, rest: a mod story (script mods, sandbox), Steam Workshop, leaderboard details and attached UGC, cloud files
   as bytes and a `SaveGame` slot that syncs through Steam Cloud
-- [ ] Compiler gap (reported to the ts-lang session, 2026-12-02): an options object to a `#[promise]` function with
-  `#[optional]` parameters (`Steam.uploadScore(b, s, { keepBest })`) is rejected though its d.ts declares it; positional works
+- [x] Compiler gap (fixed in ts-lang db25c0d, 2026-12-02): an options object to a `#[promise]` function with `#[optional]`
+  parameters (`Steam.uploadScore(b, s, { keepBest })`) was rejected, and left-out optional parameters didn't get the API's
+  defaults; `examples/steam` uses the options form again
 
 ## M10 — Optional extras
 
