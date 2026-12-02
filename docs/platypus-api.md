@@ -476,6 +476,13 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   moves by the scaled delta time and the cell's `Sprite` goes on the `SpriteRenderer`. It makes one `Sprite` per cell (`Sprite.gridCell`)
   the first time, once the sheet has loaded, and again if the texture, grid or `pixelsPerUnit` change. It runs after the IK components in
   the host's frame (`update_sprite_animators`, called from `native_render.rs`). `examples/platformer`'s coins spin with it.
+- **Water (`Water`).** A TypeScript facade (`water_facade.ts` in `platypus_render_api`, anchored by `water.rs`), compiled only into games that
+  use it. `Water.create(size, resolution)` makes a square grid `size` metres across with `resolution` quads a side, a `MeshRenderer` and a
+  transparent, double-sided `Material` on the engine's shader `builtin:water` (`world-rendering.md`, "Water"). Members: `gameObject`,
+  `material`, `setWaves(height, length, speed, directionDegrees)`, `setColors(deep, shallow)`, `setFoam(color, amount)`,
+  `setLook(smoothness, opacity, choppiness)` and `heightAt(x, z)`. `heightAt` sums the shader's four waves in TypeScript at `Time.time`
+  (the sideways sway is left out) and adds the object's height, so buoys and crates can float. Place the water by moving `gameObject`; it is
+  not meant to be turned or scaled. `examples/water` has buoys and a crate riding calm, breeze and storm seas. Test `M11-WAT-01`.
 
 ## Closures given to the engine (`ts_api::callback`)
 

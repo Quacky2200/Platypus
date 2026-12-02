@@ -289,6 +289,11 @@ in `main.rs` applies. When a `.wgsl` file changes it reloads the shader and pack
 too, wind grass (vertex only), a hologram rim, waves on a script grid, and world-space stripes. Tests are
 `M11-SHD-01`..`03`.
 
+**Built-in shaders.** The engine brings its own shaders: `shader::BUILTINS` lists `(name, source)` pairs and
+`builtin(path)` returns the source of a path like `builtin:water` (none for a game file). A material whose `shader`
+is `builtin:<name>` gets the engine's source: `world_view/shaders.rs` reads it instead of a game file. The first
+is `builtin:water`.
+
 Textures keep two views: `Rgba8UnormSrgb` for colours and a linear `Rgba8Unorm` view of the same data
 for maps, chosen per binding. A texture's `srgb` flag (false for `linear` textures) also makes the CPU
 mip chain average in linear space. Samplers are keyed by filter, wrap and anisotropy (`SamplerKey`).
@@ -305,6 +310,24 @@ pulled half its size towards the camera, so nearby walls do not slice it in two.
 **Beams.** With `beamIntensity` above 0 on a spot light, the app adds a `BEAM_MESH` instance with
 `MeshGlow::Beam`: a cone as long as the range and as wide as the outer angle, unlit and additive. The
 shader (`m.params.y > 1.5`) fades it where the surface turns away from the eye and towards the open end.
+
+## Water
+
+[water.wgsl](../crates/platypus_render/src/world/builtin/water.wgsl) is `builtin:water`, made by `Water.create`
+(`docs/platypus-api.md`). Its `Properties`:
+
+- `deep`, `shallow`: the colour looking down, and at grazing angles and on crests.
+- `foam`: rgb colour and amount in alpha.
+- `waves`: height, length (metres), speed (1 is how deep-water waves travel) and direction (radians).
+- `look`: smoothness, opacity and choppiness.
+
+`vertex` lifts the grid with four Gerstner waves. Their turns from the direction are 0, 0.6, -0.9 and 1.7 rad,
+their lengths x1, 0.61, 0.37 and 0.23, their heights x0.5, 0.28, 0.14 and 0.08. Each travels at the deep-water
+speed `sqrt(9.81 / k)` times `speed`. The steepness is spread over the four so crests don't loop. `surface` takes
+the analytic normal of the same sum. The colour mixes `deep` and `shallow` by fresnel and crest height, and foam
+covers the highest crests. Alpha is `opacity`, rising to 1 at grazing angles and in foam. The engine's lighting
+gives the sun's highlight and the sky's reflection. Test `M11-WAT-01`; `examples/water` shows calm, breeze and
+storm seas.
 
 ## Sky and environment
 
@@ -1211,6 +1234,7 @@ then decodes the cooked texture and uses `set_texture`. How cooking makes them:
   (by its centre), with no blending between probes; the cube mips are a box blur, not a GGX
   prefilter. The sky is one fixed 128-texel map, and only specular reflections use probes.
 - There is no screen-space reflection.
+- Water has no refraction or depth colour, no shore foam and no under-water fog.
 - Skinning is four bones per vertex, in the vertex shader (or a compute pass, opt-in: see Compute skinning). A moving skeleton's matrices are built every frame,
   seen or not (the frustum test needs its bone box); only drawn ones are uploaded.
 - Frustum culling is conservative: meshes are tested by the bounding box of their mesh, quads by the unit
