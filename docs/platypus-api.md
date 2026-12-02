@@ -483,6 +483,16 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   `setLook(smoothness, opacity, choppiness)` and `heightAt(x, z)`. `heightAt` sums the shader's four waves in TypeScript at `Time.time`
   (the sideways sway is left out) and adds the object's height, so buoys and crates can float. Place the water by moving `gameObject`; it is
   not meant to be turned or scaled. `examples/water` has buoys and a crate riding calm, breeze and storm seas. Test `M11-WAT-01`.
+- **Terrain (`Terrain`).** A TypeScript facade (`terrain_facade.ts` in `platypus_render_api`, anchored by `terrain.rs`), compiled only into games that
+  use it. `Terrain.create(width, length, resolution)` makes a mesh `width` x `length` metres with `resolution` quads a side, centred on its object,
+  with a `MeshRenderer`, a `MeshCollider` of the same triangles and a `Material` on the engine's shader `builtin:terrain` (`world-rendering.md`,
+  "Terrain"). Members: `gameObject`, `material`, `width`, `length`, `resolution`; `setHeights(fn(x, z))` (metres from its centre; rebuilds);
+  `setHeight(i, j, h)` for one grid point, then `rebuild()` (mesh, normals and collider); `heightAt(x, z)` (world); `setLayers(sand, grass, rock, snow)`;
+  `setLevels(sandTop, snowStart, rockSlopeDegrees, blend)`. `Terrain.noise(x, z)` and `Terrain.fractal(x, z, octaves)` give 0 to 1, for making hills.
+  `heightAt` reads the mesh's own two triangles per cell, so placed things sit exactly on the ground and its collider; beyond the edge it gives the edge's
+  height. Place the terrain by moving `gameObject`; it is not meant to be turned or scaled. Limits: no heightmap image yet, no painted splat layers or
+  textures, no holes, one mesh (no LOD chunks), and a triangle-mesh collider, not a heightfield. `examples/terrain` is an island in the sea from `Water`,
+  rocks set with `heightAt` and balls rolling down it. Test `M11-WAT-01` (the shader's properties).
 
 ## Closures given to the engine (`ts_api::callback`)
 

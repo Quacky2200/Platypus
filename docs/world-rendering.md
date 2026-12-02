@@ -292,7 +292,7 @@ too, wind grass (vertex only), a hologram rim, waves on a script grid, and world
 **Built-in shaders.** The engine brings its own shaders: `shader::BUILTINS` lists `(name, source)` pairs and
 `builtin(path)` returns the source of a path like `builtin:water` (none for a game file). A material whose `shader`
 is `builtin:<name>` gets the engine's source: `world_view/shaders.rs` reads it instead of a game file. The first
-is `builtin:water`.
+is `builtin:water`, the second `builtin:terrain`.
 
 Textures keep two views: `Rgba8UnormSrgb` for colours and a linear `Rgba8Unorm` view of the same data
 for maps, chosen per binding. A texture's `srgb` flag (false for `linear` textures) also makes the CPU
@@ -328,6 +328,21 @@ the analytic normal of the same sum. The colour mixes `deep` and `shallow` by fr
 covers the highest crests. Alpha is `opacity`, rising to 1 at grazing angles and in foam. The engine's lighting
 gives the sun's highlight and the sky's reflection. Test `M11-WAT-01`; `examples/water` shows calm, breeze and
 storm seas.
+
+## Terrain
+
+[terrain.wgsl](../crates/platypus_render/src/world/builtin/terrain.wgsl) is `builtin:terrain`, made by `Terrain.create`
+(`docs/platypus-api.md`). Its `Properties`:
+
+- `sand`, `grass`, `rock`, `snow`: the colours of the four bands.
+- `levels`: sand's top and snow's bottom (world metres), the cosine of the slope where rock starts, and the width of each fade (metres).
+- `detail`: the noise's size (metres), how strongly it shades the colour, and how far it moves the bands (metres).
+
+There is no vertex stage and no splat map. `surface` uses the mesh's own normal (the script works it out from the
+heights). Grass is the base. Sand mixes in below `levels.x` and snow above `levels.y`, by world height plus a
+wobble from value noise (a hash of the cell, smoothed). Rock mixes in where `in.normal.y` falls below `levels.z`, at any
+height, with a little noise on the slope. The colour is then shaded by two noise octaves. Smoothness differs per band
+(grass 0.1, sand 0.2, rock 0.25, snow 0.45); metallic is 0. Test `M11-WAT-01`; `examples/terrain` shows an island in a sea.
 
 ## Sky and environment
 
