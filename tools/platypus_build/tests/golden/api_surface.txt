@@ -337,6 +337,9 @@ declare class AudioZone :: volume: number;
 declare class AudioZone :: weightAt(point: Vector3): number;
 declare class BehaviorTree
 declare class BehaviorTree :: constructor(root: BtNode);
+declare class BehaviorTree :: debugLines(): BtDebugLine[];
+declare class BehaviorTree :: describe(): string;
+declare class BehaviorTree :: private lastTick;
 declare class BehaviorTree :: readonly root: BtNode;
 declare class BehaviorTree :: reset(): void;
 declare class BehaviorTree :: status: BtStatus;
@@ -387,15 +390,19 @@ declare class BoxCollider2D :: static attach(object: GameObject): BoxCollider2D;
 declare class BoxCollider2D :: static findOn(object: GameObject): BoxCollider2D;
 declare class BtAction extends BtNode
 declare class BtAction extends BtNode :: constructor(fn: (dt: number) => BtStatus);
+declare class BtAction extends BtNode :: override kind(): string;
 declare class BtAction extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtAction extends BtNode :: private fn;
 declare class BtCondition extends BtNode
 declare class BtCondition extends BtNode :: constructor(fn: () => boolean);
 declare class BtCondition extends BtNode :: override isCondition(): boolean;
+declare class BtCondition extends BtNode :: override kind(): string;
 declare class BtCondition extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtCondition extends BtNode :: private fn;
 declare class BtCooldown extends BtNode
 declare class BtCooldown extends BtNode :: constructor(seconds: number, child: BtNode);
+declare class BtCooldown extends BtNode :: override childNodes(): BtNode[];
+declare class BtCooldown extends BtNode :: override kind(): string;
 declare class BtCooldown extends BtNode :: override reset(): void;
 declare class BtCooldown extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtCooldown extends BtNode :: private child;
@@ -404,20 +411,33 @@ declare class BtCooldown extends BtNode :: private readyAt;
 declare class BtCooldown extends BtNode :: private seconds;
 declare class BtInvert extends BtNode
 declare class BtInvert extends BtNode :: constructor(child: BtNode);
+declare class BtInvert extends BtNode :: override childNodes(): BtNode[];
+declare class BtInvert extends BtNode :: override kind(): string;
 declare class BtInvert extends BtNode :: override reset(): void;
 declare class BtInvert extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtInvert extends BtNode :: private child;
 declare class BtNode
+declare class BtNode :: childNodes(): BtNode[];
 declare class BtNode :: isCondition(): boolean;
+declare class BtNode :: kind(): string;
+declare class BtNode :: label: string;
+declare class BtNode :: lastStatus: string;
+declare class BtNode :: lastTick: number;
+declare class BtNode :: named(label: string): BtNode;
+declare class BtNode :: step(dt: number): BtStatus;
 declare class BtNode :: tick(dt: number): BtStatus;
 declare class BtParallel extends BtNode
 declare class BtParallel extends BtNode :: constructor(children: BtNode[], need: string);
+declare class BtParallel extends BtNode :: override childNodes(): BtNode[];
+declare class BtParallel extends BtNode :: override kind(): string;
 declare class BtParallel extends BtNode :: override reset(): void;
 declare class BtParallel extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtParallel extends BtNode :: private children;
 declare class BtParallel extends BtNode :: private needAll;
 declare class BtRepeat extends BtNode
 declare class BtRepeat extends BtNode :: constructor(times: number, child: BtNode);
+declare class BtRepeat extends BtNode :: override childNodes(): BtNode[];
+declare class BtRepeat extends BtNode :: override kind(): string;
 declare class BtRepeat extends BtNode :: override reset(): void;
 declare class BtRepeat extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtRepeat extends BtNode :: private child;
@@ -425,18 +445,23 @@ declare class BtRepeat extends BtNode :: private done;
 declare class BtRepeat extends BtNode :: private times;
 declare class BtSelector extends BtNode
 declare class BtSelector extends BtNode :: constructor(children: BtNode[]);
+declare class BtSelector extends BtNode :: override childNodes(): BtNode[];
+declare class BtSelector extends BtNode :: override kind(): string;
 declare class BtSelector extends BtNode :: override reset(): void;
 declare class BtSelector extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtSelector extends BtNode :: private children;
 declare class BtSelector extends BtNode :: private running;
 declare class BtSequence extends BtNode
 declare class BtSequence extends BtNode :: constructor(children: BtNode[]);
+declare class BtSequence extends BtNode :: override childNodes(): BtNode[];
+declare class BtSequence extends BtNode :: override kind(): string;
 declare class BtSequence extends BtNode :: override reset(): void;
 declare class BtSequence extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtSequence extends BtNode :: private at;
 declare class BtSequence extends BtNode :: private children;
 declare class BtWait extends BtNode
 declare class BtWait extends BtNode :: constructor(seconds: number);
+declare class BtWait extends BtNode :: override kind(): string;
 declare class BtWait extends BtNode :: override reset(): void;
 declare class BtWait extends BtNode :: override tick(dt: number): BtStatus;
 declare class BtWait extends BtNode :: private left;
@@ -2246,6 +2271,7 @@ declare class Tween :: readonly active: boolean;
 declare class Tween :: readonly delaySeconds: number;
 declare class Tween :: readonly duration: number;
 declare class Tween :: readonly progress: number;
+declare class Tween :: static color(from: Color, to: Color, seconds: number, onUpdate: (color: Color) => void, ease?: Ease): Tween;
 declare class Tween :: static count(): number;
 declare class Tween :: static evaluate(ease: Ease, t: number): number;
 declare class Tween :: static killAll(object: GameObject): number;
@@ -2920,6 +2946,7 @@ declare module "@platypus/engine" :: export import BoxCollider2D = globalThis.Bo
 declare module "@platypus/engine" :: export import BtAction = globalThis.BtAction;
 declare module "@platypus/engine" :: export import BtCondition = globalThis.BtCondition;
 declare module "@platypus/engine" :: export import BtCooldown = globalThis.BtCooldown;
+declare module "@platypus/engine" :: export import BtDebugLine = globalThis.BtDebugLine;
 declare module "@platypus/engine" :: export import BtInvert = globalThis.BtInvert;
 declare module "@platypus/engine" :: export import BtNode = globalThis.BtNode;
 declare module "@platypus/engine" :: export import BtParallel = globalThis.BtParallel;
@@ -4425,6 +4452,11 @@ interface AnimationEvent extends Event
 interface AnimationEvent extends Event :: readonly animationName: string;
 interface AnimationEvent extends Event :: readonly elapsedTime: number;
 interface AnimationEvent extends Event :: readonly pseudoElement: string;
+interface BtDebugLine
+interface BtDebugLine :: depth: number;
+interface BtDebugLine :: kind: string;
+interface BtDebugLine :: name: string;
+interface BtDebugLine :: status: string;
 interface CSSProperties
 interface CSSProperties :: WebkitBackgroundClip?: string;
 interface CSSProperties :: WebkitFontSmoothing?: "auto" | "none" | "antialiased" | "subpixel-antialiased";

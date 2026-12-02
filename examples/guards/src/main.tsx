@@ -6,10 +6,15 @@
 // its range, and nothing in the way), searches where it last saw you for a few seconds, and
 // otherwise walks its patrol; its colour says which. The deer (`UtilityBrain`) weighs fleeing
 // (stronger the nearer you are), drinking (as it gets thirsty) and grazing, and does whichever
-// scores highest. You walk a loop round the wall on your own; WASD takes over.
+// scores highest. You walk a loop round the wall on your own; WASD takes over. The panel on the
+// right is the tree's debug view (`debugLines`): green succeeded, red failed, yellow running, grey
+// didn't run this frame.
 
 const hud = { guard: "patrol", deer: "graze", seen: false, manual: false };
 let refresh = () => {};
+/** The guard's tree as its debug view shows it after each tick. */
+let treeLines: BtDebugLine[] = [];
+const STATUS_COLORS: Record<string, string> = { success: "#7fc97f", failure: "#e07a7a", running: "#f0c674", idle: "#5c6677" };
 
 function flat(v: Vector3): Vector3 {
   return new Vector3(v.x, 0, v.z);
@@ -72,9 +77,15 @@ class World extends Component {
     // The guard's mind: the first branch that doesn't fail wins, every tick.
     this.tree = new BehaviorTree(
       Bt.selector([
-        Bt.sequence([Bt.condition(() => this.seesPlayer()), Bt.action((dt) => this.chase(dt))]),
-        Bt.sequence([Bt.condition(() => this.searchLeft > 0), Bt.action((dt) => this.search(dt))]),
-        Bt.action((dt) => this.walkPatrol(dt)),
+        Bt.sequence([
+          Bt.condition(() => this.seesPlayer()).named("sees you"),
+          Bt.action((dt) => this.chase(dt)).named("chase"),
+        ]).named("hunt"),
+        Bt.sequence([
+          Bt.condition(() => this.searchLeft > 0).named("lost you lately"),
+          Bt.action((dt) => this.search(dt)).named("search"),
+        ]).named("look around"),
+        Bt.action((dt) => this.walkPatrol(dt)).named("patrol"),
       ]),
     );
 
@@ -164,6 +175,7 @@ class World extends Component {
     this.thirst = Math.min(1, this.thirst + dt * 0.1);
     this.tree?.tick(dt);
     this.brain?.tick(dt);
+    if (this.tree) treeLines = this.tree.debugLines();
     const mr = this.guard?.getComponent(MeshRenderer);
     if (mr) mr.material.color = hud.guard === "chase" ? Color.hex("#d1495b") : hud.guard === "search" ? Color.hex("#edae49") : Color.hex("#4a6fa5");
     refresh();
@@ -178,11 +190,22 @@ function Hud() {
     refresh = () => setTick((n) => n + 1);
   }, []);
   return (
-    <box style={{ position: "absolute", left: 16, top: 16, padding: "10px 14px", borderRadius: 10, backgroundColor: "rgba(10,14,20,0.75)", flexDirection: "column", gap: 4, pointerEvents: "none" }}>
-      <text style={{ color: "#ffffff", fontSize: 18, fontWeight: 700 }}>Guards</text>
-      <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`guard (behaviour tree): ${hud.guard}${hud.seen ? "  ·  sees you" : ""}`}</text>
-      <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`deer (utility brain): ${hud.deer}`}</text>
-      <text style={{ color: "#8f9bb0", fontSize: 12 }}>{hud.manual ? "WASD walk" : "walking on its own · WASD to take over"}</text>
+    <box style={{ width: "100%", height: "100%", pointerEvents: "none" }}>
+      <box style={{ position: "absolute", left: 16, top: 16, padding: "10px 14px", borderRadius: 10, backgroundColor: "rgba(10,14,20,0.75)", flexDirection: "column", gap: 4 }}>
+        <text style={{ color: "#ffffff", fontSize: 18, fontWeight: 700 }}>Guards</text>
+        <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`guard (behaviour tree): ${hud.guard}${hud.seen ? "  ·  sees you" : ""}`}</text>
+        <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`deer (utility brain): ${hud.deer}`}</text>
+        <text style={{ color: "#8f9bb0", fontSize: 12 }}>{hud.manual ? "WASD walk" : "walking on its own · WASD to take over"}</text>
+      </box>
+      {/* The guard's tree, each node coloured by what it said this frame (`debugLines`). */}
+      <box style={{ position: "absolute", right: 16, top: 16, padding: "10px 14px", borderRadius: 10, backgroundColor: "rgba(10,14,20,0.75)", flexDirection: "column", gap: 2 }}>
+        <text style={{ color: "#ffffff", fontSize: 13, fontWeight: 700 }}>guard's tree</text>
+        {treeLines.map((l, i) => (
+          <text key={`${i}`} style={{ color: STATUS_COLORS[l.status] ?? "#c8d4e4", fontSize: 12, paddingLeft: l.depth * 14 }}>
+            {l.name === l.kind ? l.kind : `${l.kind} · ${l.name}`}
+          </text>
+        ))}
+      </box>
     </box>
   );
 }

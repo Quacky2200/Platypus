@@ -2536,7 +2536,15 @@ per-object CPU work, not the draw count, is what grows. Steps:
   appended, `interval`, `onComplete`, `duration`, `pause` / `play` / `kill`, done by setting the tweens' delays) over the
   new `Tween.duration` (every loop, Infinity for ever) and `delaySeconds`; `examples/tweens` has a cube leaping over and
   over (`M11-TWN-03`)
-- [ ] Gameplay, rest: colour / material tweens, hearing (noise events) for perception, a debug view of behaviour trees
+- [x] Colour tweens: `Tween.color(from, to, seconds, onUpdate, ease)` (`tween_facade.ts`, over `Tween.value` and
+  `Color.lerp`, so an overshooting ease stops at the ends); a material, light or UI tint takes the colour in `onUpdate`;
+  `examples/tweens` flashes its popping cube white
+- [x] Hearing for perception: already there in acoustics (`Acoustics.emit(position, loudness, kind, source)`, a
+  `SoundSensor` with `onHear`, walls quietening noises; `platypus_acoustics`)
+- [x] Behaviour tree debug view: nodes take names (`Bt.action(chase).named("chase")`) and remember what they said
+  (composites tick children through `step`); `BehaviorTree.debugLines()` (depth, name, kind, status, "idle" for nodes
+  that didn't run in the last tick) and `describe()` as indented text; `examples/guards` shows the guard's tree in a
+  panel coloured by status (`M11-BT-05`)
 - [x] Virtual cameras (generated in `platypus_render_api`): `VirtualCamera` (priority, follow with a world or turning
   offset, lookAt, damping, field of view, handheld noise, a confining box) and `CameraBrain` on the real camera (the live
   shot with the highest priority, blends of `blendTime` with `easeInOut` / `linear`, `shake(amplitude, seconds)` fading,

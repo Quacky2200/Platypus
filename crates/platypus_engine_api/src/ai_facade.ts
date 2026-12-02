@@ -5,13 +5,52 @@
 /** What a behaviour tree node says when ticked: done, failed, or still at it. */
 type BtStatus = "success" | "failure" | "running";
 
+/** One node of a tree in its debug view (`BehaviorTree.debugLines`): how deep it is, its label
+ * (or kind), its kind, and what it said in the tree's last tick ("idle": it didn't run). */
+interface BtDebugLine {
+  depth: number;
+  name: string;
+  kind: string;
+  status: string;
+}
+
+/** Counts tree ticks, so a node knows whether it ran in its tree's latest one. */
+let __btTicks = 0;
+
 /** A behaviour tree node. Composites (`Bt.sequence`, `Bt.selector`, `Bt.parallel`) run children,
  * decorators (`Bt.invert`, `Bt.repeat`, `Bt.cooldown`) change one, leaves (`Bt.action`,
  * `Bt.condition`, `Bt.wait`) do the work. */
 class BtNode {
+  /** Its name in the debug view (`named`); its kind when empty. */
+  label: string = "";
+  /** What it said the last time it ran ("idle" before that). */
+  lastStatus: string = "idle";
+  /** The tree tick it last ran in. */
+  lastTick: number = -1;
   /** Runs the node for a frame of `dt` seconds. */
   tick(dt: number): BtStatus {
     return "success";
+  }
+  /** Ticks it and remembers what it said, for the debug view: composites run their children with
+   * this. */
+  step(dt: number): BtStatus {
+    const s = this.tick(dt);
+    this.lastStatus = s;
+    this.lastTick = __btTicks;
+    return s;
+  }
+  /** Gives it a name in the debug view: `Bt.action(chase).named("chase")`. */
+  named(label: string): BtNode {
+    this.label = label;
+    return this;
+  }
+  /** What kind of node it is ("sequence", "action", ..). */
+  kind(): string {
+    return "node";
+  }
+  /** The nodes under it. */
+  childNodes(): BtNode[] {
+    return [];
   }
   /** Forgets what it was in the middle of (a parent that moved on calls it). */
   reset(): void {}
@@ -31,6 +70,9 @@ class BtAction extends BtNode {
   override tick(dt: number): BtStatus {
     return this.fn(dt);
   }
+  override kind(): string {
+    return "action";
+  }
 }
 
 /** A leaf that succeeds when `fn()` is true, fails otherwise. */
@@ -45,6 +87,9 @@ class BtCondition extends BtNode {
   }
   override isCondition(): boolean {
     return true;
+  }
+  override kind(): string {
+    return "condition";
   }
 }
 
@@ -66,6 +111,9 @@ class BtWait extends BtNode {
   override reset(): void {
     this.left = this.seconds;
   }
+  override kind(): string {
+    return "wait";
+  }
 }
 
 /** Runs its children in order while they succeed: fails at the first that fails, runs while one
@@ -82,13 +130,13 @@ class BtSequence extends BtNode {
   override tick(dt: number): BtStatus {
     for (let i = 0; i < this.at; i++) {
       const c = this.children[i];
-      if (c.isCondition() && c.tick(dt) === "failure") {
+      if (c.isCondition() && c.step(dt) === "failure") {
         this.reset();
         return "failure";
       }
     }
     while (this.at < this.children.length) {
-      const s = this.children[this.at].tick(dt);
+      const s = this.children[this.at].step(dt);
       if (s === "running") return "running";
       if (s === "failure") {
         this.reset();
@@ -102,6 +150,12 @@ class BtSequence extends BtNode {
   override reset(): void {
     for (let i = 0; i < this.children.length; i++) this.children[i].reset();
     this.at = 0;
+  }
+  override kind(): string {
+    return "sequence";
+  }
+  override childNodes(): BtNode[] {
+    return this.children;
   }
 }
 
@@ -117,7 +171,7 @@ class BtSelector extends BtNode {
   }
   override tick(dt: number): BtStatus {
     for (let i = 0; i < this.children.length; i++) {
-      const s = this.children[i].tick(dt);
+      const s = this.children[i].step(dt);
       if (s === "failure") continue;
       // A higher child took over: the one that was running is interrupted.
       if (this.running >= 0 && this.running !== i) this.children[this.running].reset();
@@ -131,6 +185,12 @@ class BtSelector extends BtNode {
   override reset(): void {
     for (let i = 0; i < this.children.length; i++) this.children[i].reset();
     this.running = -1;
+  }
+  override kind(): string {
+    return "selector";
+  }
+  override childNodes(): BtNode[] {
+    return this.children;
   }
 }
 
@@ -148,7 +208,7 @@ class BtParallel extends BtNode {
     let ok = 0;
     let failed = 0;
     for (let i = 0; i < this.children.length; i++) {
-      const s = this.children[i].tick(dt);
+      const s = this.children[i].step(dt);
       if (s === "success") ok++;
       if (s === "failure") failed++;
     }
@@ -166,6 +226,12 @@ class BtParallel extends BtNode {
   override reset(): void {
     for (let i = 0; i < this.children.length; i++) this.children[i].reset();
   }
+  override kind(): string {
+    return "parallel";
+  }
+  override childNodes(): BtNode[] {
+    return this.children;
+  }
 }
 
 /** Turns its child's success into failure and back (running stays running). */
@@ -176,11 +242,17 @@ class BtInvert extends BtNode {
     this.child = child;
   }
   override tick(dt: number): BtStatus {
-    const s = this.child.tick(dt);
+    const s = this.child.step(dt);
     return s === "success" ? "failure" : s === "failure" ? "success" : "running";
   }
   override reset(): void {
     this.child.reset();
+  }
+  override kind(): string {
+    return "invert";
+  }
+  override childNodes(): BtNode[] {
+    return [this.child];
   }
 }
 
@@ -195,7 +267,7 @@ class BtRepeat extends BtNode {
     this.times = times;
   }
   override tick(dt: number): BtStatus {
-    const s = this.child.tick(dt);
+    const s = this.child.step(dt);
     if (s === "running") return "running";
     if (s === "failure") {
       this.done = 0;
@@ -211,6 +283,12 @@ class BtRepeat extends BtNode {
   override reset(): void {
     this.child.reset();
     this.done = 0;
+  }
+  override kind(): string {
+    return "repeat";
+  }
+  override childNodes(): BtNode[] {
+    return [this.child];
   }
 }
 
@@ -228,12 +306,18 @@ class BtCooldown extends BtNode {
   override tick(dt: number): BtStatus {
     this.clock += dt;
     if (this.clock < this.readyAt) return "failure";
-    const s = this.child.tick(dt);
+    const s = this.child.step(dt);
     if (s !== "running") this.readyAt = this.clock + this.seconds;
     return s;
   }
   override reset(): void {
     this.child.reset();
+  }
+  override kind(): string {
+    return "cooldown";
+  }
+  override childNodes(): BtNode[] {
+    return [this.child];
   }
 }
 
@@ -250,20 +334,55 @@ const Bt = {
   cooldown: (seconds: number, child: BtNode): BtNode => new BtCooldown(seconds, child),
 };
 
-/** A behaviour tree: `tick(dt)` it once a frame (from `onUpdate`); `status` is the last result. */
+/** A behaviour tree: `tick(dt)` it once a frame (from `onUpdate`); `status` is the last result.
+ * `describe()` / `debugLines()` show the tree and what each node said in the last tick. */
 class BehaviorTree {
   readonly root: BtNode;
   status: BtStatus = "running";
+  private lastTick = -1;
   constructor(root: BtNode) {
     this.root = root;
   }
   tick(dt: number): BtStatus {
-    this.status = this.root.tick(dt);
+    __btTicks++;
+    this.lastTick = __btTicks;
+    this.status = this.root.step(dt);
     return this.status;
   }
   reset(): void {
     this.root.reset();
     this.status = "running";
+  }
+  /** Every node, depth first, with what it said in the last tick ("idle" if it didn't run then):
+   * for a debug panel. */
+  debugLines(): BtDebugLine[] {
+    const out: BtDebugLine[] = [];
+    this.collect(this.root, 0, out);
+    return out;
+  }
+  /** The tree as text, a node a line indented by depth: `selector: running`, `  action "chase": idle`. */
+  describe(): string {
+    const lines = this.debugLines();
+    const text: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      let indent = "";
+      for (let d = 0; d < l.depth; d++) indent += "  ";
+      const name = l.name === l.kind ? l.kind : `${l.kind} "${l.name}"`;
+      text.push(`${indent}${name}: ${l.status}`);
+    }
+    return text.join("\n");
+  }
+  private collect(node: BtNode, depth: number, out: BtDebugLine[]): void {
+    const kind = node.kind();
+    out.push({
+      depth: depth,
+      name: node.label === "" ? kind : node.label,
+      kind: kind,
+      status: node.lastTick === this.lastTick ? node.lastStatus : "idle",
+    });
+    const kids = node.childNodes();
+    for (let i = 0; i < kids.length; i++) this.collect(kids[i], depth + 1, out);
   }
 }
 

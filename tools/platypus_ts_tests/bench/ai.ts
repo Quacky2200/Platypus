@@ -126,3 +126,24 @@ export function utilityBrainPicksAndSticks(): string {
   const curves = `${Utility.linear(5, 0, 10)}|${Utility.inverse(2.5, 0, 10)}|${Utility.power(0.5, 0, 1, 2)}|${Utility.logistic(0.5, 0, 1)}`;
   return `${picks.join(",")}|${log.join(",")}|${curves}`;
 }
+
+/** The debug view: each node with what it said in the tree's last tick, "idle" for the ones that
+ * didn't run (chase while the player is unseen, patrol once chase takes over). */
+export function debugViewShowsTheLastTick(): string {
+  let sees = false;
+  const tree = new BehaviorTree(
+    Bt.selector([
+      Bt.sequence([
+        Bt.condition(() => sees).named("sees player"),
+        Bt.action((dt: number): BtStatus => "running").named("chase"),
+      ]).named("hunt"),
+      Bt.action((dt: number): BtStatus => "running").named("patrol"),
+    ]),
+  );
+  tree.tick(0.1);
+  const first = tree.describe();
+  sees = true;
+  tree.tick(0.1);
+  const lines = tree.debugLines();
+  return `${first}|${tree.describe()}|${lines.length},${lines[2].depth},${lines[2].kind}`;
+}

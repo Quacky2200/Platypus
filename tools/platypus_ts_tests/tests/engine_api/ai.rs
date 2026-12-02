@@ -71,3 +71,16 @@ fn a_utility_brain_picks_the_best_score_and_sticks_over_a_near_tie() {
         );
     });
 }
+
+// M11-BT-05
+#[test]
+fn the_debug_view_shows_what_each_node_said_in_the_last_tick() {
+    in_every_gc_mode(|| unsafe {
+        assert_eq!(
+            text(ts_ai_debugViewShowsTheLastTick()),
+            "selector: running\n  sequence \"hunt\": failure\n    condition \"sees player\": failure\n    action \"chase\": idle\n  action \"patrol\": running\
+             |selector: running\n  sequence \"hunt\": running\n    condition \"sees player\": success\n    action \"chase\": running\n  action \"patrol\": idle\
+             |5,2,condition"
+        );
+    });
+}
