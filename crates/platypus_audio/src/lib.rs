@@ -705,7 +705,13 @@ where
                     .filter_map(|s| match s {
                         Value::Array(s) => {
                             let s = Args(s);
-                            Some((s.str(0).ok()?.to_owned(), s.id(1).ok()?, s.num(2).ok()?))
+                            let bars = s.opt_num(3).map_or(0.0, f64::from);
+                            Some((
+                                s.str(0).ok()?.to_owned(),
+                                s.id(1).ok()?,
+                                s.num(2).ok()?,
+                                bars,
+                            ))
                         }
                         _ => None,
                     })
@@ -723,6 +729,7 @@ where
                 let fade = f64::from(a.opt_num(2).unwrap_or(0.0));
                 self.music_stop(a.id(0)?, at, fade)?;
             }
+            "musicPause" => self.music_pause(a.id(0)?, a.opt_num(1).unwrap_or(1.0) != 0.0)?,
             "musicRemove" => self.music_remove(a.id(0)?),
             // `musicStinger id sound at volume`
             "musicStinger" => {

@@ -2549,8 +2549,11 @@ per-object CPU work, not the draw count, is what grows. Steps:
   offset, lookAt, damping, field of view, handheld noise, a confining box) and `CameraBrain` on the real camera (the live
   shot with the highest priority, blends of `blendTime` with `easeInOut` / `linear`, `shake(amplitude, seconds)` fading,
   `activeCamera`, `isBlending`), run after the other camera late updates; `examples/cameras` (`M11-CAM-01`)
-- [ ] Cameras, rest: dolly tracks (a shot riding a `Spline`), framing composers (dead zones, screen position), blends
-  per pair of shots, 2D confiners from colliders
+- [x] Dolly tracks: `VirtualCamera.setTrack(spline)` / `track` / `clearTrack`, `trackPosition` (0 to 1 by distance),
+  `autoDolly` (the point nearest `follow`), `trackContainer` (the track's space); still damped and facing `lookAt`; the
+  track itself isn't saved with the scene (`M11-CAM-02`)
+- [ ] Cameras, rest: framing composers (dead zones, screen position), blends per pair of shots, 2D confiners from
+  colliders, saving a shot's track with the scene
 - [x] Cinematics: `Timeline` (`platypus_engine_api/src/timeline.rs`): position and rotation keys per object (eased with
   `Tween` ease names), activation windows (props, or a `VirtualCamera`'s object for a cut), sounds and events; `play` /
   `pause` / `stop`, `time` (setting it scrubs: keys and activations follow, events and sounds don't fire), `duration`,
@@ -2587,6 +2590,11 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `beat` / `bar` / `onBeat` / `onBar`); `examples/music` (stems synthesised by its `tools/make_stems.rs`) (`M11-MUS-01..02`)
 - [x] Audio: music stingers (`Music.stinger(src, at, volume)`: a one-shot on the music's next bar or beat, or now, on
   the music's track, played once; the clock starts if it wasn't ticking) (`M11-MUS-03`)
+- [x] Audio: stems that loop over whole bars (`addStem(.., volume, bars)`: the first `bars` bars of the music's tempo,
+  leaving out an MP3's padding or a tail, so a song stays on the beat loop after loop) and `Music.pause` / `resume` /
+  `paused` (the clock, stems and stingers held together, a paused player still reporting its beat); `examples/sine-circle-demo`
+  plays its song as a 120 bpm `Music` and lands zap and sparkle stingers on bars, the curve jumping or its depth leaping
+  to arrive with them, S a sparkle on the next beat (`M11-MUS-04..05`)
 - [ ] Audio, rest: a lookahead limiter (this one catches peaks at once, which can distort hard transients), ducking
   (sidechain: music under dialogue), tempo changes, transition segments between
   sections, `Music` beats read a block late (kira publishes its clock as each block starts, ~10 ms on a device)

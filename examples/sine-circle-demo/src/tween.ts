@@ -56,6 +56,8 @@ export class Tween<T> {
   private b: T;
   private t = 0;
   private forward = true;
+  /** Seconds the current pass takes when `kick` set it (0: the usual). */
+  private kickLength = 0;
   private readonly lerp: (a: T, b: T, t: number) => T;
 
   constructor(o: TweenOptions<T>) {
@@ -77,15 +79,26 @@ export class Tween<T> {
     return this.b;
   }
 
+  /** Heads for `to` from where it is now, arriving in `seconds` (on the beat), then carries on
+   * as before: a ping-pong one eases back, a looping one picks its next target. */
+  kick(to: T, seconds: number): void {
+    this.a = this.value;
+    this.b = to;
+    this.t = 0;
+    this.forward = true;
+    this.kickLength = Math.max(seconds, 0.001);
+  }
+
   update(dt: number): void {
     if (!this.enabled) return;
-    const length = this.duration * (this.halfDuration ? 0.5 : 1);
+    const length = this.kickLength > 0 ? this.kickLength : this.duration * (this.halfDuration ? 0.5 : 1);
     this.t = Math.min(1, this.t + dt / Math.max(length, 0.001));
     const e = this.easing(this.forward ? this.t : 1 - this.t);
     this.value = this.lerp(this.a, this.b, e);
     if (this.t < 1) return;
 
     this.t = 0;
+    this.kickLength = 0;
     if (this.pingPong) {
       this.forward = !this.forward;
       // A whole cycle is done once the value is back at the start: pick a new end.

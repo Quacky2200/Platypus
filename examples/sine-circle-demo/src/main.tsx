@@ -6,6 +6,12 @@
 // ("Oldskool" by Of Far Different Nature, CC0; see assets/CREDITS.md) loops and plays while
 // it runs.
 //
+// The curve moves to the music (`Music`, a beat clock under the song): every fourth bar a zap
+// stinger lands on the downbeat as the curve slams into a new place, and two bars later a
+// sparkle lands as its depth leaps and eases back. Each is queued a beat ahead (`stinger(..,
+// "bar")`) and the curve's move starts then, timed to arrive with it. S plays a sparkle on the
+// next beat, the depth arriving with it.
+//
 // The original worked in form pixels (1008 x 729); the same numbers are kept here and
 // converted to world units, so the curve looks the same at any window size.
 
@@ -62,6 +68,16 @@ const lerpColor = (a: Color, b: Color, t: number) =>
   new Color(lerpNumber(a.r, b.r, t), lerpNumber(a.g, b.g, t), lerpNumber(a.b, b.b, t), 1);
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
+
+// ---- The beat ----
+
+/** The song's tempo: measured from the file (an onset comb peaks at 119.75; 16 bars of 120 are
+ * its first 32 s of 32.27), so the song loops over 16 bars and stays on the clock. Change it here
+ * if the stingers ever sound off the beat. */
+const BPM = 120;
+const BEATS_PER_BAR = 4;
+const SONG_BARS = 16;
+const BEAT_SECONDS = 60 / BPM;
 
 // ---- The curve ----
 
@@ -140,8 +156,10 @@ class SineDemo extends Component {
   private showCentre = false;
   private curve!: LineRenderer2D;
   private centre!: LineRenderer2D;
-  private music: Sound | null = null;
-  private playback: Playback | null = null;
+  private music!: Music;
+  private started = false;
+  /** The beat a sparkle from S lands on (-1: none waiting). */
+  private sparkleBeat = -1;
   private typeIndex = -1;
   private light = true;
 
@@ -168,7 +186,9 @@ class SineDemo extends Component {
       color: Color.hex("#ff0000"),
       loop: true,
     });
-    this.music = audio.load("assets/oldskool.mp3", { stream: true });
+    this.music = Music.create(BPM, BEATS_PER_BAR);
+    this.music.addStem("song", "oldskool", "assets/oldskool.mp3", 1, SONG_BARS);
+    this.music.onBeat((beat) => this.onBeat(beat));
 
     this.radius = new Tween<number>({
       start: 50,
@@ -252,13 +272,41 @@ class SineDemo extends Component {
   setPaused(on: boolean): void {
     this.paused = on;
     if (on) {
-      this.playback?.pause();
-    } else if (this.playback) {
-      this.playback.resume();
-    } else if (this.music) {
-      this.playback = this.music.play({ loop: true });
+      this.music.pause();
+    } else if (this.started) {
+      this.music.resume();
+    } else {
+      // The first play starts the clock with the song.
+      this.started = true;
+      this.music.play("song", "now");
     }
     notify();
+  }
+
+  /** Seconds until the music reaches `beat` (whole beats since it started). */
+  private secondsTo(beat: number): number {
+    return Math.max(0.05, (beat - this.music.beat) * BEAT_SECONDS);
+  }
+
+  /** Each beat: a beat before every second bar, queue the next stinger and start the move that
+   * lands with it. */
+  private onBeat(beat: number): void {
+    if (beat === this.sparkleBeat) this.sparkleBeat = -1;
+    if (beat % BEATS_PER_BAR !== BEATS_PER_BAR - 1) return;
+    const downbeat = beat + 1;
+    const bar = downbeat / BEATS_PER_BAR;    if (bar % 4 === 0) {
+      // A zap, and the curve slams into a new place on it.
+      this.music.stinger("assets/zap.wav", "bar", 0.7);
+      this.position.kick({ x: rand(FORM_W / 4, (FORM_W / 4) * 3), y: rand(FORM_H / 4, (FORM_H / 4) * 3) }, this.secondsTo(downbeat));
+    } else if (bar % 4 === 2) {
+      this.sparkle(downbeat, "bar");
+    }
+  }
+
+  /** A sparkle on `beat`, the depth leaping to arrive with it (then easing back). */
+  private sparkle(beat: number, at: string): void {
+    this.music.stinger("assets/sparkle.wav", at, 0.8);
+    this.depth.kick(this.depth.value < 45 ? rand(65, 90) : rand(0, 15), this.secondsTo(beat));
   }
 
   togglePaused(): void {
@@ -273,6 +321,11 @@ class SineDemo extends Component {
     this.blink.update(dt);
 
     if (input.getKeyDown("Space")) this.togglePaused();
+    // S: a sparkle on the next beat (one at a time).
+    if (input.getKeyDown("KeyS") && !this.paused && this.started && this.sparkleBeat < 0) {
+      this.sparkleBeat = Math.floor(this.music.beat) + 1;
+      this.sparkle(this.sparkleBeat, "beat");
+    }
     if (input.getKeyDown("F5")) {
       this.showCentre = !this.showCentre;
       this.draw();
@@ -356,7 +409,7 @@ function useStats() {
 }
 
 // Text only, as the original: its stats line, the keys, and a blinking [paused].
-const HUD_KEYS = "1-4: sine type · Space: pause · F5: centre · F11: fullscreen";
+const HUD_KEYS = "1-4: sine type · Space: pause · S: stinger · F5: centre · F11: fullscreen";
 const HUD_MOUSE = "Left-click: next sine circle · Right-click: switch background";
 
 function Hud() {

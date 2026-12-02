@@ -34,6 +34,8 @@ struct Stem {
     name: String,
     sound: SoundRef,
     volume: f64,
+    /// The bars it loops over (0: the whole file).
+    bars: f64,
 }
 
 #[derive(Default)]
@@ -47,6 +49,7 @@ struct Player {
     section: String,
     /// Beats since the first section started; negative before.
     beat: f64,
+    paused: bool,
     removed: bool,
     on_beat: Listeners<(f64,)>,
     on_bar: Listeners<(f64,)>,
@@ -75,6 +78,17 @@ fn with<R: Default>(m: MusicRef, f: impl FnOnce(&mut Player) -> R) -> R {
             .map(f)
             .unwrap_or_default()
     })
+}
+
+/// Pauses or resumes a live player (a removed one is left alone).
+fn set_paused(m: MusicRef, paused: bool) {
+    let live = with(m, |p| {
+        p.paused = paused;
+        true
+    });
+    if live {
+        push_command(AudioCommand::MusicPause { music: m.0, paused });
+    }
 }
 
 /// `"now"` 0, `"beat"` 1, `"bar"` 2; left out (""), `default`.
@@ -156,9 +170,12 @@ pub mod music_api {
         }
 
         /// Adds a stem to `section`: a looping file (streamed) at `volume`. Stems of a section
-        /// should be the same length, so they stay together as they loop.
-        #[optional(volume = 1)]
-        pub fn add_stem(self, section: &str, name: &str, src: &str, volume: f64) {
+        /// should be the same length, so they stay together as they loop. `bars` loops it over
+        /// exactly that many bars of the music's tempo, leaving out whatever the file has past
+        /// them (an MP3's padding, a reverb tail), so it stays on the beat loop after loop; 0
+        /// (the default) loops the whole file.
+        #[optional(volume = 1, bars = 0)]
+        pub fn add_stem(self, section: &str, name: &str, src: &str, volume: f64, bars: f64) {
             let sound = st(|s| s.sounds.get(src).copied());
             let sound = sound.unwrap_or_else(|| {
                 let sound = load_sound(src, Some(true));
@@ -173,6 +190,7 @@ pub mod music_api {
                         name: name.to_owned(),
                         sound,
                         volume,
+                        bars: bars.max(0.0),
                     })
             });
         }
@@ -188,7 +206,7 @@ pub mod music_api {
                         .iter()
                         .map(|s| {
                             let volume = p.levels.get(&s.name).copied().unwrap_or(s.volume);
-                            (s.name.clone(), s.sound, volume)
+                            (s.name.clone(), s.sound, volume, s.bars)
                         })
                         .collect::<Vec<_>>()
                 });
@@ -256,6 +274,23 @@ pub mod music_api {
                     fade,
                 });
             }
+        }
+
+        /// Holds the music where it is (a pause menu): its clock, stems and stingers all wait,
+        /// and `resume` lets them go on together, still on the beat.
+        pub fn pause(self) {
+            set_paused(self, true);
+        }
+
+        /// Goes on after `pause`.
+        pub fn resume(self) {
+            set_paused(self, false);
+        }
+
+        /// Whether it is paused (`pause`).
+        #[property]
+        pub fn paused(self) -> bool {
+            with(self, |p| p.paused)
         }
 
         /// Plays a one-shot over the music (a hit, a fanfare, a "level up") on its bus, landing
@@ -358,9 +393,9 @@ mod tests {
     fn sections_play_with_their_stems_levels_carry_over_and_beats_are_heard() {
         crate::audio::reset();
         let music = MusicRef::create(120.0, 4.0, BusRef(0));
-        music.add_stem("explore", "pads", "music/pads.ogg", 1.0);
-        music.add_stem("explore", "drums", "music/drums.ogg", 0.0);
-        music.add_stem("fight", "drums", "music/drums.ogg", 0.5);
+        music.add_stem("explore", "pads", "music/pads.ogg", 1.0, 0.0);
+        music.add_stem("explore", "drums", "music/drums.ogg", 0.0, 4.0);
+        music.add_stem("fight", "drums", "music/drums.ogg", 0.5, 0.0);
         music.play("explore", "", 0.0);
         let cmds = take_commands();
         assert!(matches!(
@@ -383,6 +418,11 @@ mod tests {
         assert_eq!(*at, 2, "on the bar unless asked otherwise");
         assert_eq!(stems.len(), 2);
         assert_eq!((stems[1].0.as_str(), stems[1].2), ("drums", 0.0));
+        assert_eq!(
+            (stems[0].3, stems[1].3),
+            (0.0, 4.0),
+            "the bars each loops over"
+        );
         assert_eq!(music.section(), "explore");
 
         // Drums up while exploring: the fight's drums start at that level, not their own.
@@ -427,6 +467,18 @@ mod tests {
         assert!(matches!(
             take_commands().last(),
             Some(AudioCommand::MusicStinger { at: 1, volume, .. }) if (*volume - 0.8).abs() < 1e-9
+        ));
+        // Pausing holds it all, resuming lets it go.
+        music.pause();
+        assert!(music.paused());
+        music.resume();
+        assert!(!music.paused());
+        assert!(matches!(
+            take_commands()[..],
+            [
+                AudioCommand::MusicPause { paused: true, .. },
+                AudioCommand::MusicPause { paused: false, .. }
+            ]
         ));
         music.stop(1.0, "");
         assert!(matches!(

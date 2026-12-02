@@ -734,3 +734,96 @@ fn a_stinger_waits_for_the_bar_plays_once_and_stops() {
     assert!(l < 1e-3, "once, not looped: {l}");
     assert!(a.poll().is_empty(), "not a playback");
 }
+
+// M11-MUS-04
+#[test]
+fn a_stem_looping_over_whole_bars_leaves_out_the_files_tail() {
+    let mut a = audio();
+    // A bar of 0.4 s (600 bpm, 4 beats) then 0.1 s of "padding" at a quarter.
+    let mut frames = vec![[0.5, 0.5]; (0.4 * RATE as f32) as usize];
+    frames.extend(vec![[0.25, 0.25]; (0.1 * RATE as f32) as usize]);
+    a.load_frames(1, RATE, frames);
+    op(
+        &mut a,
+        "musicCreate",
+        vec![num(1.0), num(600.0), num(4.0), Value::Null],
+    );
+    let bars_stem = Value::Array(vec!["bed".into(), num(1.0), num(1.0), num(1.0)]);
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "only".into(),
+            Value::Array(vec![bars_stem]),
+            num(0.0),
+            num(0.0),
+        ],
+    );
+    a.backend_mut().render(3600); // to 0.45 s
+    let [l, _] = level(&a.backend_mut().render(400)); // 0.45 to 0.5 s
+    assert!(
+        (l - 0.5).abs() < 1e-3,
+        "back at the start after one bar: {l}"
+    );
+    // The same file looping whole plays its tail first.
+    op(
+        &mut a,
+        "musicCreate",
+        vec![num(2.0), num(600.0), num(4.0), Value::Null],
+    );
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(2.0),
+            "only".into(),
+            Value::Array(vec![stem("bed", 1.0, 1.0)]),
+            num(0.0),
+            num(0.0),
+        ],
+    );
+    op(&mut a, "musicStop", vec![num(1.0), num(0.0)]);
+    a.backend_mut().render(3600);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.25).abs() < 1e-3, "the tail, then the loop: {l}");
+}
+
+// M11-MUS-05
+#[test]
+fn paused_music_holds_its_clock_and_stems_and_resumes_in_step() {
+    let mut a = audio();
+    a.load_frames(1, RATE, tone(0.4));
+    op(
+        &mut a,
+        "musicCreate",
+        vec![num(1.0), num(600.0), num(4.0), Value::Null],
+    );
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "only".into(),
+            Value::Array(vec![stem("bed", 1.0, 1.0)]),
+            num(0.0),
+            num(0.0),
+        ],
+    );
+    a.backend_mut().render(1600); // 0.2 s: two beats in
+    op(&mut a, "musicPause", vec![num(1.0), num(1.0)]);
+    a.backend_mut().render(400);
+    let held = a.music_beats()[0].1;
+    let [l, _] = level(&a.backend_mut().render(1600));
+    assert!(l < 1e-3, "silent while paused: {l}");
+    let still = a.music_beats()[0].1;
+    assert!(
+        (still - held).abs() < 1e-9,
+        "the clock waits: {held} then {still}"
+    );
+    op(&mut a, "musicPause", vec![num(1.0), num(0.0)]);
+    a.backend_mut().render(400);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.5).abs() < 1e-3, "playing again: {l}");
+    assert!(a.music_beats()[0].1 > still, "and counting");
+}

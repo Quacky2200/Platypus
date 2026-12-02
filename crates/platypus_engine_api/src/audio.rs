@@ -155,7 +155,8 @@ pub enum AudioCommand {
     MusicPlay {
         music: u32,
         section: String,
-        stems: Vec<(String, SoundRef, f64)>,
+        /// (name, sound, volume, bars it loops over: 0 the whole file).
+        stems: Vec<(String, SoundRef, f64, f64)>,
         at: u8,
         fade: f64,
     },
@@ -170,6 +171,11 @@ pub enum AudioCommand {
         music: u32,
         at: u8,
         fade: f64,
+    },
+    /// Holds (or lets go of) the music's clock, stems and stingers together.
+    MusicPause {
+        music: u32,
+        paused: bool,
     },
     /// A one-shot `sound` on the music's bus `at` the next beat (1), bar (2) or now (0).
     MusicStinger {
@@ -311,7 +317,7 @@ impl AudioCommand {
             } => {
                 let stems = stems
                     .iter()
-                    .map(|(name, sound, volume)| json!([name, sound.0, volume]))
+                    .map(|(name, sound, volume, bars)| json!([name, sound.0, volume, bars]))
                     .collect::<Vec<_>>();
                 (
                     "musicPlay",
@@ -336,6 +342,10 @@ impl AudioCommand {
             AudioCommand::MusicStop { music, at, fade } => {
                 ("musicStop", vec![json!(music), json!(at), json!(fade)])
             }
+            AudioCommand::MusicPause { music, paused } => (
+                "musicPause",
+                vec![json!(music), json!(if *paused { 1 } else { 0 })],
+            ),
             AudioCommand::MusicStinger {
                 music,
                 sound,
