@@ -316,7 +316,7 @@ draws, the app reads per-thread registries and a command queue. **No change to `
 - **Components** (engine components like `Camera`: static `attach` / `findOn`, `gameObject`, one property per field, and a scene-file
   kind each): `Light`, `PlaneRenderer`, `MeshRenderer`, `SkinnedMeshRenderer`, `Mirror`, `ReflectionProbe`, `LODGroup`, `WorldPanel`,
   `SpriteRenderer`, `LineRenderer2D`, and the inverse kinematics components `TwoBoneIK`, `AimIK`, `ChainIK` (see
-  [animation-3d.md](animation-3d.md) "Inverse kinematics"). The host reads them with `platypus_render_api::lights()`, `mesh_renderers()`, ... (`Vec<(Ref, Data)>`)
+  [animation-3d.md](animation-3d.md) "Inverse kinematics"), and `SpriteAnimator` (sprite flipbooks, below). The host reads them with `platypus_render_api::lights()`, `mesh_renderers()`, ... (`Vec<(Ref, Data)>`)
   and removes the components of destroyed objects with `platypus_render_api::destroyed(&objects)`. `Camera` gains `clearFlags`, `rect`,
   `cullingMask`, `layerCullDistances`, `layerCullSpherical`, `antialiasing`, `targetTexture`, `targetCanvas`, `sceneGrid`. `Camera.targetCanvas` (a `UiNode`, a `ref`'s `current` of a React `<canvas>`;
   `UiNodeRef`) draws the camera into that screen UI element at its box's size in pixels, following layout changes, and the UI shows the view
@@ -393,6 +393,14 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   found by `getComponent(MeshRenderer)`; arrays of objects are `addBone(b)` / `addLod(..)` style calls (`bones`, `lods`, `points`);
   `Mirror.normal` has a `hasNormal` flag; `specularColor = null` is `clearSpecularColor()`; enum-like strings (`Light.type`) ignore
   unknown names instead of storing them.
+- **Flipbooks (`SpriteAnimator`).** A generated component, so `addComponent`, scene files and the editor know it. It plays a sheet of
+  equal cells (read left to right, top to bottom) on the object's `SpriteRenderer`. Fields: `texture` (the sheet), `columns`, `rows`,
+  `firstFrame`, `frameCount` (0: every cell from `firstFrame` on), `fps` (12), `loop` (true; off: it stops on the last frame and sets
+  `playing` false), `playing`, `pixelsPerUnit` (100) and `time` (seconds in; set it to start several coins at different points).
+  `play(first, count?, fps?)` restarts from the first cell; `frame()` is the cell shown, counted from `firstFrame`. Each frame the clock
+  moves by the scaled delta time and the cell's `Sprite` goes on the `SpriteRenderer`. It makes one `Sprite` per cell (`Sprite.gridCell`)
+  the first time, once the sheet has loaded, and again if the texture, grid or `pixelsPerUnit` change. It runs after the IK components in
+  the host's frame (`update_sprite_animators`, called from `native_render.rs`). `examples/platformer`'s coins spin with it.
 
 ## Closures given to the engine (`ts_api::callback`)
 
