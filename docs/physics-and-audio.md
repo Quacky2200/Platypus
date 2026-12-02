@@ -347,6 +347,26 @@ an offline mixer renders and drops that much audio, so sounds still progress and
 
 Test `M11-PER-01`. Behaviour trees that use it: [platypus-api.md](platypus-api.md#bot-ai-navgrid-and-steering-platypus_ai-platypus_engine_apiai), `examples/guards`.
 
+## Vehicles
+
+`Vehicle` (`platypus_physics_api/src/vehicle.rs` over `platypus_physics/src/vehicles.rs`, test `M11-VEH-01`, `examples/vehicle`) is a
+car on raycast wheels: rapier's `DynamicRayCastVehicleController` over a dynamic `Rigidbody`.
+
+- Each wheel is a ray down from where it joins the chassis, held up by a spring. The rays exclude the chassis's own colliders.
+- Forward is the engine's -z. Rapier's own forward is +x, so the controller is set to the z axis and the engine force's sign
+  is flipped: a positive force drives forward.
+- `Physics::step` steps the vehicles after the character controllers and before the world.
+- `Vehicle.create(rigidbody)` makes one (no wheels yet; a null vehicle if the body isn't made).
+- `addWheel(at, radius, suspension = 0.3, stiffness = 20, grip = 10)` returns the wheel's index. `at` is in the body's local
+  space, `suspension` the spring's length at rest in metres, `grip` how much force the tyre takes before it slides.
+- `setEngine(i, force)`, `setBrake(i, force)` and `setSteering(i, degrees)` (positive turns left) are set each frame, per wheel.
+- `wheelGrounded(i)`, `wheelPosition(i)` (world) and `wheelSpin(i)` (degrees) place the wheels' meshes. `wheelCount` and `speed`
+  (metres a second) are properties. `destroy()` takes the wheels off; the body stays.
+
+Tuning, from the example: a heavy chassis (900 kg), moderate grip so the tyres slide before a high car rolls over, and less
+steering lock at speed. `Vehicle.create` needs the body made, which the next physics step does, so the example retries after
+`await Time.nextFrame()` until it gets wheels.
+
 ## Known limits
 
 - Colliders follow scale changes: setting `localScale` or reparenting calls `scaleListeners`

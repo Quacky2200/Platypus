@@ -251,6 +251,13 @@ puts the 18 classes into `platypus_kinds` for scene files and `instantiate`).
 0 = free). `setActive(root, on)` goes limp or back to kinematic, `isActive`, `restore` and `remove` finish the set.
 Details in [physics-and-audio.md](physics-and-audio.md#ragdolls).
 
+### Vehicles
+
+`Vehicle.create(body)` makes a raycast car of a dynamic `Rigidbody`; `addWheel(at, radius, suspension?, stiffness?, grip?)`,
+`setEngine` / `setBrake` / `setSteering(wheel, ...)` (degrees, positive turns left), `wheelGrounded` / `wheelPosition` /
+`wheelSpin`, `wheelCount`, `speed` and `destroy()` finish the set. Forward is -z.
+Details in [physics-and-audio.md](physics-and-audio.md#vehicles).
+
 ### Tweens
 
 `Tween` (`crates/platypus_engine_api/src/tween.rs`, DOTween in small) eases things from where they are to where they should be.
@@ -417,7 +424,8 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   `pre_render_lines()` before drawing). `Cloth` (`rebuild()` swaps the object's `MeshRenderer` mesh for an engine-filled copy that
   `mesh_info` marks `engine`; `destroy` puts the original back; the physics side reads `pins`, `pin_box` and the collider lists).
   `Primitives.create(kind, { name })` with `PrimitiveType.Cube` ... (`set_primitive_collider_hook` lets the physics side add the
-  collider). Differences: `Cloth` rebuilds on a scene load or an explicit `rebuild()`, not on `onStart`; `LineRenderer.positions`
+  collider; only tests install it, so in a running `platypus-app` primitives come with no collider for now, a known bug in
+  TODO.md: examples add their own `BoxCollider` / `SphereCollider`). Differences: `Cloth` rebuilds on a scene load or an explicit `rebuild()`, not on `onStart`; `LineRenderer.positions`
   and the other arrays are call-style (`setPositions`, `addPin`, `addSphereCollider`).
 - **Models** (`models.rs`): `Model.load(path)` (once per file; queues `RenderCommand::Model`), `isLoaded` / `failed`, `materialCount` /
   `materialAt(i)`, `meshCount` / `meshAt(i)`, `instantiate({ position, rotation, scale, parent, colliders })`. The host reads the file,
