@@ -7321,6 +7321,7 @@ dependencies = [
  "serde_json",
  "ts_api",
  "ts_symbols",
+ "windows-sys 0.61.2",
  "writeable",
 ]
 
