@@ -25,10 +25,11 @@ use std::path::Path;
 // `PLATYPUS_UPDATE_GUARD=1` and commit the new file. (Phase P3 refreshed the hashes with a compiler
 // from before P3 plus one typed fix, the key of `m.set(k, v)` rooted while `v` is evaluated, and
 // added `fixtures/guard_typed.ts`.) ts-lang 12ee177 (2026-12-03) moved typed and arcade through
-// the prelude alone, not the typed lowering: the prelude's `RegExpMatchArray` has a fifth field,
-// `indices` (the regexp d flag), which every program's `RegExpMatchArray$init` sets to null and
-// its init registers; arcade also names `Reflect` (in a comment), so it carries the Reflect helpers,
-// and `Reflect.construct` takes a newTarget now. sim is unchanged.
+// the prelude alone, not the typed lowering: the prelude's `RegExpMatchArray` got a fifth field,
+// `indices` (the regexp d flag), in every program, and arcade carried the Reflect helpers because
+// a comment says "Reflections". ts-lang final-fixes d17951f has the field only where `.indices` is
+// read and the helpers only for the word `Reflect`: sim and typed are the hashes of before again,
+// arcade is new (15 KB smaller than before, without the Reflect helpers it never called).
 fn fnv(bytes: &[u8]) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
