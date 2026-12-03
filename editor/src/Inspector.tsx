@@ -251,12 +251,22 @@ function inspectKey(go: GameObject): string {
 function AddComponent({ objects, exec }: { objects: GameObject[]; exec: (c: Command | null) => void }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
+  // Typing filters at once: the filter field takes the keys as the list opens.
+  const field = useRef<PlatypusElement>(null);
+  useEffect(() => {
+    if (open) field.current?.focus();
+  }, [open]);
   // Alphabetical, as kinds register in no useful order (and a long list runs past the panel).
   const kinds = open
     ? EditorScene.componentKinds()
         .filter((k) => k.toLowerCase().includes(filter.toLowerCase()))
         .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     : [];
+  const add = (k: string) => {
+    setOpen(false);
+    setFilter("");
+    exec(oneStep(`Add ${k} to ${objects.length} objects`, objects.map((o) => addComponentCommand(o, k))));
+  };
   return (
     <box className="platypus-add-component">
       <box className="platypus-button" onClick={() => setOpen(!open)}>
@@ -264,17 +274,22 @@ function AddComponent({ objects, exec }: { objects: GameObject[]; exec: (c: Comm
       </box>
       {open ? (
         <box className="platypus-add-list">
-          <Input className="platypus-field" value={filter} onChange={(e) => setFilter(e.value)} />
+          <Input
+            ref={field}
+            className="platypus-field"
+            value={filter}
+            onChange={(e) => setFilter(e.value)}
+            onKeyDown={(e: PlatypusKeyboardEvent) => {
+              // Enter adds the first match (the list can run past the panel's bottom); Escape closes.
+              if (e.key === "Enter" && kinds.length > 0) add(kinds[0]!);
+              else if (e.key === "Escape") setOpen(false);
+              else return;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          />
           {kinds.map((k) => (
-            <box
-              key={k}
-              className="platypus-choice-item"
-              onClick={() => {
-                setOpen(false);
-                setFilter("");
-                exec(oneStep(`Add ${k} to ${objects.length} objects`, objects.map((o) => addComponentCommand(o, k))));
-              }}
-            >
+            <box key={k} className="platypus-choice-item" onClick={() => add(k)}>
               <Text>{k}</Text>
             </box>
           ))}
