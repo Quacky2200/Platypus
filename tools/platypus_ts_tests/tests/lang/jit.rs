@@ -47,12 +47,16 @@ fn fnv(bytes: &[u8]) -> u64 {
 // them.
 // 2026-12-03 (ts-lang merge-all 8a9983e, hosts-follow): with the merged lowering strings.ts went
 // from 30906 bytes to 31096 and classes.ts from 16441 to 16454; sine.ts did not change.
+// 2026-12-03, later (ts-lang 12ee177): the prelude's `RegExpMatchArray` gained the `indices` field
+// (one more null store in its init, and its registration in `ts_init` says five fields), and
+// `ts_init`'s registers were allocated differently: strings.ts went from 31096 bytes to 31080. The
+// IR differs from before in those two lines only; sine.ts and classes.ts did not change.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
         ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 31096, 0xde0a_7e15_03a2_cdf4),
+        ("strings.ts", 31080, 0x3fb9_7095_8e1f_c859),
         ("classes.ts", 16454, 0x1848_33d6_b0ec_5144),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
