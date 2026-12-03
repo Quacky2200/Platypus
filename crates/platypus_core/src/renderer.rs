@@ -87,6 +87,9 @@ pub const TAGS: &[(&str, Tier)] = &[
     ("FogVolume", Tier::World3d),
     ("Gizmos", Tier::World3d),
     ("GraphicsSettings", Tier::World3d),
+    // The built-in-shader features' natives (their facade classes, `Grass` and the rest, are
+    // TypeScript over these and `Mesh`, so a game using them is tagged through those).
+    ("GrassCore", Tier::World3d),
     ("LODGroup", Tier::World3d),
     ("Light", Tier::World3d),
     ("Lightmapping", Tier::World3d),
@@ -106,6 +109,9 @@ pub const TAGS: &[(&str, Tier)] = &[
     ("RenderStats", Tier::World3d),
     ("Rope", Tier::World3d),
     ("SkinnedMeshRenderer", Tier::World3d),
+    ("TerrainCore", Tier::World3d),
+    ("VertexAnimation", Tier::World3d),
+    ("WaterCore", Tier::World3d),
     ("WorldPanel", Tier::World3d),
 ];
 
