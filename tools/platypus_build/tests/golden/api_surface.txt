@@ -1719,7 +1719,7 @@ declare class RaycastHit2D :: readonly distance: number;
 declare class RaycastHit2D :: readonly normal: Vector2;
 declare class RaycastHit2D :: readonly point: Vector2;
 declare class ReadableStream<R>
-declare class ReadableStream<R> :: async cancel(reason?: string): Promise<void>;
+declare class ReadableStream<R> :: cancel(reason?: string): Promise<void>;
 declare class ReadableStream<R> :: constructor(source?: UnderlyingSource<R>);
 declare class ReadableStream<R> :: get locked(): boolean;
 declare class ReadableStream<R> :: getReader(): ReadableStreamDefaultReader<R>;
@@ -1778,8 +1778,7 @@ declare class ReflectionProbe :: size: Vector3;
 declare class ReflectionProbe :: static attach(object: GameObject): ReflectionProbe;
 declare class ReflectionProbe :: static findOn(object: GameObject): ReflectionProbe;
 declare class Request
-declare class Request :: async bytes(): Promise<Uint8Array>;
-declare class Request :: async text(): Promise<string>;
+declare class Request :: bytes(): Promise<Uint8Array>;
 declare class Request :: clone(): Request;
 declare class Request :: constructor(input: string | URL | Request, init?: RequestInit);
 declare class Request :: credentials: string;
@@ -1787,6 +1786,7 @@ declare class Request :: headers: Headers;
 declare class Request :: method: string;
 declare class Request :: redirect: string;
 declare class Request :: signal: AbortSignal | null;
+declare class Request :: text(): Promise<string>;
 declare class Request :: url: string;
 declare class Response
 declare class Response :: arrayBuffer(): Promise<ArrayBuffer>;
