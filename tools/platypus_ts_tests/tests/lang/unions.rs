@@ -84,8 +84,10 @@ fn a_conditional_of_different_shapes_names_both_fields() {
     )
     .err()
     .expect("should not compile");
+    // The two shapes make a union now (ts-lang merge-all); the mismatch at `s = 3` names it by
+    // its members' fields.
     assert!(
-        e.contains("cannot unify { bottom: f64 } and { top: f64 }"),
+        e.contains("number where { bottom: f64 } | { top: f64 } is expected"),
         "{e}"
     );
 }

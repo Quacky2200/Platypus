@@ -266,11 +266,16 @@ fn unsupported_promise_shapes_are_clear_compile_errors() {
         e.contains("`for await` loops are only allowed within async functions"),
         "{e}"
     );
-    let e = bad(
+    // (A generic async function making a promise of a type the text never writes was the sixth
+    // shape here; the compiler asks for that promise class and lowers again since ts-lang
+    // merge-all, `hints.rs`: it compiles and runs.)
+    let r = run(
         "type Pt = { x: number };\n\
          async function make<T>(f: () => T): Promise<T> { return f(); }\n\
          async function t(): Promise<string> { const p = await make<Pt>(() => ({ x: 1 })); return \"\" + p.x; }",
         "pe6_",
-    );
-    assert!(e.contains("never writes `Promise<"), "{e}");
+        233_000,
+    )
+    .unwrap();
+    assert_eq!(r.result, "1");
 }

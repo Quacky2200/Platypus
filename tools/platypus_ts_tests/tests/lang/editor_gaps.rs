@@ -526,16 +526,22 @@ function t(): string {
 
 // M9-TS-3747
 //
-// Beside a number, a conditional of a string and a number is still an error (as in `tsc`): only
-// a string operand makes `+` a concatenation of the arm taken.
+// Beside a number, a conditional of a string and a number (an error in `tsc`) compiles since the
+// compiler made it a union (ts-lang merge-all): `+` is a sum or a concatenation by the arm taken,
+// as in JavaScript (the string arm gave `NaN` until ts-lang hosts-follow).
 #[test]
-fn a_mixed_conditional_beside_a_number_in_plus_is_still_an_error() {
-    let src = r#"
+fn a_mixed_conditional_beside_a_number_in_plus_is_a_sum_or_a_concatenation() {
+    check(
+        r#"
 function t(): string {
   const m = 5;
   const v = (m > 1 ? "a" : 1) + 2;
-  return "" + v;
+  const w = (m > 9 ? "a" : 1) + 2;
+  return "" + v + " " + w;
 }
-"#;
-    assert!(crate::cases::run(src, "eg19_", 959_000).is_err());
+"#,
+        "eg19_",
+        959_000,
+        "a2 3",
+    );
 }

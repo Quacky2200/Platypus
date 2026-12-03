@@ -45,13 +45,15 @@ fn fnv(bytes: &[u8]) -> u64 {
 // it is 16441 bytes again, without `nullthrow$`. With the pass off (`TS_LANG_NO_NULLFLOW=1`)
 // the three files compile to the pins of before, so nothing else in ts-lang's third round moved
 // them.
+// 2026-12-03 (ts-lang merge-all 8a9983e, hosts-follow): with the merged lowering strings.ts went
+// from 30906 bytes to 31096 and classes.ts from 16441 to 16454; sine.ts did not change.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
         ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 30906, 0x9ad6_1efd_af6c_f667),
-        ("classes.ts", 16441, 0xd161_bd19_2040_bf7d),
+        ("strings.ts", 31096, 0xde0a_7e15_03a2_cdf4),
+        ("classes.ts", 16454, 0x1848_33d6_b0ec_5144),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
