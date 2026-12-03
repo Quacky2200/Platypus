@@ -1,3 +1,6 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
 // Wind: grass blades sway, their tops further than their roots, in gusts that roll across the field.
 // Only `vertex` is given: the material's own surface is kept, and the shadows sway too.
 

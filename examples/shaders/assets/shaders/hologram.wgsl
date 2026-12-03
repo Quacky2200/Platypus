@@ -1,3 +1,6 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
 // Hologram: a glow along the silhouette (where the surface turns away from the eye) and scan
 // lines climbing it.
 

@@ -1,3 +1,6 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
 // Culling of the host's shared meshes on the GPU (`gpu_cull.rs`): each view's shown entries are
 // tested against its frustum and the fog's reach, and the ones in view are written into their
 // batch's part of the view's list in `mesh_index`; then each batch's indirect draw arguments

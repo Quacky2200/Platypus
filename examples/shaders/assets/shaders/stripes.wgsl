@@ -1,3 +1,6 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
 // Stripes: two colours in diagonal bands across the world, whatever the mesh's UVs.
 
 struct Properties {

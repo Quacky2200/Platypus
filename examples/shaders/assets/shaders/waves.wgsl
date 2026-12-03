@@ -1,3 +1,6 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
 // Waves: a flat grid lifted by two travelling waves in `vertex`, and its normal worked out from
 // the same waves in `surface`, so the light catches the slopes.
 

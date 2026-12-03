@@ -1,3 +1,6 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
 // Compute skinning (`skinning.rs`): one job per skinned mesh a frame draws, each vertex moved by
 // its bones into the frame's skinned vertex buffer, which every pass then draws as a rigid mesh
 // placed by an identity matrix. The same sums as `vs_mesh_skinned`.

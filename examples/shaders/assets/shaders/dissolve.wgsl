@@ -1,3 +1,6 @@
+// Copyright 2026 The Platypus Authors
+// SPDX-License-Identifier: Apache-2.0
+
 // Dissolve: the surface is cut away where a 3D noise lies under a threshold that rises and falls,
 // with a glowing rim along the cut. The material is a cut-out, so the holes reach its shadow too.
 
