@@ -1918,7 +1918,7 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3744 | Unit | Buffers and views kept only through other buffers, `any` slots and arrays across collections. |
 | M9-TS-3745 | Unit | 20000 encode / decode / `Buffer` round trips with a checksum. |
 | M9-TS-3746 | Integration | A conditional with arms of different types beside a string in `+` / `+=` is the text of the arm taken, as in a template: on the right, on the left, chained, nested, narrowed (`b === null ? "null" : b.length`), after `+=`; each operand runs once, left first (`tests/lang/editor_gaps.rs`; WAPI-AUD-11 needed it). |
-| M9-TS-3747 | Integration | Beside a number, a conditional of a string and a number in `+` is still a compile error, as in `tsc` (`tests/lang/editor_gaps.rs`). |
+| M9-TS-3747 | Integration | Beside a number, a conditional of a string and a number in `+` (an error in `tsc`) is a sum or a concatenation by the arm taken, as in JavaScript (`tests/lang/editor_gaps.rs`; a compile error before ts-lang merge-all made the conditional a union). |
 | M9-TS-3532 | Integration | `{...(cond ? handlers(name) : {})}` in JSX sets the taken arm's props and handlers; the `{}` arm sets none (`tests/ui/ui.rs`, `bench/ui.ts` `condSpreadApp`). |
 | M9-TS-3509 | Unit | A function nothing calls is skipped by a build; `check_unused` (`platypus-build build --check-unused`) lowers it too, so its error shows. |
 | M9-SHOT-01 | Unit | `progress-shots` waits longer for effects that settle slowly: 120 frames by default, 900 for `dark-room`, 360 for `godrays-lift` (before the godrays rule), 600 for every `fog*` and other `godrays-*` example (`tests/tools/shots/src/bin/progress_shots.rs`). |
@@ -2135,7 +2135,7 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-2916 | Integration | An unhandled rejection is reported once, after the microtask queue drained, as a level-4 console line with the error's `name: message`, and the program goes on. |
 | M9-TS-2917 | Integration | A rejection handled in the same drain is not reported; a `then` chain reports only its last promise. |
 | M9-TS-2918 | Integration | An exception escaping a `setTimeout` or `queueMicrotask` callback is reported and the other timers still run. |
-| M9-TS-2919 | Integration | Clear compile errors: `Promise.all` of promises of different types, top-level `await`, `Promise<Promise<T>>`, async generators, a generic promise of a type no `Promise<..>` names (alias). |
+| M9-TS-2919 | Integration | Clear compile errors: `Promise.all` of promises of different types, top-level `await`, `Promise<Promise<T>>`, async generators; a generic promise of a type no `Promise<..>` names (alias) compiles and runs since ts-lang merge-all. |
 | M9-TS-2600 | Unit | There is one host, `platypus-app` (`package::HOST`); a missing explicit `--host` is an error. |
 | M9-TS-3000 | Integration | `let mode: M = "a"; if (o.mode !== undefined) mode = o.mode;` (a union local assigned from an optional field; formerly a Cranelift panic) equals bun's (`platypus_ts_tests/tests/lang/unions.rs`, `bench/unions_cases.ts`, normal, GC stress, GC off). |
 | M9-TS-3001 | Integration | The same with `as M`, a `const` copy and `o.mode as M` equals bun's (`platypus_ts_tests/tests/lang/unions.rs`, `bench/unions_cases.ts`, normal, GC stress, GC off). |
@@ -2150,7 +2150,7 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3010 | Integration | `JSON.stringify` / `JSON.parse` of an optional member field and 200 objects under GC churn equal bun's (`platypus_ts_tests/tests/lang/unions.rs`, `bench/unions_cases.ts`, normal, GC stress, GC off). |
 | M9-TS-3011 | Integration | `switch` over an optional member field of a class, with `case undefined` equals bun's (`platypus_ts_tests/tests/lang/unions.rs`, `bench/unions_cases.ts`, normal, GC stress, GC off). |
 | M9-TS-3012 | Integration | A string literal outside the declared union (`const m: M = "c"`) is a compile error naming the literal and the members, with a line number (`platypus_ts_tests/tests/lang/unions.rs`, `bench/unions_cases.ts`, normal, GC stress, GC off). |
-| M9-TS-3013 | Integration | A conditional of two object shapes that can't unify is a compile error naming both shapes by their fields (`cannot unify { bottom: f64 } and { top: f64 }`), not by internal ids (`platypus_ts_tests/tests/lang/unions.rs`). |
+| M9-TS-3013 | Integration | A conditional of two object shapes is their union; a mismatch against it names both shapes by their fields (`number where { bottom: f64 } \| { top: f64 } is expected`), not by internal ids such as `Union#2` (`platypus_ts_tests/tests/lang/unions.rs`). |
 | M9-TS-3020 | Integration | `Array.from({ length: n }, f)` over numbers, strings, objects and booleans equals bun's (`platypus_ts_tests/tests/lang/arrays2.rs`, `bench/arrays2_cases.ts`, normal, GC stress, GC off). |
 | M9-TS-3021 | Integration | `Array.from(array | Set | map.keys() | map.values(), f)` equals bun's (`platypus_ts_tests/tests/lang/arrays2.rs`, `bench/arrays2_cases.ts`, normal, GC stress, GC off). |
 | M9-TS-3022 | Integration | `new Array<T>(n)`, `new Array(n).fill(x)` (element type from `x`), `.fill(..).map(..)` equal bun's (`platypus_ts_tests/tests/lang/arrays2.rs`, `bench/arrays2_cases.ts`, normal, GC stress, GC off). |
