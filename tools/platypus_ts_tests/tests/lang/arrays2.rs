@@ -45,14 +45,16 @@ bun_tests! {
     3031 spread_edge_cases "spread_edge_cases" "ar11_" 411000;
 }
 
-/// Runs `t()` of a program (not compared with bun: JavaScript makes holes where we throw).
+/// Runs `t()` of a program (not compared with bun: JavaScript makes a property where we throw).
 fn run_src(src: &str, prefix: &'static str, base: u32) -> String {
     run(src, prefix, base).unwrap_or_else(|e| panic!("{e}"))
 }
 
-// M9-TS-3032
+// M9-TS-3032. Since ts-lang ecf9c6f a store past the end grows the array (the slots between are
+// holes, read as `undefined`, joined as "" like JavaScript's); a negative or fractional index is
+// still a `RangeError` (ts-native's differences.md: JavaScript would make a property).
 #[test]
-fn writing_past_the_length_throws_a_range_error_and_keeps_the_array() {
+fn writing_past_the_length_grows_and_a_negative_or_fractional_index_throws() {
     let got = run_src(
         r#"function t(): string {
   const a = [1, 2, 3];
@@ -71,17 +73,18 @@ fn writing_past_the_length_throws_a_range_error_and_keeps_the_array() {
         "ar12_",
         412_000,
     );
-    assert_eq!(got, "RangeError,RangeError,RangeError|1234|4");
+    assert_eq!(got, "wrote,RangeError,RangeError|12349|6");
 }
 
-// M9-TS-3033
+// M9-TS-3033. A write past the length grows the array now (ts-lang ecf9c6f), so the message is
+// checked with a negative index.
 #[test]
-fn a_write_past_the_length_message_names_the_index() {
+fn a_negative_index_write_message_names_the_index() {
     let got = run_src(
         r#"function t(): string {
   const a: string[] = [];
   try {
-    a[2] = "x";
+    a[-2] = "x";
   } catch (e) {
     return (e as Error).message;
   }
@@ -90,7 +93,7 @@ fn a_write_past_the_length_message_names_the_index() {
         "ar13_",
         413_000,
     );
-    assert!(got.starts_with("array index 2 is beyond the end"), "{got}");
+    assert!(got.starts_with("array index -2 is "), "{got}");
 }
 
 // M9-TS-3034

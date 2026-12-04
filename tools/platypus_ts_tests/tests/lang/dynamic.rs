@@ -30,6 +30,10 @@ use std::path::Path;
 // a comment says "Reflections". ts-lang final-fixes d17951f has the field only where `.indices` is
 // read and the helpers only for the word `Reflect`: sim and typed are the hashes of before again,
 // arcade is new (15 KB smaller than before, without the Reflect helpers it never called).
+// ts-lang diffs-2 c51730f: sim and typed unchanged; arcade's IR differs (normalised for numbering)
+// only in the timer's uncaught handler (the runtime's report first, the line printed only when the
+// host does not take it), the prelude's URLSearchParams name iterator (two structs, three empty
+// unreached methods) and the struct numbers after them (425224 to 425416 bytes).
 // ts-lang 9f090ac (ec76f05) lowers the prelude's and the host's functions only as far as the
 // program reaches them: typed's own functions are the same, the error classes' and the regexp
 // classes' methods it never calls are empty (23112 to 20704 bytes); arcade carries only the host
