@@ -56,12 +56,16 @@ fn fnv(bytes: &[u8]) -> u64 {
 // ts-lang 9f090ac (ec76f05): the prelude's functions are lowered only as far as the program reaches
 // them, so the error classes' and the regexp classes' methods strings.ts never calls are empty:
 // 31096 to 29270 bytes. Its own functions are unchanged; sine.ts and classes.ts did not move.
+// ts-lang 584adaf (merged into node-99 as 7fec759): `s += x` on a local string appends in place
+// (`ts_rt_str_append_gc`, amortised linear) and the local is frozen where it is read
+// (`ts_rt_str_freeze`): strings.ts's `concat()` has three such lines, the only IR difference (29270
+// to 29369 bytes). sine.ts and classes.ts did not move.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
         ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 29270, 0x2966_b439_2022_71f9),
+        ("strings.ts", 29369, 0x7272_c139_535c_a4c5),
         ("classes.ts", 16454, 0x1848_33d6_b0ec_5144),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();

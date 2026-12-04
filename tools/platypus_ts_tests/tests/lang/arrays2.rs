@@ -77,7 +77,9 @@ fn writing_past_the_length_grows_and_a_negative_or_fractional_index_throws() {
 }
 
 // M9-TS-3033. A write past the length grows the array now (ts-lang ecf9c6f), so the message is
-// checked with a negative index.
+// checked with a negative index. Since ts-lang fecdd28 (a fractional index throws too) the message
+// says "cannot be written: an array holds its elements at whole indices from 0 ..." instead of
+// "is beyond the end of the array".
 #[test]
 fn a_negative_index_write_message_names_the_index() {
     let got = run_src(
@@ -93,7 +95,7 @@ fn a_negative_index_write_message_names_the_index() {
         "ar13_",
         413_000,
     );
-    assert!(got.starts_with("array index -2 is "), "{got}");
+    assert!(got.starts_with("array index -2 cannot be written: "), "{got}");
 }
 
 // M9-TS-3034
