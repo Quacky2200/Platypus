@@ -60,13 +60,17 @@ fn fnv(bytes: &[u8]) -> u64 {
 // (`ts_rt_str_append_gc`, amortised linear) and the local is frozen where it is read
 // (`ts_rt_str_freeze`): strings.ts's `concat()` has three such lines, the only IR difference (29270
 // to 29369 bytes). sine.ts and classes.ts did not move.
+// ts-lang 5f6a2b2 (round 8): a `number[]`'s `forEach` skips holes (the `(number | null)[]` null
+// word), one test per element before the inlined callback: classes.ts's `history.forEach` is its
+// only use, 16454 to 16502 bytes. With that test off the three files compile to the pins of
+// before, so nothing else in round 8 moved them. sine.ts and strings.ts did not move.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
         ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
         ("strings.ts", 29369, 0x7272_c139_535c_a4c5),
-        ("classes.ts", 16454, 0x1848_33d6_b0ec_5144),
+        ("classes.ts", 16502, 0x289e_af07_f7fd_debd),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");

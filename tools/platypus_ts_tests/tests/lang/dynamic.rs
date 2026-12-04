@@ -38,6 +38,10 @@ use std::path::Path;
 // program reaches them: typed's own functions are the same, the error classes' and the regexp
 // classes' methods it never calls are empty (23112 to 20704 bytes); arcade carries only the host
 // code it reaches (895152 to 425224 bytes). sim is unchanged.
+// ts-lang 5f6a2b2 (round 8): a `number[]`'s `forEach` skips holes (the `(number | null)[]` null
+// word), one test per element before the inlined callback: sim (`runs.forEach`) and typed
+// (`xs.forEach`) moved; arcade did not. With that test off every hash is the one of before, so
+// nothing else in round 8 moved them.
 fn fnv(bytes: &[u8]) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {

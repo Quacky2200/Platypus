@@ -95,11 +95,11 @@ export function getThrower(): unknown { return (m: string): void => { throw new 
     let add = get("getAdd");
     let r = call(add, &[box_number(4.0), box_number(2.0)]).unwrap();
     assert_eq!(as_number(r), Some(42.0));
-    // Missing arguments are `undefined`: a number parameter refuses it.
-    match call(add, &[box_number(1.0)]) {
-        Err(CallError::Thrown(e)) => assert!(is_object_word(e)),
-        other => panic!("{other:?}"),
-    }
+    // Missing arguments are `undefined`. The literal was written where `unknown` takes it, so it
+    // has a dynamic body its trampoline runs for an argument of another kind (ts-lang f55fa51):
+    // `1 * 10 + undefined` is NaN, as in JavaScript.
+    let r = call(add, &[box_number(1.0)]).unwrap();
+    assert!(as_number(r).is_some_and(f64::is_nan), "{r:#x}");
     let concat = get("getConcat");
     let s = unsafe { ts_rt::ts_rt_str_new(b"ab".as_ptr(), 2) } as u64;
     let r = call(concat, &[s, box_number(7.0)]).unwrap();
@@ -165,8 +165,11 @@ export function work(n: number): number {
 
 // M9-TS-3609: where calls through `any` differ from JavaScript on purpose (design section 6):
 // a typed array or map seen through `any` keeps its element type, so a write of another type is a
-// `TypeError`; a detached method keeps its `this`; a closure called with a wrong argument type
-// fails at its boundary (checked unboxing).
+// `TypeError`; a detached method keeps its `this`; a function value made elsewhere (a declared
+// function) called with a wrong argument type fails at its boundary (checked unboxing). A closure
+// literal written where `any` takes it is the exception since ts-lang f55fa51: it has a dynamic
+// body its trampoline runs for an argument of another kind, so `half("4")` is `"4" / 2`, as in
+// JavaScript.
 #[test]
 fn dynamic_calls_keep_typed_storage_and_check_their_arguments() {
     let got = crate::cases::run(
@@ -175,17 +178,20 @@ class C { n: number = 2; get(): number { return this.n; } }
 function tryIt(f: () => void): string {
   try { f(); return "ok"; } catch (e) { return (e as Error).name + ": " + (e as Error).message; }
 }
+function halve(x: number): number { return x / 2; }
 function t(): string {
   const nums: number[] = [1, 2];
   const xs: any = nums;
   const m: any = new Map<string, number>();
   const half: any = (x: number): number => x / 2;
+  const halved: any = halve;
   const c: any = new C();
   const out: string[] = [];
   out.push(tryIt(() => { xs.push(3); }));
   out.push(tryIt(() => { xs.push("a"); }));
   out.push(tryIt(() => { m.set("k", true); }));
   out.push(tryIt(() => { half("4"); }));
+  out.push(tryIt(() => { halved("4"); }));
   const g = c.get;
   out.push(String(g()) + " " + nums.length);
   return out.join("\n");
@@ -200,6 +206,7 @@ function t(): string {
         "ok\n\
          TypeError: expected a number (the array holds numbers), got string\n\
          TypeError: expected a number (the map holds numbers), got boolean\n\
+         ok\n\
          TypeError: expected a number, got string\n\
          2 3"
     );
