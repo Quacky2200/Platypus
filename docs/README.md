@@ -108,7 +108,10 @@ Worker pool: `platypus_jobs::init(threads_from_env())` in main.rs starts rayon's
 32). Animation (`PLATYPUS_ANIM_THREADS` sets the number of parts), rapier's solver (physics) and particles (from 4096 live
 ones, `particles::PARALLEL_PARTICLES`) run on it, with the same results as in turn. Texture and model loads run on it as
 `Background` tasks; their finished results are applied during `sync_native_render` (`WorldViews::finish_loads`, 64 MB of textures
-a frame). `Time.timeScale` scales the fixed ticks of step 1.
+a frame). `Time.timeScale` scales the fixed ticks of step 1. Skinning prep runs on it from 4096 bones a frame. With
+`Physics.asyncSimulation` (off; `PLATYPUS_ASYNC_PHYSICS=1`) the physics step runs on a worker one tick behind
+([physics-and-audio.md](physics-and-audio.md)). The main window is drawn on a render thread (`PLATYPUS_RENDER_THREAD=0` draws on
+the game thread; [world-rendering.md](world-rendering.md)).
 
 Key ideas to keep in mind:
 

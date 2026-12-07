@@ -440,6 +440,11 @@ steering lock at speed. `Vehicle.create` needs the body made, which the next phy
 - `Time.timeScale` scales the fixed-tick clock (fewer ticks in slow motion, none at 0), not the step size (`M11-JOB-06`).
 - **Worker pool.** `platypus_physics` enables rapier's `parallel` feature, so the broad phase, narrow phase and island solving
   run on the engine's worker pool (`platypus_jobs`, see [README.md](README.md#the-frame-pipeline)). Poses and contact order are the
-  same every run (`M11-JOB-05`); about 1.5x on 4 threads for 384 boxes. There is no one-tick-behind async mode: it would add
-  latency and make raycasts disagree with transforms. `examples/threads` measures it (`PLATYPUS_JOBS` sets the pool size).
+  same every run (`M11-JOB-05`); about 1.5x on 4 threads for 384 boxes. `examples/threads` measures it (`PLATYPUS_JOBS` sets the pool size).
+- **Async simulation** (`Physics.asyncSimulation`, off by default; `PLATYPUS_ASYNC_PHYSICS=1` starts it on, for comparisons;
+  `platypus_physics_api/src/asynchronous.rs`). The fixed tick's step runs on a pool worker: the world is moved out of the state
+  and an empty one stands in. It comes back before the next fixed tick, or at the first physics call (`st()` finishes it), so
+  queries and writes never disagree with the world they see. Objects and the drawn frame show the last finished step, one tick behind.
+  Contact hooks run before the next `onFixedUpdate`. A script's move of a body's object while the step runs wins over the step's pose.
+  Poses are the same as stepping in turn. `examples/threads`: 10.6-11.1 ms a frame to 9.3-9.5 ms.
 - `PolygonCollider2D` is convex: a concave outline becomes the hull of its points.

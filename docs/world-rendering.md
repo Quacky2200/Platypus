@@ -195,7 +195,18 @@ the bone's world matrix times its inverse bind pose, kept by `WorldViews`' bone 
 ([animation-3d.md](animation-3d.md#skinned-meshes) has the script side). The list is an `Arc<Vec<Mat4>>`
 shared by every view; a skeleton's run is worked out again only when one of its bones moved since it was
 built (`Scene::moved_since`: `update_world` moves `Scene::epoch` on, a move stamps the object and all below
-it, `M5-OBJ-11`), so a culled crowd costs one check per bone (`M5-CUL-07`).
+it, `M5-OBJ-11`), so a culled crowd costs one check per bone (`M5-CUL-07`). From 4096 bones a frame, the check for moved bones
+runs in parallel on the job pool and the stale runs' matrices are worked out on it too, each run into its own slice of the list
+(the 1,000-figure crowd's bone work went from 3.3-4.4 to 1.6-1.9 ms a frame). `PLATYPUS_WORLD_TIMES` shows it as `v: bones`.
+
+**Render thread.** The main window is drawn on a long-lived `platypus-render` thread (`platypus_app/src/render_thread.rs`).
+`Gfx` keeps the gpu, the window and the last size; the surface, `UiRenderer` and `LazyWorld` (together `Drawn`) live in a
+`RenderSlot`. Each frame the game thread syncs the registries and builds owned data (views, panel textures, the draw list with the
+FPS overlay), then hands the renderers and a job to the thread, which encodes, submits and presents while the next frame's scripts
+run. `RenderSlot::get()` waits for that frame and takes the renderers back at first use: uploads, panels, resizes, screenshots and
+secondary windows. Animation culling hears what a frame saw one frame later. A panic on the render thread resumes on the game thread.
+On by default; `PLATYPUS_RENDER_THREAD=0` draws on the game thread. Windowless benches: crowd 40-54 to 31-32 ms a frame,
+threads 10.9 to 9.1 ms, draw-calls (100k blocks) 17.5 to 14.5 ms.
 
 - The main pass has four extra pipelines (`skinned`: opaque or see-through, one- or two-sided) using
   `vs_mesh_skinned` with the normal `fs_mesh`. Bone matrices go in a storage buffer (binding 4 of the
