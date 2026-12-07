@@ -926,6 +926,17 @@ object with the matching mesh and collider.
   batches, each with room for its list. The cull shader picks the level for each entry from the slot's `error`, `levels`
   and `more`, appends it to that level's list, and the args pass writes the level's `first_index`: one indirect draw per
   level. Shadow jobs pick by the camera, not the light. `PLATYPUS_MESH_LODS=0` turns the levels off (`M11-LOD-01..04`).
+  A script mesh goes up at once without levels; `world_view.rs` (`lod_jobs`, `take_made_lods`) makes the levels of
+  `Mesh.generateLods` on the worker pool and swaps the mesh in again with them, unless a later mesh op replaced it or it
+  was removed (`M11-LOD-05`). Screenshot, bench and headless runs make them in turn, so frames repeat.
+  Between generated levels the switch is dithered. Within `mesh_lod::FADE_BAND` (0.25 of the allowed error) before a
+  level's switch, the instance draws at both levels with complementary screen-space dither. The GPU cull
+  (`gpu_cull.wgsl`) and the CPU pack (`LodPick::pick`) both list it twice, with the fade in the top 9 bits of its
+  `mesh_index` entry (`mesh_lod::faded_index`); `world.wgsl` `index_at` masks the record index and `MeshOut.fade` carries
+  the fade to the fragment stage, which drops the pixel by the dither. Shadow maps don't fade (`M11-LOD-06`).
+  `MeshRenderer.lodBias` (default 1, multiplies the size used to pick) and `forceLodLevel` (default -1: none) are
+  carried in `MeshInstance::lod_bias` / `lod_level` and, for the GPU cull, in bits 9 to 19 of the shared entries' place
+  flags (`mesh_lod::flag_bits`).
   `examples/mesh-lods` (`--rocks`, `--lods`, `--detail`): 3000 rocks of 25,600 triangles take 28.6 ms a frame without
   levels and 2.6 ms with them (12000: 98.2 and 6.7 ms; RTX 4050 Laptop, 1280x720, `--bench`).
 - **Compute skinning** (`world/skinning.rs` `ComputeSkin`, `world/skin.wgsl`; opt-in). By default each pass skins in its

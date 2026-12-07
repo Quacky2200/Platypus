@@ -823,7 +823,9 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   now flip the texture v coordinate on upload (Unity's bottom-up, as `js/engine`'s `Mesh.set` does). `Random.pick(list)`.
   `mesh.generateLods(levels)` (0..6, `lodLevels` reads it back) has the host make simpler levels of the mesh (none under 256
   triangles); renderers far away draw a coarser one by themselves, judged by screen error and scaled by
-  `QualitySettings.lodBias` as `LODGroup` is (`docs/world-rendering.md`, "Mesh LODs").
+  `QualitySettings.lodBias` as `LODGroup` is (`docs/world-rendering.md`, "Mesh LODs"). The mesh draws at once; its levels
+  are made on the worker pool and swapped in, and levels cross-fade with a dither. `MeshRenderer.lodBias` (default 1)
+  scales the size used to pick and `forceLodLevel` (default -1) draws one level.
 - **Compiler**: an optional object-typed option (`new GameObject(name, { rotation })` with `rotation?: Quaternion`) is skipped when
   missing; `x === false` on an optional boolean is false for a missing value; a typed array is copied where the engine takes
   `number[]`.
