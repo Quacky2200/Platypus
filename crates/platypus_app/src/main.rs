@@ -1158,8 +1158,26 @@ impl App {
         }
     }
 
+    /// Pictures of the screen for save slots saved this frame (`SaveGame.screenshots`,
+    /// `M11-SAV-04`): the frame drawn again offscreen, shrunk to 320 wide.
+    fn save_slot_pictures(&mut self) {
+        for path in platypus_scenes::save_game::take_screenshot_requests() {
+            let shrunk = self.save_screenshot(&path).and_then(|()| {
+                let img = image::open(&path)?;
+                let h = (img.height() * 320 / img.width().max(1)).max(1);
+                img.resize(320, h, image::imageops::FilterType::Triangle)
+                    .save(&path)?;
+                Ok(())
+            });
+            if let Err(e) = shrunk {
+                tracing::warn!("save slot picture {}: {e}", path.display());
+            }
+        }
+    }
+
     fn count_frame(&mut self) {
         self.frames += 1;
+        self.save_slot_pictures();
         // `PLATYPUS_RELOAD_AT_FRAME=N`: a screenshot run reloads its scripts after frame N,
         // to check hot reload without a window.
         if self.screenshot.is_some()

@@ -464,6 +464,55 @@ pub(crate) fn load_objects(
     made
 }
 
+/// Sets the properties of `object`'s own components from object data `d` (a changed data asset
+/// file), keeping the components: each component of `d` goes to the existing one of its kind in
+/// the same place among that kind's (`M11-DAT-04`). No hooks run; children and new or removed
+/// components are left alone. How many components took values.
+pub(crate) fn reload_components(
+    object: ObjectId,
+    d: &Value,
+    assets: Option<&Map<String, Value>>,
+) -> usize {
+    let loader = Loader {
+        assets: assets.cloned().unwrap_or_default(),
+        asset_cache: RefCell::new(HashMap::new()),
+        things: HashMap::new(),
+        pending: Vec::new(),
+        woken: Vec::new(),
+        disabled: Vec::new(),
+        opaque: Vec::new(),
+    };
+    let have = components_of(object.to_raw());
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut set = 0;
+    for c in d
+        .get("components")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let ty = c.get("type").and_then(Value::as_str).unwrap_or_default();
+        let nth = seen.entry(ty).or_default();
+        let found = have.iter().filter(|(k, _)| k.name == ty).nth(*nth);
+        *nth += 1;
+        let Some((kind, handle)) = found else {
+            continue;
+        };
+        let props: Map<String, Value> = c
+            .get("properties")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| (k.clone(), loader.resolve(v)))
+            .collect();
+        for w in (kind.load)(*handle, &props) {
+            warn(format!("{}: {w}", kind.name));
+        }
+        set += 1;
+    }
+    set
+}
+
 struct Loader {
     /// The file's `assets` table, and the handle each entry became (one per entry).
     assets: Map<String, Value>,

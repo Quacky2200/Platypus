@@ -3976,16 +3976,27 @@ declare namespace Rolloff :: function name(index: number): Rolloff;
 declare namespace Rolloff :: function parse(name: string): number;
 declare namespace SaveGame
 declare namespace SaveGame :: const data: string;
+declare namespace SaveGame :: function cloudAvailable(): boolean;
 declare namespace SaveGame :: function exists(slot: string): boolean;
+declare namespace SaveGame :: function isPersistent(object: GameObject): boolean;
 declare namespace SaveGame :: function load(slot: string): boolean;
 declare namespace SaveGame :: function loadText(text: string): boolean;
+declare namespace SaveGame :: function persist(object: GameObject, keep?: boolean): void;
+declare namespace SaveGame :: function persist(object: GameObject, options?: { keep?: boolean }): void;
+declare namespace SaveGame :: function playTimeOf(slot: string): number;
 declare namespace SaveGame :: function read(slot: string): string;
 declare namespace SaveGame :: function save(slot: string, data?: string): boolean;
 declare namespace SaveGame :: function save(slot: string, options?: { data?: string }): boolean;
 declare namespace SaveGame :: function saveData(slot: string, data: string): boolean;
+declare namespace SaveGame :: function saveObjects(slot: string, data?: string): boolean;
+declare namespace SaveGame :: function saveObjects(slot: string, options?: { data?: string }): boolean;
 declare namespace SaveGame :: function savedAt(slot: string): number;
+declare namespace SaveGame :: function screenshotOf(slot: string): string;
 declare namespace SaveGame :: function slots(): string[];
 declare namespace SaveGame :: function versionOf(slot: string): number;
+declare namespace SaveGame :: let cloud: boolean;
+declare namespace SaveGame :: let playTime: number;
+declare namespace SaveGame :: let screenshots: boolean;
 declare namespace SaveGame :: let version: number;
 declare namespace Scene
 declare namespace Scene :: function active(object: GameObject): boolean;

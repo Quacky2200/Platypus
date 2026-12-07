@@ -5090,6 +5090,7 @@ dependencies = [
 name = "platypus_scenes"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "glam 0.34.1",
  "platypus_animation",
  "platypus_engine_api",

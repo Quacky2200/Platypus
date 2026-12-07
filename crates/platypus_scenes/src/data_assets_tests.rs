@@ -134,6 +134,83 @@ fn a_data_asset_referring_to_another_loads_it_first_and_saves_the_reference_by_p
     );
 }
 
+const LENS: &str = r#"{"format":"platypus.prefab","version":1,"name":"Lens","root":
+  {"id":1,"name":"Lens","components":[{"id":2,"type":"Camera","properties":{"fieldOfView":12}}]}}"#;
+
+// M11-DAT-04
+#[test]
+fn a_data_asset_by_guid_reloads_in_place_and_survives_a_save_and_restore() {
+    use platypus_engine_api::assets::{AssetEntry, set_assets};
+    manager::reset();
+    crate::ensure_kinds();
+    let mut scene = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    set_assets(vec![AssetEntry {
+        path: "data/lens.json".into(),
+        guid: "0123abcd".into(),
+        importer_json: "{}".into(),
+    }]);
+    // By GUID or by path: one data asset.
+    let lens = data_assets::load_text("guid:0123abcd", LENS).unwrap();
+    assert_eq!(data_assets::get("data/lens.json"), Some(lens));
+    assert_eq!(data_assets::get("guid:0123abcd"), Some(lens));
+    assert_eq!(data_assets::loaded(), ["data/lens.json"]);
+    let camera = crate::data::components_of(lens.to_raw())[0].1;
+    // Its file can be written although the object is flagged don't-save.
+    let text = data_assets::file_json(lens).unwrap().to_string();
+    assert!(text.contains(r#""fieldOfView":12"#), "{text}");
+    // A changed file: the same object and component take the new values.
+    let changed = LENS.replace("12", "30");
+    assert_eq!(
+        data_assets::reload_text("data/lens.json", &changed),
+        Ok(true)
+    );
+    assert_eq!(data_assets::get("data/lens.json"), Some(lens));
+    assert_eq!(crate::data::components_of(lens.to_raw())[0].1, camera);
+    let text = data_assets::file_json(lens).unwrap().to_string();
+    assert!(text.contains(r#""fieldOfView":30"#), "{text}");
+    assert_eq!(data_assets::reload_text("data/none.json", LENS), Ok(false));
+    // A script hot reload: saved, forgotten, brought back with the new values.
+    let saved = data_assets::save_all();
+    manager::reset();
+    assert_eq!(data_assets::get("data/lens.json"), None);
+    assert!(data_assets::restore_all(&saved).is_empty());
+    let back = data_assets::get("data/lens.json").unwrap();
+    let text = data_assets::file_json(back).unwrap().to_string();
+    assert!(text.contains(r#""fieldOfView":30"#), "{text}");
+}
+
+// M11-DAT-05
+#[test]
+fn a_scene_file_waits_for_the_data_assets_it_names() {
+    manager::reset();
+    crate::ensure_kinds();
+    let mut scene = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    let id = manager::request_load("levels/spy.scene", false);
+    let level: serde_json::Value = serde_json::from_str(
+        r#"{"format":"platypus.scene","version":1,"name":"Level","objects":[{"id":1,"name":"Spy",
+          "components":[{"id":2,"type":"Watcher","properties":{"eye":{"$data":"data/lens.json"}}}]}]}"#,
+    )
+    .unwrap();
+    assert_eq!(manager::finish_load_data(id, level), Ok(0), "waiting");
+    assert!(crate::data::sc(|s| s.find("Spy")).flatten().is_none());
+    let lens_request = manager::take_prefab_requests();
+    assert_eq!(lens_request[0].1, "data/lens.json");
+    manager::finish_prefab(lens_request[0].0, Ok(LENS)).unwrap();
+    // Built once the lens is in: its reference resolved, no warning.
+    let spy = crate::data::sc(|s| s.find("Spy")).flatten().unwrap();
+    let camera =
+        crate::data::components_of(data_assets::get("data/lens.json").unwrap().to_raw())[0].1;
+    let eye = crate::data::opaque_components(spy)[0].data["properties"]["eye"].clone();
+    assert_eq!(eye, platypus_kinds::component_ref("Camera", camera));
+    assert!(
+        !crate::data::take_warnings()
+            .iter()
+            .any(|w| w.contains("not loaded"))
+    );
+}
+
 // M11-DAT-02
 #[test]
 fn loads_read_the_file_once_and_share_the_object() {

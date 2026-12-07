@@ -454,8 +454,13 @@ pub fn load_scene(text: &str, additive: bool) -> Result<u32, String> {
 /// As [`load_scene`], remembering the file the text came from before the listeners run (they
 /// match a `loadSceneAsync` by `path`).
 fn load_scene_from(text: &str, additive: bool, path: Option<String>) -> Result<u32, String> {
-    sync();
     let data: Value = serde_json::from_str(text).map_err(|e| format!("not a scene: {e}"))?;
+    load_scene_data(data, additive, path)
+}
+
+/// As [`load_scene_from`], from data already parsed (a worker parsed the file, `M11-ASY-12`).
+fn load_scene_data(mut data: Value, additive: bool, path: Option<String>) -> Result<u32, String> {
+    sync();
     // `iron.scene`: files saved before the rename to Platypus.
     if !matches!(
         data.get("format").and_then(Value::as_str),
@@ -486,11 +491,11 @@ fn load_scene_from(text: &str, additive: bool, path: Option<String>) -> Result<u
     for o in old {
         unload(o);
     }
-    let objects = data
-        .get("objects")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    // Taken, not copied: the data is ours.
+    let objects = match data.get_mut("objects").map(Value::take) {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
     let assets = data.get("assets").and_then(Value::as_object);
     load_objects(&objects, None, handle, assets);
     if !additive {
@@ -595,15 +600,29 @@ pub fn take_prefab_requests() -> Vec<(u64, String)> {
 /// The host read the file of a prefab request (`text`), or could not (`Err`): the listeners hear
 /// the prefab or the failure.
 pub fn finish_prefab(id: u64, text: Result<&str, &str>) -> Result<u32, String> {
+    finish_prefab_with(id, |path| {
+        text.map_err(str::to_owned)
+            .and_then(|t| prefab_from_data(t, Some(path)))
+    })
+}
+
+/// As [`finish_prefab`], with the file already parsed (on the worker that read it).
+pub fn finish_prefab_data(id: u64, data: Result<Value, String>) -> Result<u32, String> {
+    finish_prefab_with(id, |path| {
+        data.and_then(|d| prefab_from_value(d, Some(path)))
+    })
+}
+
+fn finish_prefab_with(
+    id: u64,
+    build: impl FnOnce(&str) -> Result<u32, String>,
+) -> Result<u32, String> {
     let path = st(|s| {
         let i = s.prefab_requests.iter().position(|r| r.0 == id)?;
         Some(s.prefab_requests.remove(i).1)
     })
     .ok_or_else(|| format!("no prefab request {id}"))?;
-    let result = match text
-        .map_err(str::to_owned)
-        .and_then(|t| prefab_from_data(t, Some(&path)))
-    {
+    let result = match build(&path) {
         Ok(prefab) => {
             st(|s| {
                 s.push(SceneEvent::PrefabLoaded {
@@ -652,13 +671,44 @@ fn fail(path: &str, error: &str) {
 
 /// The host read the file of a request: the scene loads (the new scene's handle).
 pub fn finish_load(id: u64, text: &str) -> Result<u32, String> {
+    finish_load_with(id, |additive, path| {
+        load_scene_from(text, additive, Some(path))
+    })
+}
+
+/// As [`finish_load`], with the file already parsed (on the worker that read it), so the game
+/// thread only builds the objects. A scene naming data assets that aren't loaded loads them
+/// first and is built when they are (`M11-DAT-05`); it gives 0 meanwhile, and errors then go to
+/// the load's promise, `onLoadFailed` and the warnings.
+pub fn finish_load_data(id: u64, data: Value) -> Result<u32, String> {
+    let missing = crate::data_assets::missing(&data);
+    if missing.is_empty() {
+        return finish_load_with(id, |additive, path| {
+            load_scene_data(data, additive, Some(path))
+        });
+    }
+    crate::data_assets::when_loaded(missing, move || {
+        let built = finish_load_with(id, |additive, path| {
+            load_scene_data(data, additive, Some(path))
+        });
+        if let Err(e) = built {
+            warn(e);
+        }
+    });
+    Ok(0)
+}
+
+fn finish_load_with(
+    id: u64,
+    build: impl FnOnce(bool, String) -> Result<u32, String>,
+) -> Result<u32, String> {
     let (path, additive) = st(|s| {
         let i = s.requests.iter().position(|r| r.0 == id)?;
         let r = s.requests.remove(i);
         Some((r.1, r.2))
     })
     .ok_or_else(|| format!("no load request {id}"))?;
-    let result = load_scene_from(text, additive, Some(path.clone()));
+    let result = build(additive, path.clone());
     if let Err(e) = &result {
         fail(&path, e);
     }
@@ -770,6 +820,11 @@ pub fn prefab_file_json(object: ObjectId) -> Option<Value> {
 /// A prefab from saved data (`prefab_json`'s output).
 pub fn prefab_from_data(text: &str, src: Option<&str>) -> Result<u32, String> {
     let d: Value = serde_json::from_str(text).map_err(|e| format!("not prefab data: {e}"))?;
+    prefab_from_value(d, src)
+}
+
+/// As [`prefab_from_data`], from data already parsed.
+pub fn prefab_from_value(mut d: Value, src: Option<&str>) -> Result<u32, String> {
     let format = d.get("format").and_then(Value::as_str);
     if !matches!(format, Some("platypus.prefab" | "iron.prefab")) || d.get("root").is_none() {
         return Err("not prefab data".into());
@@ -779,12 +834,17 @@ pub fn prefab_from_data(text: &str, src: Option<&str>) -> Result<u32, String> {
         .and_then(Value::as_str)
         .unwrap_or("Prefab")
         .to_owned();
+    let root = d["root"].take();
+    let assets = match d.get_mut("assets").map(Value::take) {
+        Some(Value::Object(a)) => Some(a),
+        _ => None,
+    };
     Ok(st(|s| {
         s.prefabs.push(Prefab {
             name,
-            root: d["root"].clone(),
+            root,
             src: src.map(str::to_owned),
-            assets: d.get("assets").and_then(Value::as_object).cloned(),
+            assets,
         });
         s.prefabs.len() as u32
     }))

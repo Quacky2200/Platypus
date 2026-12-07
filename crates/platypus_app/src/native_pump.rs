@@ -51,9 +51,25 @@ impl App {
             return;
         };
         let (keys, textures) = (keys.to_vec(), textures.to_vec());
+        let root = n.root().map(std::path::Path::to_path_buf);
         n.with_scene(&mut self.scene.scene, &mut self.ui, move || {
             for (id, w, h) in textures {
                 platypus_render_api::texture_loaded(platypus_render_api::TextureRef(id), w, h);
+            }
+            // Data asset files: the loaded objects take the new values (`M11-DAT-04`).
+            if let Some(root) = &root {
+                for key in &keys {
+                    if platypus_scenes::data_assets::get(key).is_none() {
+                        continue;
+                    }
+                    let reloaded = platypus_core::read_asset_string(root, key)
+                        .map_err(|e| e.to_string())
+                        .and_then(|t| platypus_scenes::data_assets::reload_text(key, &t));
+                    match reloaded {
+                        Ok(_) => tracing::info!("reloaded {key}"),
+                        Err(e) => tracing::warn!(target: "assets", "{e}"),
+                    }
+                }
             }
             platypus_engine_api::assets::changed(keys);
         });

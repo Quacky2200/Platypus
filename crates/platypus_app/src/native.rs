@@ -238,6 +238,8 @@ pub struct Native {
 /// What a hot reload puts back after the new program's startup finishes.
 struct DeferredReload {
     saved: Vec<String>,
+    /// The data assets, as (path, file text): scenes leave them out.
+    data: Vec<(String, String)>,
     active: usize,
     old_classes: Vec<&'static str>,
 }
@@ -457,9 +459,9 @@ impl Native {
             &platypus_scenes::take_prefab_requests(),
             crate::world_view::loads::blocking() || self.wait_files,
         );
-        for (id, path, text) in scenes {
-            let result = match text {
-                Ok(text) => platypus_scenes::finish_load(id, &text),
+        for (id, path, data) in scenes {
+            let result = match data {
+                Ok(data) => platypus_scenes::finish_load_data(id, data),
                 Err(e) => {
                     // Drops the request; `loadSceneAsync` rejects.
                     platypus_scenes::fail_load(id, &e);
@@ -473,12 +475,8 @@ impl Native {
                 tracing::warn!(target: "script", "scene `{path}`: {w}");
             }
         }
-        for (id, path, text) in prefabs {
-            let result = match &text {
-                Ok(text) => platypus_scenes::finish_prefab(id, Ok(text)),
-                Err(e) => platypus_scenes::finish_prefab(id, Err(e)),
-            };
-            if let Err(e) = result {
+        for (id, path, data) in prefabs {
+            if let Err(e) = platypus_scenes::finish_prefab_data(id, data) {
                 tracing::error!(target: "script", "loading prefab `{path}`: {e}");
             }
         }
@@ -487,6 +485,10 @@ impl Native {
     /// The game folder, for scene files.
     pub fn set_root(&mut self, root: &Path) {
         self.root = Some(root.to_path_buf());
+    }
+
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
     }
 
     /// Reads scene and prefab files in the tick that asks for them (tests).
@@ -809,6 +811,7 @@ impl Native {
             saved,
             active,
             old_classes,
+            data,
         } = d;
         if !saved.is_empty() {
             let mut gone = Vec::new();
@@ -818,6 +821,10 @@ impl Native {
             let _scope = platypus_scene::api::enter(scene);
             {
                 self.objects_destroyed(&gone);
+                // Data assets first: the scenes' references to them resolve as they load.
+                for (path, e) in platypus_scenes::data_assets::restore_all(&data) {
+                    tracing::error!(target: "script", "reload: restoring data asset {path}: {e}");
+                }
                 let mut handles = Vec::new();
                 for (i, text) in saved.iter().enumerate() {
                     match platypus_scenes::load_scene(text, i > 0) {
@@ -867,7 +874,7 @@ impl Native {
             .into_iter()
             .map(|(c, _)| c)
             .collect();
-        let (saved, active) = {
+        let (saved, active, data) = {
             let _scope = platypus_scene::api::enter(scene);
             let n = platypus_scenes::scene_count();
             let saved: Vec<String> = (0..n)
@@ -875,7 +882,9 @@ impl Native {
                 .collect();
             let active =
                 (0..n).position(|i| platypus_scenes::scene_at(i) == platypus_scenes::active());
-            (saved, active.unwrap_or(0))
+            // Kept across the reload (`M11-DAT-04`): `platypus_scenes::reset` forgets them.
+            let data = platypus_scenes::data_assets::save_all();
+            (saved, active.unwrap_or(0), data)
         };
         // The old code's window listeners go; windows with a key stay for the new code to claim.
         self.reload_closes = platypus_engine_api::window::reload_begin()
@@ -935,6 +944,7 @@ impl Native {
             saved,
             active,
             old_classes,
+            data,
         };
         if matches!(startup_state(), StartupState::Done) {
             self.started = true;

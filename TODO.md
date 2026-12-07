@@ -2257,7 +2257,9 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
 - [x] Scenes and prefabs: their files read on the worker pool (`platypus_app/src/scene_files.rs`; `loadSceneAsync`,
   `Prefab.load`, `DataAssets.load`, the start scene), built on the game thread once read; scenes finish in request order,
   prefabs as they come; screenshot / bench / headless runs wait for each read (`M11-ASY-11`)
-- [ ] Scene files parsed off the game thread too (the JSON parse of a large scene still runs where it is built)
+- [x] Scene files parsed off the game thread too: the worker that reads a scene or prefab file parses its JSON
+  (`scene_files.rs`, `finish_load_data` / `finish_prefab_data`), and the game thread takes the objects out of the
+  parsed data instead of copying them (`M11-ASY-12`)
 - [x] Placeholder while loading: a flat texel (grey for colours, a flat normal for data), not over a texture already loaded
 - [x] Texture streaming (`platypus_render/src/world/streaming.rs`, `QualitySettings.streamingMipmapsActive`,
   `streamingMipmapsMemoryBudget`, `streamingMipBias`): textures loaded with it on keep on the GPU only the mip levels
@@ -2286,15 +2288,16 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   hidden, switched-off holder kept across scene loads (`onAwake` runs, no update hooks), and resolves with the same object
   every time (`getComponent(Weapon)` is the typed data); `get`, `fromJSON`, `unload`, `loaded`, `toJSON(object)`
   (`M11-DAT-01..02`)
-- [ ] Data assets by GUID (`Assets.guidToPath`), hot reload of a changed file into the same component, kept across script
-  hot reload (the state restore currently brings the objects back but not the path cache)
+- [x] Data assets by GUID (`DataAssets.load("guid:..")`, kept under the file's path), hot reload of a changed file into
+  the same object and components (`reload_components`: values only, no hooks), kept across script hot reload
+  (`data_assets::save_all` before the reset, `restore_all` before the scenes come back) (`M11-DAT-04`)
 - [x] References to textures, materials and meshes inside data assets (the prefab file's `assets` table)
 - [x] References to other data assets (`{ "$data": path }`, `"object": true` for the object): a data asset's file pulls in
   the ones it names before it is placed (each read once; a cycle stays null), scene files resolve them from the loaded
   ones, and saving writes a reference to a loaded data asset back as `$data`; `examples/data-assets` enemy kinds name
   the weapon they are weak to (`M11-DAT-03`)
-- [ ] Scene files that wait for the data assets they name (a scene loaded before them gets nulls and a warning), and
-  `DataAssets.toJSON` of a loaded data asset (its object is flagged don't-save, so it gives "")
+- [x] Scene files that wait for the data assets they name (`loadSceneAsync` / streaming: loaded first, then the scene
+  is built; `M11-DAT-05`), and `DataAssets.toJSON` of a loaded data asset (the don't-save flag lifted while it writes)
 - [x] Save games (`SaveGame`, `platypus_scenes/src/save_game.rs`): named slots (files in the player data folder's
   `saves/`, written through a temporary file; in memory for tests and runs without prefs), a versioned
   `platypus.save` document (`SaveGame.version`, `versionOf`, `savedAt`; migrations by the game through `read` and
@@ -2302,8 +2305,10 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   string back in `SaveGame.data` (`M11-SAV-01..02`)
 - [x] `examples/save-game`: a garden of gems; three slots holding the scene (player, score, gems left) and the play time
   as data, a new game, and slot 3 seeded as a version 1 save that loads through a migration (`read`, `loadText`)
-- [ ] Save games, later: chosen objects only (a `persist` flag or list rather than whole scenes), screenshots and
-  play time in a slot's header, cloud saves (Steam Remote Storage)
+- [x] Save games, more: chosen objects only (`SaveGame.persist(object)`, `saveObjects`: loading replaces the
+  persistent objects), `playTime` in every save's header (`playTimeOf`), a picture of the screen beside a slot
+  (`screenshots`, taken by the host from the next frame at 320 wide, `screenshotOf` as a data URL), cloud saves
+  (`cloud`: Steam Remote Storage, or a host's `SlotStore`; the copy saved last wins) (`M11-SAV-03..05`)
 - [x] `examples/data-assets`: weapons and enemies defined in `data/*.json`, loaded once and shared; F5 / F9 save and
   load the arena as JSON (`SaveGame.saveData`)
 

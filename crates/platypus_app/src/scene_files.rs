@@ -7,15 +7,19 @@
 //! order they were asked for, so two single-mode loads end on the later one whatever the disk
 //! did; prefabs finish as they come. Screenshot, bench and headless runs wait for every read
 //! (`world_view::loads::blocking`), so a run gives the same frames every time.
+//!
+//! The worker parses the JSON too (`M11-ASY-12`): a large scene's parse doesn't stall the frame
+//! that builds it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use platypus_jobs::Background;
+use serde_json::Value;
 
-type Text = Result<String, String>;
+type Text = Result<Value, String>;
 
-/// A request and the file's text: (request id, path, text).
+/// A request and the file's parsed data: (request id, path, data).
 pub type Read = (u64, String, Text);
 
 #[derive(Default)]
@@ -42,9 +46,13 @@ impl SceneFiles {
         let asked: HashSet<u64> = scenes.iter().chain(prefabs).map(|r| r.0).collect();
         self.started.retain(|id| asked.contains(id));
         self.done.retain(|id, _| asked.contains(id));
-        for (id, path) in scenes.iter().chain(prefabs) {
+        let kinds = scenes
+            .iter()
+            .map(|r| (r, "a scene"))
+            .chain(prefabs.iter().map(|r| (r, "prefab data")));
+        for ((id, path), what) in kinds {
             if self.started.insert(*id) {
-                self.start(*id, root.map(Path::to_path_buf), path.clone());
+                self.start(*id, root.map(Path::to_path_buf), path.clone(), what);
             }
         }
         let finished = if wait {
@@ -76,7 +84,9 @@ impl SceneFiles {
         (scene_reads, prefab_reads)
     }
 
-    fn start(&mut self, id: u64, root: Option<PathBuf>, path: String) {
+    /// `what` names the file in a parse error ("not a scene: ..."), as the game thread's own
+    /// parse would.
+    fn start(&mut self, id: u64, root: Option<PathBuf>, path: String, what: &'static str) {
         // The asset file system may be this thread's own (a test's): the worker uses it too.
         let fs = platypus_core::asset_fs();
         self.tasks.spawn(move || {
@@ -84,10 +94,13 @@ impl SceneFiles {
                 return (id, Err("no asset folder".to_string()));
             };
             let read = || platypus_core::read_asset_string(&root, &path);
-            let text = fs
+            let data = fs
                 .map_or_else(read, |fs| platypus_core::with_asset_fs(fs, read))
-                .map_err(|e| e.to_string());
-            (id, text)
+                .map_err(|e| e.to_string())
+                .and_then(|text| {
+                    serde_json::from_str(&text).map_err(|e| format!("not {what}: {e}"))
+                });
+            (id, data)
         });
     }
 }
@@ -96,19 +109,38 @@ impl SceneFiles {
 mod tests {
     use super::*;
 
-    fn folder() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("platypus-scene-files-{}", std::process::id()));
+    fn folder(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("platypus-scene-files-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.scene"), "A").unwrap();
-        std::fs::write(dir.join("b.scene"), "B").unwrap();
-        std::fs::write(dir.join("p.prefab"), "P").unwrap();
+        std::fs::write(dir.join("a.scene"), r#""A""#).unwrap();
+        std::fs::write(dir.join("b.scene"), r#""B""#).unwrap();
+        std::fs::write(dir.join("p.prefab"), r#""P""#).unwrap();
+        std::fs::write(dir.join("bad.scene"), "{ not json").unwrap();
         dir
+    }
+
+    fn s(v: &str) -> Text {
+        Ok(Value::String(v.into()))
+    }
+
+    // M11-ASY-12
+    #[test]
+    fn scene_files_are_parsed_on_the_worker_and_a_bad_one_fails_in_its_turn() {
+        let dir = folder("parse");
+        let mut files = SceneFiles::default();
+        let scenes = vec![(1, "bad.scene".to_string()), (2, "a.scene".to_string())];
+        let (got, _) = files.poll(Some(&dir), &scenes, &[], true);
+        let e = got[0].2.as_ref().unwrap_err();
+        assert!(e.starts_with("not a scene: "), "{e}");
+        assert_eq!(got[1].2, s("A"), "parsed, not text");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // M11-ASY-11
     #[test]
     fn scene_files_come_back_in_request_order_and_each_is_read_once() {
-        let dir = folder();
+        let dir = folder("order");
         let mut files = SceneFiles::default();
         let scenes = vec![
             (1, "a.scene".to_string()),
@@ -117,13 +149,12 @@ mod tests {
         ];
         let prefabs = vec![(4, "p.prefab".to_string())];
         let (s, p) = files.poll(Some(&dir), &scenes, &prefabs, true);
-        let got: Vec<(u64, Result<String, String>)> =
-            s.into_iter().map(|(i, _, t)| (i, t)).collect();
-        assert_eq!(got[0], (1, Ok("A".into())));
-        assert_eq!(got[1], (2, Ok("B".into())));
+        let got: Vec<(u64, Text)> = s.into_iter().map(|(i, _, t)| (i, t)).collect();
+        assert_eq!(got[0], (1, self::s("A")));
+        assert_eq!(got[1], (2, self::s("B")));
         assert!(got[2].1.is_err(), "a missing file is an error, in its turn");
         assert_eq!(p.len(), 1);
-        assert_eq!(p[0].2, Ok("P".into()));
+        assert_eq!(p[0].2, self::s("P"));
         // Still asked for (the manager drops a request when it finishes): not read again.
         let (s, p) = files.poll(Some(&dir), &scenes, &prefabs, true);
         assert!(s.is_empty() && p.is_empty());
@@ -137,7 +168,7 @@ mod tests {
             true,
         );
         assert!(s.is_empty(), "scene 6 waits for scene 5, still being read");
-        files.done.insert(5, Ok("A".into()));
+        files.done.insert(5, self::s("A"));
         let (s, _) = files.poll(
             Some(&dir),
             &[(5, "a.scene".into()), (6, "b.scene".into())],

@@ -48,7 +48,12 @@ pub fn reset() {
     drop(old);
 }
 
-/// The data asset of `path`, if it is loaded and still there.
+/// The path a data asset is kept under: `guid:<guid>` becomes the file's path (`Assets.guidToPath`),
+/// so a load by GUID and one by path give the same object (`M11-DAT-04`).
+fn key(path: &str) -> String {
+    platypus_engine_api::assets::resolve(path)
+}
+
 /// The path of the loaded data asset whose object is `raw`.
 pub(crate) fn path_of(raw: u64) -> Option<String> {
     st(|s| {
@@ -110,12 +115,14 @@ fn data_refs(v: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
+/// The data asset of `path` (or `guid:<guid>`), if it is loaded and still there.
 pub fn get(path: &str) -> Option<ObjectId> {
-    let o = st(|s| s.loaded.get(path).copied())?;
+    let path = key(path);
+    let o = st(|s| s.loaded.get(&path).copied())?;
     if sc(|s| s.contains(o)).unwrap_or(false) {
         Some(o)
     } else {
-        st(|s| s.loaded.remove(path));
+        st(|s| s.loaded.remove(&path));
         None
     }
 }
@@ -138,6 +145,10 @@ fn holder() -> Option<ObjectId> {
 
 /// Places a loaded prefab under the holder as the data asset of `path`.
 fn place(path: &str, prefab: u32) -> Result<ObjectId, String> {
+    // Brought back meanwhile (a script hot reload's restore): that one stays.
+    if let Some(o) = get(path) {
+        return Ok(o);
+    }
     let (root, assets) =
         manager::prefab_parts(prefab).ok_or_else(|| format!("data asset {path}: no prefab"))?;
     let parent = holder().ok_or("data assets need a scene")?;
@@ -152,13 +163,85 @@ fn place(path: &str, prefab: u32) -> Result<ObjectId, String> {
 
 /// Data from text (a prefab file's) as the data asset of `path`, replacing one loaded before.
 pub fn load_text(path: &str, text: &str) -> Result<ObjectId, String> {
+    let path = &key(path);
     unload(path);
     let prefab = manager::prefab_from_data(text, Some(path))?;
     place(path, prefab)
 }
 
+/// A data asset's file changed on disk (`text`): the loaded object keeps its components, which
+/// take the file's new values (`M11-DAT-04`). False when `path` isn't a loaded data asset.
+pub fn reload_text(path: &str, text: &str) -> Result<bool, String> {
+    let Some(object) = get(path) else {
+        return Ok(false);
+    };
+    let d: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("data asset {path}: {e}"))?;
+    let format = d.get("format").and_then(serde_json::Value::as_str);
+    if !matches!(format, Some("platypus.prefab" | "iron.prefab")) {
+        return Err(format!("data asset {path}: not prefab data"));
+    }
+    let assets = d.get("assets").and_then(serde_json::Value::as_object);
+    crate::data::reload_components(object, &d["root"], assets);
+    Ok(true)
+}
+
+/// The file text of a loaded data asset's object, or `None`. Its object is flagged don't-save
+/// (so scenes leave it out), which the saver would skip: the flag is lifted while it writes.
+pub fn file_json(object: ObjectId) -> Option<serde_json::Value> {
+    let flags = sc(|s| s.hide_flags(object))?;
+    sc(|s| s.set_hide_flags(object, 0));
+    let data = manager::prefab_file_json(object);
+    sc(|s| s.set_hide_flags(object, flags));
+    data
+}
+
+/// Every loaded data asset as (path, file text), for a script hot reload to bring back with
+/// [`restore_all`] (`platypus_scenes::reset` forgets them, and scenes don't save them).
+pub fn save_all() -> Vec<(String, String)> {
+    loaded()
+        .into_iter()
+        .filter_map(|p| {
+            let o = get(&p)?;
+            Some((p, file_json(o)?.to_string()))
+        })
+        .collect()
+}
+
+/// Loads what [`save_all`] gave, the data assets a file refers to before it (a cycle in the
+/// order given). Errors as (path, message).
+pub fn restore_all(saved: &[(String, String)]) -> Vec<(String, String)> {
+    let mut left: Vec<(&String, &String, Vec<String>)> = saved
+        .iter()
+        .map(|(p, t)| {
+            let mut refs = Vec::new();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(t) {
+                data_refs(&v, &mut refs);
+            }
+            refs.retain(|r| r != p);
+            (p, t, refs)
+        })
+        .collect();
+    let mut errors = Vec::new();
+    while !left.is_empty() {
+        let ready = left
+            .iter()
+            .position(|(_, _, refs)| {
+                refs.iter()
+                    .all(|r| get(r).is_some() || !saved.iter().any(|(p, _)| p == r))
+            })
+            .unwrap_or(0);
+        let (path, text, _) = left.remove(ready);
+        if let Err(e) = load_text(path, text) {
+            errors.push((path.clone(), e));
+        }
+    }
+    errors
+}
+
 /// Loads `path` (or finds it loaded) and calls `resolve` with its object, or `reject`.
 pub fn load(path: &str, resolve: Callback<(HandleArg<ObjectId>,)>, reject: Callback<(String,)>) {
+    let path = &key(path);
     if let Some(o) = get(path) {
         resolve.call((HandleArg(o),));
         return;
@@ -211,6 +294,36 @@ fn after_refs(path: &str, prefab: u32) {
     }
 }
 
+/// The data assets `data` (a scene file) names that aren't loaded yet.
+pub(crate) fn missing(data: &serde_json::Value) -> Vec<String> {
+    let mut refs = Vec::new();
+    data_refs(data, &mut refs);
+    refs.retain(|p| get(p).is_none());
+    refs
+}
+
+/// Loads `paths` (each once, as `load`) and calls `then` when every one has loaded or failed:
+/// a scene file waits for the data assets it names (`M11-DAT-05`).
+pub(crate) fn when_loaded(paths: Vec<String>, then: impl FnOnce() + 'static) {
+    let then = std::rc::Rc::new(RefCell::new(Some(then)));
+    let left = std::rc::Rc::new(std::cell::Cell::new(paths.len()));
+    for p in paths {
+        let (left, then) = (left.clone(), then.clone());
+        let one_done = std::rc::Rc::new(move || {
+            left.set(left.get() - 1);
+            if left.get() == 0
+                && let Some(f) = then.borrow_mut().take()
+            {
+                f();
+            }
+        });
+        let on_ok = one_done.clone();
+        let ok = Callback::from_fn(move |(_,): (HandleArg<ObjectId>,)| on_ok());
+        let failed = Callback::from_fn(move |(_,): (String,)| one_done());
+        load(&p, ok, failed);
+    }
+}
+
 fn finish(path: &str, result: Result<ObjectId, String>) {
     let waiters = st(|s| s.waiting.remove(path)).unwrap_or_default();
     for (resolve, reject) in waiters {
@@ -223,7 +336,8 @@ fn finish(path: &str, result: Result<ObjectId, String>) {
 
 /// Drops a loaded data asset (its object is destroyed); false when it was not loaded.
 pub fn unload(path: &str) -> bool {
-    let Some(o) = st(|s| s.loaded.remove(path)) else {
+    let path = key(path);
+    let Some(o) = st(|s| s.loaded.remove(&path)) else {
         return false;
     };
     sc(|s| s.destroy(o));
@@ -293,7 +407,7 @@ pub mod data_assets_api {
     /// file's `assets` table, references outside it dropped); `""` for a part of a model.
     #[js_name = "toJSON"]
     pub fn to_json(object: ObjectId) -> String {
-        manager::prefab_file_json(object)
+        super::file_json(object)
             .map(|v| v.to_string())
             .unwrap_or_default()
     }
