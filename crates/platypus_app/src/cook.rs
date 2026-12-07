@@ -642,6 +642,60 @@ pub fn cooked_texture(root: &Path, src: &str, srgb: bool, mipmaps: bool) -> Opti
     (t.srgb == srgb && (t.mips.len() > 1) == mipmaps).then_some(t)
 }
 
+/// Bytes before the first level in a cooked texture: magic, version, width, height, format,
+/// sRGB, filter, wrap (1 each), anisotropy and level count (2 each).
+const TEXTURE_HEADER: u64 = 24;
+
+/// The fresh cooked texture file of `src` when it has the colour space and mipmaps asked for:
+/// its path. Only its header is read.
+pub fn cooked_texture_file(root: &Path, src: &str, srgb: bool, mipmaps: bool) -> Option<PathBuf> {
+    use std::io::Read;
+    let source = platypus_core::resolve_asset(root, src)?;
+    let path = cooked_path(root, src, "tex");
+    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let made = modified(&path)?;
+    let mut meta = source.clone().into_os_string();
+    meta.push(".meta");
+    if made < modified(&source)? || modified(Path::new(&meta)).is_some_and(|m| made < m) {
+        return None;
+    }
+    let mut header = [0u8; TEXTURE_HEADER as usize];
+    std::fs::File::open(&path)
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    let version = u32::from_le_bytes(header[4..8].try_into().ok()?);
+    let count = u16::from_le_bytes(header[22..24].try_into().ok()?);
+    (&header[0..4] == TEXTURE_MAGIC
+        && version == VERSION
+        && (header[17] != 0) == srgb
+        && (count > 1) == mipmaps)
+        .then_some(path)
+}
+
+/// Level `level` of a cooked texture file, read alone: the lengths of the levels before it,
+/// then its bytes (texture streaming reads back levels it let go, `M11-TEX-04`).
+pub fn cooked_texture_level(path: &Path, level: u32) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    f.seek(SeekFrom::Start(TEXTURE_HEADER - 2)).ok()?;
+    let mut count = [0u8; 2];
+    f.read_exact(&mut count).ok()?;
+    if u32::from(u16::from_le_bytes(count)) <= level {
+        return None;
+    }
+    let mut len = [0u8; 4];
+    for _ in 0..level {
+        f.read_exact(&mut len).ok()?;
+        f.seek(SeekFrom::Current(i64::from(u32::from_le_bytes(len))))
+            .ok()?;
+    }
+    f.read_exact(&mut len).ok()?;
+    let mut bytes = vec![0u8; u32::from_le_bytes(len) as usize];
+    f.read_exact(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// A cooked model for `src` when there's a fresh one.
 pub fn cooked_model(root: &Path, src: &str, ids: &mut EngineIds) -> Option<Model> {
     model_from_bytes(&fresh(root, src, "model")?, ids)
@@ -936,6 +990,13 @@ mod tests {
         assert_eq!((t.width, t.height, t.format), (16, 8, TexelFormat::Bc1));
         // A linear request doesn't take the sRGB cook.
         assert!(cooked_texture(&dir, "assets/a.png", false, true).is_none());
+        // M11-TEX-04: each level read alone is the same as in the whole file.
+        let file = cooked_texture_file(&dir, "assets/a.png", true, true).unwrap();
+        for (l, m) in t.mips.iter().enumerate() {
+            assert_eq!(cooked_texture_level(&file, l as u32).as_ref(), Some(m));
+        }
+        assert!(cooked_texture_level(&file, t.mips.len() as u32).is_none());
+        assert!(cooked_texture_file(&dir, "assets/a.png", false, true).is_none());
         // The model: same parts as loading the glTF, its description pointing at the new ids.
         let mut ids = EngineIds::default();
         let direct =

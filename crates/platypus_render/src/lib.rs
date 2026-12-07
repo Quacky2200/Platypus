@@ -8,6 +8,7 @@ pub use web_ui_render::*;
 
 pub mod world;
 
+pub use world::streaming::TextureSource;
 pub use world::{
     ALL_LAYERS, Anisotropic, AutoExposure, BEAM_MESH, Bloom, CloudLayer, CookedTexture,
     DEFAULT_PARTICLE_TEXTURE, Decal, Denoising, ExposureReading, FillRule, FillVertex, Fog,

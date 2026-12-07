@@ -954,6 +954,10 @@ fn apply_world_view(
     world.streaming_budget = (f64::from(q.streaming_budget_mb) * 1048576.0) as u64;
     world.streaming_bias = q.streaming_mip_bias;
     (world.environment_intensity, world.ambient_from_sky) = view.environment;
+    world.set_streaming_blocking(world_view::loads::blocking());
+    for (id, source) in view.source_uploads.drain(..) {
+        world.set_texture_source(id, source);
+    }
     for (id, data) in view.texture_uploads.drain(..) {
         match data {
             Some(data) => {

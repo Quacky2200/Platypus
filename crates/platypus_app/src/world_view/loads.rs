@@ -116,6 +116,44 @@ impl TextureRequest {
     }
 }
 
+/// A file texture as texture streaming's source (`M11-TEX-04..05`): made again from its file,
+/// and read a level at a time from its cooked copy when it has a fresh one.
+pub struct FileTexture {
+    root: PathBuf,
+    request: TextureRequest,
+    /// The fresh cooked file, found when the source is made (levels are read from it).
+    cooked: Option<PathBuf>,
+}
+
+impl FileTexture {
+    pub fn new(root: &Path, request: TextureRequest) -> Self {
+        let cooked = (!request.src.trim_start().starts_with("data:"))
+            .then(|| {
+                crate::cook::cooked_texture_file(root, &request.src, request.srgb, request.mipmaps)
+            })
+            .flatten();
+        Self {
+            root: root.to_path_buf(),
+            request,
+            cooked,
+        }
+    }
+}
+
+impl platypus_render::TextureSource for FileTexture {
+    fn load(&self) -> Option<CookedTexture> {
+        self.request.load(&self.root).ok()
+    }
+
+    fn level(&self, level: u32) -> Option<Vec<u8>> {
+        crate::cook::cooked_texture_level(self.cooked.as_deref()?, level)
+    }
+
+    fn reads_levels(&self) -> bool {
+        self.cooked.is_some()
+    }
+}
+
 /// What a background load is of: textures and models have ids of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Of {

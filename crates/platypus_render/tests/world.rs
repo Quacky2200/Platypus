@@ -1751,6 +1751,40 @@ fn streamed_textures_keep_the_levels_their_size_on_screen_needs() {
     let again = world.stats();
     assert_eq!(again.streamed_textures, 1);
     assert!(again.streamed_bytes <= 32 << 10);
+
+    // M11-TEX-05: a texture loaded while streaming was off, with a source, streams once it is
+    // switched on (its chain made again from the source).
+    struct Checker(platypus_render::CookedTexture);
+    impl platypus_render::TextureSource for Checker {
+        fn load(&self) -> Option<platypus_render::CookedTexture> {
+            Some(self.0.clone())
+        }
+        fn level(&self, _: u32) -> Option<Vec<u8>> {
+            None
+        }
+        fn reads_levels(&self) -> bool {
+            false
+        }
+    }
+    world.texture_streaming = false;
+    world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    let data = checker_data(512, light, dark, TextureFilter::Trilinear, true);
+    world.set_texture_source(
+        2,
+        Some(std::sync::Arc::new(Checker(
+            platypus_render::CookedTexture::from_data(&data),
+        ))),
+    );
+    assert!(world.set_texture(&gpu, 2, &data));
+    world.set_streaming_blocking(true);
+    world.texture_streaming = true;
+    world.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    assert_eq!(
+        world.stats().streamed_textures,
+        2,
+        "the late one streams too"
+    );
+    assert_eq!(world.texture_size(2), Some((512, 512)));
 }
 
 // M5-CUL-05

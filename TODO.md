@@ -2269,8 +2269,11 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   `streamedTextures` / `streamedTextureMemory` / `desiredTextureMemory`; `examples/forest-flight` streams (M toggles)
   (`M11-TEX-01..03`). In forest-flight's small, closely tiled textures it saves little; the debug-build cost there is
   ~0.6 ms a frame
-- [ ] Texture streaming, later: levels read from the cooked file instead of kept in memory (the RAM saving), UV
-  density per mesh instead of one texture across the box, textures loaded before it was switched on
+- [x] Texture streaming, more: levels read from the cooked file instead of kept in memory (a `TextureSource` the host
+  gives with a file texture; levels off the GPU leave memory and are read back on a worker, `M11-TEX-04`), UV density
+  per mesh (`uv_density` at upload, scaled by the object: a mesh showing part of a texture wants a coarser level)
+  and textures loaded before it was switched on (made again from their source on a worker, then streamed)
+  (`M11-TEX-05`)
 - [x] World streaming (`SceneStreaming`, `platypus_scenes/src/streaming.rs`): scene cells over ground rectangles loaded
   additively within `loadDistance` of the focus (nearest first, `maxLoading` at a time) and unloaded past
   `unloadDistance`; `addGrid` from a path pattern, `addTile` (one file placed at many cells' corners); a cell left behind

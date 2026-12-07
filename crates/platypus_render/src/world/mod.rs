@@ -1289,6 +1289,8 @@ struct MeshBuffers {
     levels: Vec<mesh_lod::LodRange>,
     /// How many vertices it has (compute skinning skins them all).
     vertex_count: u32,
+    /// UV space per metre of its surface, for texture streaming (`streaming::uv_density`).
+    uv_density: f32,
     /// The local bounding box, for frustum culling.
     bounds: (Vec3, Vec3),
     /// Skinned meshes' bones and weights.
@@ -1513,6 +1515,9 @@ pub struct WorldRenderer {
     /// Levels finer (positive) or coarser (negative) than a texel a pixel.
     pub streaming_bias: f32,
     streaming: streaming::Streaming,
+    /// Where file textures can be made again (`set_texture_source`): streaming lets their levels go
+    /// and streams those loaded before it was on.
+    texture_sources: HashMap<u32, std::sync::Arc<dyn streaming::TextureSource>>,
     /// Seconds of game time, which custom shaders read as `g.time.x` (`shader.rs`).
     pub time: f32,
     globals_layout: wgpu::BindGroupLayout,
@@ -2072,6 +2077,7 @@ impl WorldRenderer {
             streaming_budget: 512 << 20,
             streaming_bias: 0.0,
             streaming: streaming::Streaming::default(),
+            texture_sources: HashMap::new(),
             time: 0.0,
             render_scale: 1.0,
             upscale: None,
@@ -2259,6 +2265,7 @@ impl WorldRenderer {
                 levels,
                 vertex_count: vertices.len() as u32,
                 bounds,
+                uv_density: streaming::uv_density(&data.positions, &data.uvs, &data.indices),
                 skin: (!data.joints.is_empty()).then(|| {
                     let skin: Vec<SkinVertex> = data
                         .joints
@@ -2684,12 +2691,33 @@ impl WorldRenderer {
     fn keep_texture(&mut self, gpu: &Gpu, id: u32, data: CookedTexture) {
         if self.texture_streaming {
             let source = std::sync::Arc::new(data);
-            let top = self.streaming.add(id, source.clone());
+            let reader = self.texture_sources.get(&id).cloned();
+            let top = self.streaming.add(id, source.clone(), reader);
+            // The levels let go of are gone from `source`'s copy, not this one.
             self.upload_texture(gpu, id, &source, top);
         } else {
             self.streaming.remove(id);
             self.upload_texture(gpu, id, &data, 0);
         }
+    }
+
+    /// Where texture `id` can be made again (its file; `None`: nowhere). Set before the texture:
+    /// with streaming on, a source that reads levels alone keeps only the levels on the GPU in
+    /// memory, and a texture loaded while streaming was off streams once it is switched on.
+    pub fn set_texture_source(
+        &mut self,
+        id: u32,
+        source: Option<std::sync::Arc<dyn streaming::TextureSource>>,
+    ) {
+        match source {
+            Some(s) => self.texture_sources.insert(id, s),
+            None => self.texture_sources.remove(&id),
+        };
+    }
+
+    /// Streaming's reads and loads finish at once (screenshot and bench runs).
+    pub fn set_streaming_blocking(&mut self, on: bool) {
+        self.streaming.blocking = on;
     }
 
     /// Whether the GPU takes block-compressed (BC) textures.
@@ -2871,6 +2899,7 @@ impl WorldRenderer {
         }
         self.textures.remove(&id);
         self.streaming.remove(id);
+        self.texture_sources.remove(&id);
         self.material_groups.clear();
     }
 
@@ -2886,6 +2915,21 @@ impl WorldRenderer {
                 }
             }
             return;
+        }
+        // Textures loaded while it was off: their chains are made again, then they stream.
+        let late: Vec<(u32, std::sync::Arc<dyn streaming::TextureSource>)> = self
+            .texture_sources
+            .iter()
+            .filter(|(id, _)| self.textures.contains_key(id) && !self.streaming.contains(**id))
+            .map(|(id, s)| (*id, s.clone()))
+            .collect();
+        for (id, source) in late {
+            self.streaming.load_again(id, source);
+        }
+        for (id, chain) in self.streaming.loaded_again() {
+            if self.textures.contains_key(&id) {
+                self.keep_texture(gpu, id, chain);
+            }
         }
         self.streaming.tick();
         if self.streaming.due() {
@@ -2918,7 +2962,19 @@ impl WorldRenderer {
                     continue;
                 };
                 let pixels = streaming::screen_size(camera, lo, hi, side, height);
-                let tiling = m.tiling[0].abs().max(m.tiling[1].abs());
+                // How many times the texture repeats across the box: from the mesh's UV
+                // density at the object's scale when it has one, else once (times its tiling).
+                let density = self.meshes.get(&m.mesh).map_or(0.0, |b| b.uv_density);
+                let across = if density > 0.0 {
+                    let scale = (m.model.x_axis.truncate().length()
+                        + m.model.y_axis.truncate().length()
+                        + m.model.z_axis.truncate().length())
+                        / 3.0;
+                    density / scale.max(1e-6) * (hi - lo).length()
+                } else {
+                    1.0
+                };
+                let tiling = m.tiling[0].abs().max(m.tiling[1].abs()) * across;
                 for id in streaming::mesh_textures(m) {
                     if let Some(size) = self.streaming.size(id) {
                         let level =

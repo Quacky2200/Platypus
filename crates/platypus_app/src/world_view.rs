@@ -546,6 +546,12 @@ pub struct WorldViews {
     pub texture_uploads: Vec<(u32, Option<TextureData>)>,
     /// Cooked textures to upload (falling back to decoding them on GPUs without BC).
     pub cooked_uploads: Vec<(u32, platypus_render::CookedTexture)>,
+    /// Where file textures can be made again, for texture streaming (`None`: not a file now).
+    /// Applied before the frame's texture uploads.
+    pub source_uploads: Vec<(
+        u32,
+        Option<std::sync::Arc<dyn platypus_render::TextureSource>>,
+    )>,
     /// Render textures to make or resize, with their sizes.
     pub render_texture_uploads: Vec<(u32, (u32, u32))>,
     /// Render textures' sizes, for their cameras' aspect.
@@ -633,6 +639,7 @@ impl Default for WorldViews {
             texture_uploads: Vec::new(),
             render_texture_uploads: Vec::new(),
             cooked_uploads: Vec::new(),
+            source_uploads: Vec::new(),
             render_textures: HashMap::new(),
             skins: Default::default(),
             bone_cache: Default::default(),
@@ -1124,6 +1131,14 @@ impl WorldViews {
                 anisotropy,
                 srgb,
             };
+            // Streaming makes it again from its file, and reads its cooked levels alone.
+            self.source_uploads.push((
+                id,
+                Some(std::sync::Arc::new(loads::FileTexture::new(
+                    root,
+                    request.clone(),
+                ))),
+            ));
             if background {
                 // A flat texel draws until the file arrives (not over one already loaded).
                 if !self.texture_sizes.contains_key(&id) {
@@ -1144,6 +1159,7 @@ impl WorldViews {
             self.texture_uploads.push((id, Some(data)));
             return Ok(Some((id, width, height)));
         }
+        self.source_uploads.push((id, None));
         let width = args.get(5).and_then(Value::as_f64).unwrap_or(0.0) as u32;
         let height = args.get(6).and_then(Value::as_f64).unwrap_or(0.0) as u32;
         let px = flat(args.get(7)).ok_or("a texture needs a file or pixels")?;
