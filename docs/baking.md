@@ -103,8 +103,13 @@ app: a bake to a grid, baked lights leaving the live list).
   component change, a move, a layer or animation-culling change); each camera lists the places it shows. The others
   (skinned, LOD members, mirrored, spot beams) still get a small `Body` per frame and each camera builds the `MeshInstance`
   only for the bodies it keeps (layer, LOD, frustum). The change check walks the shared entries (their scene object
-  cached), on the worker pool past 4096 entries; the others are listed apart and walked each frame. About 1.7 ms at 100k
-  blocks (TODO.md "M11.e").
+  cached), on the worker pool past 4096 entries; the others are listed apart and walked each frame. When only moves
+  happened since last frame (the scene's state version and a digest of the inputs are unchanged), it walks just the moved
+  objects' entries from the scene's move journal (`PLATYPUS_MOVED_CHECK=0` disables). Each camera's shown list is also cached
+  while the camera and entries stay (`PLATYPUS_SHOWN_CACHE=0` disables). At 100k blocks in `examples/draw-calls` (release,
+  windowless `--bench`, RTX 4050) a frame takes 12.8 to 13.3 ms, 16.5 ms with `PLATYPUS_MOVED_CHECK=0` (TODO.md "M11.e").
+- **Occlusion culling:** `Camera.useOcclusionCulling` (off by default) culls shared entries hidden behind last frame's depth
+  (a Hi-Z pyramid, `docs/world-rendering.md`). `examples/draw-calls` takes `-- --occlusion 1` and the O key.
 - **Shadow casters per layer:** each cascade of the sun and each face of a point light draws only the casters whose box reaches
   its own volume (`aabb_past_near`), not every caster of the light.
 - **Near fade:** `Material.nearFadeDistance` (metres, 0 off) dithers a surface away close to the camera (perspective views; bits 9 to

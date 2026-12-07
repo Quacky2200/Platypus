@@ -415,7 +415,7 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   `SpriteRenderer`, `LineRenderer2D`, and the inverse kinematics components `TwoBoneIK`, `AimIK`, `ChainIK` (see
   [animation-3d.md](animation-3d.md) "Inverse kinematics"), and `SpriteAnimator` (sprite flipbooks, below). The host reads them with `platypus_render_api::lights()`, `mesh_renderers()`, ... (`Vec<(Ref, Data)>`)
   and removes the components of destroyed objects with `platypus_render_api::destroyed(&objects)`. `Camera` gains `clearFlags`, `rect`,
-  `cullingMask`, `layerCullDistances`, `layerCullSpherical`, `antialiasing`, `targetTexture`, `targetCanvas`, `sceneGrid`. `Camera.targetCanvas` (a `UiNode`, a `ref`'s `current` of a React `<canvas>`;
+  `cullingMask`, `layerCullDistances`, `layerCullSpherical`, `useOcclusionCulling` (Hi-Z culling of shared meshes from last frame's depth, off by default), `antialiasing`, `targetTexture`, `targetCanvas`, `sceneGrid`. `Camera.targetCanvas` (a `UiNode`, a `ref`'s `current` of a React `<canvas>`;
   `UiNodeRef`) draws the camera into that screen UI element at its box's size in pixels, following layout changes, and the UI shows the view
   where it draws the element (`examples/canvas-view`). Not done yet: pointer and key passthrough to the view, canvases in secondary windows
   or world panels, and a view out of sight (scrolled or clipped away) still renders.

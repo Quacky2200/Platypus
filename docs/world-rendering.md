@@ -870,7 +870,12 @@ object with the matching mesh and collider.
   distances and the pre-cull frustum test). `WorldView.meshes` then holds only the per-frame ones (skinned, LOD members,
   mirrored, spot beams), still built per camera. The renderer reads a view's own meshes then its shared ones
   (`WorldView::all_meshes`, `mesh_count`, `mesh_at`) in the shadow casters, the opaque and see-through passes, the seen list and
-  the stats. Frames with render textures, reflection probes or mirrors first flatten the shared meshes into each view
+  the stats. The scene keeps a short move journal (`Scene::moved_in(epoch)`, `JOURNAL_EPOCHS`) and a `state_version()`
+  (bumped by layer, enabled, parent and destroy changes and `note_state_change`, unique per scene). While the state version
+  and a digest of the keepable and key inputs are unchanged, the entry check walks only the moved objects' entries
+  (`PLATYPUS_MOVED_CHECK=0` goes back to walking all; `M11-GPU-04`). Each camera's shown list is built by `shared::shown`
+  (on the worker pool past 4096 entries, each mesh's box looked up once per frame) and kept per camera while the camera and
+  the entries are unchanged (`PLATYPUS_SHOWN_CACHE=0` turns the cache off; `M11-GPU-05`). Frames with render textures, reflection probes or mirrors first flatten the shared meshes into each view
   (`WorldView::flattened`, at the top of `render_views`), since those passes edit copies of views. Tests `M11-GPU-01`,
   `M11-GPU-02`.
 - **The renderer's copies of shared meshes** (`world/shared_cache.rs`). Each shared entry has a stamp
@@ -902,6 +907,12 @@ object with the matching mesh and collider.
   offered); without it, or with `PLATYPUS_GPU_CULL=0`, the CPU draws them as before (`WorldRenderer::gpu_culling`).
   `RenderStats` counts a GPU-culled view's batched shown entries as drawn, since nothing is read back. Pictures match
   the CPU's in and out of view, shadows included (`M11-GPU-03`).
+- **Hi-Z occlusion culling** (`world/hiz.rs`, `hiz.wgsl`, `hiz_down.wgsl`). `WorldView::occlusion_culling` (script
+  `Camera.useOcclusionCulling`, off by default) turns it on for a view. After the world pass the depth of such a view is
+  reduced to a farthest-depth pyramid. Next frame's GPU cull (`gpu_cull.wgsl`, `occluded`) drops each shared entry whose box
+  lies entirely behind the pyramid, using last frame's camera. A camera that moved more than a little skips the test, and an
+  object may appear one frame late after being uncovered. It needs GPU culling. `WorldRenderer::gpu_culled_drawn` reads back
+  the instance counts for tests (`M11-GPU-07`).
 - **Mesh LODs** (`world/mesh_lod.rs`). A `MeshData` can carry `lods` (`MeshLod { indices, error }`, the error absolute
   in mesh units, coarser levels after finer). `pack_levels` appends the levels to the mesh's index buffer (`LodRange`
   per level), turns each error into one relative to the local box diagonal and drops levels that are no coarser or
