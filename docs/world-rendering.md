@@ -970,21 +970,27 @@ object with the matching mesh and collider.
   flags (`mesh_lod::flag_bits`).
   `examples/mesh-lods` (`--rocks`, `--lods`, `--detail`): 3000 rocks of 25,600 triangles take 28.6 ms a frame without
   levels and 2.6 ms with them (12000: 98.2 and 6.7 ms; RTX 4050 Laptop, 1280x720, `--bench`).
-- **Compute skinning** (`world/skinning.rs` `ComputeSkin`, `world/skin.wgsl`; opt-in). By default each pass skins in its
-  vertex shader. With `PLATYPUS_COMPUTE_SKIN=1` or `WorldRenderer::set_compute_skinning(gpu, on)` (read back with
-  `compute_skinning()`), a skinned mesh is placed the first time a pass draws it (`skinned_vertices`, keyed by its mesh and
+- **Compute skinning** (`world/skinning.rs` `ComputeSkin`, `world/skin.wgsl`; automatic). Each pass skins in its
+  vertex shader unless compute skinning is on. Each frame counts the passes that draw skinned meshes and the skinned
+  vertices they draw, and `skinning::wanted(passes, vertices, on)` turns it on from 7 passes, or from 4 passes with at
+  least 1M skinned vertices, and off again under half of that (M11-SKN-02). `PLATYPUS_COMPUTE_SKIN` or
+  `WorldRenderer::set_compute_skinning(gpu, on)` (read back with `compute_skinning()`) still force it either way. When
+  on, a skinned mesh is placed the first time a pass draws it (`skinned_vertices`, keyed by its mesh and
   its bones' place in the frame's bone list, like `bone_pack`) and skinned by a compute pass at the start of that pass's
   commands (`encode_skinning`: in the shadow encoder before the maps, and in its own submission after the views' bone
-  upload) into one shared vertex buffer of 48 bytes a vertex. Each job writes through a window bound with a dynamic offset
+  upload) into shared vertex buffers of 36 bytes a vertex in two streams: positions (12 bytes, all a shadow pass reads) and packed
+  shading (24 bytes: Snorm16x4 normal and tangent, and the uv). Compact pipeline variants with the same shaders draw
+  them. Each job writes through a window bound with a dynamic offset
   (under `max_storage_buffer_binding_size`), with one bind group per mesh. The buffer grows, copying what earlier passes
   skinned, up to the device's `max_buffer_size`; past that, meshes skin in their vertex shader. Every pass then draws the
   mesh as a rigid one from that buffer (`Run.vertices` / `ShadowRun.vertices`, records with an identity model and no bones
   from `skinned_record`, `vertices_of`). Meshes no pass draws are never skinned (`M5-CUL-07` still holds); a mirror's copy
   of a view skins in its vertex shader. Skinned meshes' vertex and skin buffers have STORAGE usage (`MeshBuffers.vertex_count`).
-  It is off because writing and reading 48 bytes a skinned vertex cost more than the repeated skinning saved: 2000
-  mannequins (`examples/crowd`) with four sun cascades took 40.0 / 39.7 ms a frame with it and 38.8 / 35.3 ms skinning in
-  each pass (RTX 4050 Laptop). It should pay where passes are many (point lights' six faces, mirrors). Pictures match
-  vertex skinning (`M11-SKN-01`).
+  With the old 48-byte vertex it cost more than the repeated skinning saved (2000 mannequins, four sun cascades: 40.0 / 39.7
+  ms a frame with it, 38.8 / 35.3 ms without); the compact streams pay where passes are many (point lights' six faces,
+  mirrors). `examples/crowd` with 1,000 figures in view (`-- --lamp 1` adds a shadow-casting point light): 52.9 ms a frame
+  against 56.9 with a sun, 54.5 against 58.0 with sun and lamp (RTX 4050 Laptop). Pictures match vertex skinning
+  (`M11-SKN-01`).
 - **Baked vertex animation** (`world/vertex_animation.rs`; `M11-VAT-01`). A clip baked for a mesh is `VertexAnimationData
   { vertex_count, frames, fps, positions, normals }`: every vertex's position and normal for every frame, in the mesh's
   space. `WorldRenderer::set_vertex_animation(gpu, id, mesh, &data)` (id 1..4095) stores it in the `VertexAtlas`, one
@@ -995,17 +1001,25 @@ object with the matching mesh and collider.
   `MeshInstance::vertex_animation` is a `VertexAnimationPlay { id, speed, offset }`, carried in the record's `vat` lane.
   In `world.wgsl`, `animated(m, vertex_index, position, normal)` blends the two frames around
   `(g.time.x * speed + offset) * fps` (looping); `vs_mesh` (and the depth pre-pass), `vs_shadow` and `vs_shadow_cutout` use
-  it (the CPU shadow-caster records carry `vat` too). Tangents stay the rest pose's. To the renderer a crowd member is a
+  it (the CPU shadow-caster records carry `vat` too). To the renderer a crowd member is a
   rigid mesh: it stays in the shared instance list and the GPU cull, with no bones and no per-frame CPU work.
-  Limits: the speed is fixed when the instance is made (changing it jumps the phase), one clip per bake, rest-pose
-  tangents.
+  `VertexAnimationPlay` also has `next` (a second bake of the same mesh) and `blend` (0 to 1): both clips are sampled and
+  mixed in the vertex shaders, for walk into run (`M11-VAT-02`). Tangents are baked too (when the mesh has them) as a
+  24-bit octahedral code (12 bits a coordinate, one whole-number float) in the normal texel's spare lane, with the side in
+  the position texel's w; `vat_tangent` in `world.wgsl` decodes them for normal maps. A bake without tangents uses the
+  mesh's own. A speed change keeps the phase: `render_sync` (`vat_phase_shift`) moves the renderer's offset by the
+  difference, so it stays where it was in its clip. One clip per bake.
+  `VertexAnimationData` is also a file: `to_bytes` / `from_bytes` write and read a `.vat` (`PVAT`, version 1, vertex count,
+  frame count, frame rate, a has-tangents flag, then positions, normals and tangents as little-endian floats;
+  `M11-VAT-03`). A loaded bake grows the box of each mesh that plays it.
 - **Baking on the host** (`platypus_app/src/vertex_bake.rs` `bake()`). It reads a `SkinnedMeshRenderer`'s mesh and bones,
   poses the root with `ClipRef::sample_animation` for each frame (inside `platypus_scene::api::enter`), builds each bone's
   matrix as inverse(root world) * bone world * bind pose, and skins every vertex on the CPU. Frames are
   `round(length * fps)`, at most 600. It returns nothing yet while the mesh or bind poses are missing (a model still
   loading); `render_sync` keeps the request in `Cache.bakes` and retries. `resources()` runs the bakes and queues
   `WorldViews::vertex_animation_uploads`, which `apply_world_view` in `main.rs` applies. Mesh renderers pass
-  `vertexAnimation`, its speed and offset into `MaterialExtras.vertex_animation`. Bakes are not saved with scenes.
+  `vertexAnimation`, its speed, offset, next and blend into `MaterialExtras.vertex_animation`. A bake kept in a file (see
+  `bakeCached`, `load` in platypus-api.md) is read, not posed, and saves in scenes by its file; others are not saved.
   `examples/crowd` key B plays one on 2000 walkers: 4.4 to 4.6 ms a frame against 34 to 40 ms with Animators (script and
   sync 0.07 against 13 to 14 ms; RTX 4050, plugged in).
 - A plane lies flat in its object's XZ plane facing +y, like Unity's Plane (`lay_flat`).

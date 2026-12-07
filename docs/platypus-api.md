@@ -425,7 +425,13 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   (`platypus_app/src/vertex_bake.rs`, `take_bakes` / `baked`) and leaves `root` posed at the clip's end. Properties: `isBaked`,
   `frameCount`, `fps`, `length` (seconds before it loops) and `error` (why it could not be baked). A `MeshRenderer` plays it with
   `vertexAnimation` (the bake; none by default), `vertexAnimationSpeed` (default 1) and `vertexAnimationOffset` (seconds, default 0)
-  and needs no bones or `Animator`. The frame is worked out from game time times the speed, so changing the speed while it plays jumps it to another step: set it once. The component
+  and needs no bones or `Animator`. Changing the speed while it plays keeps the phase (the host shifts the offset). `vertexAnimationNext`
+  (a second bake of the same mesh) and `vertexAnimationBlend` (0 to 1) blend two bakes, e.g. walk into run. Tangents are baked too,
+  so normal maps work. Bakes can live in files: `VertexAnimation.bakeCached(file, root, renderer, clip, fps = 30)` loads the game's
+  `.vat` file (`assets/walk.vat`) when it has one, else bakes and writes it, so a game run once in its folder ships the file and never
+  poses at start (`--cook` can't do it: it can't pose a script-chosen clip); `VertexAnimation.load(file)` only loads, and the renderer
+  playing it needs the mesh it was baked from; `src` is the file ("" for none). `.vat` files are asset kind "animation" in the meta
+  files. Bakes kept in files save in scenes as `{"type":"VertexAnimation","src":..}`, one entry per file; others can't be saved. The component
   generator knows a `vertex_animation` handle type. See [world-rendering.md](world-rendering.md) and [animation-3d.md](animation-3d.md).
 - **`PostProcess`** (`postfx.rs`, a handle class over a registry, not a component): `PostProcess.create(effect)` with the enum
   `PostEffect` (the built-in effects; their table and WGSL are `EFFECTS` / `postfx/*.wgsl`), `createCustom(source, parameters?)`,

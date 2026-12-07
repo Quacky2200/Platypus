@@ -142,7 +142,7 @@ matrices live in a storage buffer (the main pass keeps one list for all views, e
 the earlier ones; the shadow pass has its own). The instance data's `maps.w` holds the first bone plus
 one, so 0 means a rigid mesh. `skin_matrix` blends the four bone matrices by weight. Skinned meshes are
 never frustum culled, since they move away from their bounds, and skinned cut-outs cast solid shadows.
-Optionally (`PLATYPUS_COMPUTE_SKIN=1`) a compute pass skins each drawn mesh once per pass into a shared vertex
+Where passes or skinned vertices are many (7 passes, or 4 with 1M vertices; `PLATYPUS_COMPUTE_SKIN` forces it) a compute pass skins each drawn mesh once per pass into a shared vertex
 buffer and every pass draws it as a rigid mesh; see "Compute skinning" in [world-rendering.md](world-rendering.md).
 
 ## glTF skins and animations
@@ -167,8 +167,9 @@ has any.
 - A crowd of Animators costs bones, script and sync work every frame. To avoid it, bake the walk: `VertexAnimation.bake(root,
   renderer, clip, fps)` skins the clip on the CPU into every vertex's position and normal, and a plain `MeshRenderer` with
   `vertexAnimation` plays it in its vertex shaders (see "Baked vertex animation" in [world-rendering.md](world-rendering.md)
-  and [platypus-api.md](platypus-api.md#vertex-animation-vertexanimation)). It is one clip per bake with a fixed speed, and
-  `examples/crowd` key B shows it.
+  and [platypus-api.md](platypus-api.md#vertex-animation-vertexanimation)). It is one clip per bake (blend two with
+  `vertexAnimationNext` / `vertexAnimationBlend`), a speed change keeps the phase, and `VertexAnimation.bakeCached(file, ..)` keeps
+  the bake in a `.vat` file so it is not posed at start. `examples/crowd` key B shows it.
 - Clips are evaluated in script, once per frame, not per fixed tick.
 
 ## Tests
