@@ -199,7 +199,7 @@ impl Fxaa {
                         })],
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: super::pipeline_cache::for_device(&gpu.device).as_ref(),
                 })
         });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {

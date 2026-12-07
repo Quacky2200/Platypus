@@ -48,6 +48,14 @@ impl FrameTarget {
         }
     }
 
+    /// The format frames are drawn in.
+    pub(crate) fn format(&self) -> wgpu::TextureFormat {
+        match self {
+            FrameTarget::Window(s) => s.format(),
+            FrameTarget::Offscreen { target, .. } => target.format(),
+        }
+    }
+
     /// Offscreen frames are never paced by a display.
     pub(crate) fn set_vsync(&mut self, gpu: &Gpu, on: bool) {
         if let FrameTarget::Window(s) = self {

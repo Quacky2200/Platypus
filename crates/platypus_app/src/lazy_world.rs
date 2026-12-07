@@ -12,7 +12,7 @@
 //! driver's pipeline cache is written to the player's data folder once the first frames have
 //! built theirs, then again whenever more were built (`M11-PSO-*`).
 
-use platypus_render::{Gpu, WorldRenderer};
+use platypus_render::{Gpu, WorldRenderer, wgpu};
 
 /// Frames between looks at whether new pipelines were built since the cache was written.
 const SAVE_EVERY: u64 = 300;
@@ -23,6 +23,8 @@ pub(crate) struct LazyWorld {
     frames: u64,
     /// How many pipelines the cache file held when it was last written.
     saved: usize,
+    /// The (format, samples) pairs warmed up so far.
+    warmed: Vec<(wgpu::TextureFormat, u32)>,
 }
 
 impl LazyWorld {
@@ -32,6 +34,7 @@ impl LazyWorld {
             physical_units,
             frames: 0,
             saved: 0,
+            warmed: Vec::new(),
         };
         if !super::host::ui_only() {
             world.get(gpu);
@@ -51,6 +54,21 @@ impl LazyWorld {
             world.warm_up(gpu, platypus_render::world::bloom::HDR_FORMAT, 1);
             world
         })
+    }
+
+    /// Builds the pipelines for the window's `format` and the game's MSAA `samples` (and the
+    /// HDR target's at those samples) the first time this pair is seen, so the first frame drawn
+    /// with them doesn't stall (`M11-PSO-02`). Nothing before the renderer exists.
+    pub(crate) fn warm_for(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, samples: u32) {
+        if self.warmed.contains(&(format, samples)) {
+            return;
+        }
+        let Some(world) = self.inner.as_mut() else {
+            return;
+        };
+        self.warmed.push((format, samples));
+        world.warm_up(gpu, format, samples);
+        world.warm_up(gpu, platypus_render::world::bloom::HDR_FORMAT, samples);
     }
 
     /// The renderer when `needed` or when it exists already; `None` while it's not wanted.

@@ -261,7 +261,7 @@ impl VolumePass {
                 module,
                 entry_point: Some(entry_point),
                 compilation_options: Default::default(),
-                cache: None,
+                cache: super::pipeline_cache::for_device(device).as_ref(),
             })
         };
         let light_pipeline = pipeline("fog volume (light)", "cs_volume_light", &light_layout);

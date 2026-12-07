@@ -176,7 +176,7 @@ impl DecalAtlas {
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
-            cache: None,
+            cache: super::pipeline_cache::for_device(&gpu.device).as_ref(),
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("decal blit"),

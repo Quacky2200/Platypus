@@ -6342,6 +6342,8 @@ fn warm_up_builds_pipelines_and_the_cache_is_kept_between_renderers() {
         .device
         .features()
         .contains(wgpu::Features::PIPELINE_CACHE);
+    // M11-PSO-02: the renderer's other pipelines (bloom, post, culling, ...) use it too.
+    assert_eq!(pipeline_cache::is_shared(&gpu.device), cached);
     assert_eq!(first.save_pipeline_cache(&gpu), cached);
     let files: Vec<_> = std::fs::read_dir(&dir)
         .map(|d| d.flatten().map(|e| e.path()).collect())

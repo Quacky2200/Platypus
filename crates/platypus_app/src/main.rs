@@ -2725,6 +2725,10 @@ impl PlatformApp for App {
             );
             gfx.world.frame_drawn(&gfx.gpu);
         }
+        // The window's format at the game's MSAA, built before a frame needs them (`M11-PSO-02`).
+        let format = gfx.surface.format();
+        gfx.world
+            .warm_for(&gfx.gpu, format, self.world_view.quality.msaa);
         canvas_cameras::show(
             &canvases,
             &mut self.world_view,

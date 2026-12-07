@@ -325,7 +325,7 @@ fn pipeline(
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: super::pipeline_cache::for_device(&gpu.device).as_ref(),
         })
 }
 
@@ -408,7 +408,7 @@ impl BloomPass {
             module: &module,
             entry_point: Some("cs_meter"),
             compilation_options: Default::default(),
-            cache: None,
+            cache: super::pipeline_cache::for_device(&gpu.device).as_ref(),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bloom"),

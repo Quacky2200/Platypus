@@ -135,7 +135,7 @@ impl ComputeSkin {
             module: &module,
             entry_point: Some("skin_vertices"),
             compilation_options: Default::default(),
-            cache: None,
+            cache: super::pipeline_cache::for_device(&gpu.device).as_ref(),
         });
         Self {
             pipeline,

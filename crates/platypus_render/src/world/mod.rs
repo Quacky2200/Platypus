@@ -1763,6 +1763,7 @@ impl WorldRenderer {
         let module = device.create_shader_module(wgpu::include_wgsl!("world.wgsl"));
         // Pipelines built in earlier runs, where they are kept (`pipeline_cache.rs`).
         let pipeline_cache = pipeline_cache::open(gpu);
+        pipeline_cache::share(&gpu.device, pipeline_cache.as_ref());
         let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("world globals"),
             entries: &[

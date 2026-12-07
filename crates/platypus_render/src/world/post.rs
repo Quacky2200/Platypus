@@ -632,7 +632,7 @@ impl PostChain {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: super::pipeline_cache::for_device(&gpu.device).as_ref(),
             });
         match pollster::block_on(scope.pop()) {
             Some(error) => {
@@ -711,7 +711,7 @@ impl PostChain {
                         targets: &[target(GEO_DEPTH), target(GEO_NORMAL)],
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: super::pipeline_cache::for_device(&gpu.device).as_ref(),
                 },
             ));
         }

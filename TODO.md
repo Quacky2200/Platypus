@@ -2482,7 +2482,9 @@ per-object CPU work, not the draw count, is what grows. Steps:
   time: a cache belongs to one GPU and driver, so it is made on the player's machine. Measured (`examples/shaders`, RTX 4050,
   Vulkan): a cold start (driver cache empty too) 1.9 s set-up and 8.6 s to the first frame, the next start with the file
   0.05 s and 0.42 s; with NVIDIA's own shader cache warm, the same with or without ours (`M11-PSO-01`)
-- [ ] The other pipelines (bloom, post, volume, cull) through the cache too; warm-up of the window's format and the game's MSAA
+- [x] The other pipelines (bloom, post, volume, cull, Hi-Z, skinning, decals, environment, FXAA, upscale) through the
+  cache too (`pipeline_cache::share` / `for_device`, per device); warm-up of the window's format and the game's MSAA
+  (`LazyWorld::warm_for`, once per pair, the HDR target's at those samples too) (`M11-PSO-02`)
 - [ ] Shader graph (later, with the editor)
 
 ### M11.h Skinning at scale
