@@ -2321,8 +2321,11 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   action's `interaction` (`press`, `hold`, `tap`, `multiTap` / `doubleTap`, unscaled time;
   `platypus_engine_api/src/input_interaction.rs`), both kept by `toJSON`; `examples/input-actions` dashes on a double tap
   and respawns on a held Ctrl+R (`M11-INP-09..10`)
-- [ ] Interactions for value / vector actions (a stick flick), modifiers in the rebinding menu, and a plain binding that
-  steps aside while its chord is held (Unity's `ignoreOtherBindings`)
+- [x] Interactions for value / vector actions (read from how far they are pushed) and a `flick` interaction (rest to past
+  `threshold` within `duration`) (`M11-INP-11`); modifiers in the rebinding menu (`startRebind(.., done, true)`: the
+  Ctrl / Shift / Alt / Meta held become the chord, kept as an override; `bindingModifiers`, `setBindingModifiers`,
+  prompts as `Ctrl+R`), and a plain binding that steps aside while a chord using its control is held (Unity's
+  `ignoreOtherBindings`, across the maps that are on) (`M11-INP-12`); `examples/input-actions` rebinds with chords
 - [x] Rebinding at run time (`rebind`, interactive `startRebind`, Escape cancels), saved as text for `PlayerPrefs`
   (`saveOverrides` / `loadOverrides`); conflicts reported per map (`M11-INP-04..05`)
 - [x] An input actions file (JSON, `format: "platypus.inputactions"`) the editor can edit later; `toJSON` round-trips

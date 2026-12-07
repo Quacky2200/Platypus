@@ -103,13 +103,6 @@ impl Binding {
         Ok(b)
     }
 
-    /// Whether every modifier is held.
-    fn chord_held(&self, control: &dyn Fn(&str) -> f64) -> bool {
-        self.modifiers
-            .iter()
-            .all(|m| m.split('|').any(|p| control(p.trim()) > PRESS_POINT))
-    }
-
     fn parse_parts(v: &Value) -> Result<Self, String> {
         let scale = v["scale"].as_f64().unwrap_or(1.0);
         let take = |names: &[&str]| -> Option<BTreeMap<String, String>> {
@@ -179,9 +172,21 @@ struct Action {
     started: Listeners<()>,
     performed: Listeners<()>,
     canceled: Listeners<()>,
-    /// How a button's press becomes the action (`press` unless the file says).
-    interaction: Interaction,
+    /// How a press becomes the action: the file's, else `press` for buttons and none (the
+    /// value as it changes) for values and vectors.
+    interaction: Option<Interaction>,
     tracker: Tracker,
+}
+
+/// The override key of a binding's modifiers (the player's chord, `M11-INP-12`); its value
+/// lists them joined by `,` (`""`: none).
+const MODS: &str = "$modifiers";
+
+/// Whether every modifier is held.
+fn chord_held(modifiers: &[String], control: &dyn Fn(&str) -> f64) -> bool {
+    modifiers
+        .iter()
+        .all(|m| m.split('|').any(|p| control(p.trim()) > PRESS_POINT))
 }
 
 impl Action {
@@ -192,15 +197,54 @@ impl Action {
             .map(String::as_str)
     }
 
-    /// Every binding's reading, the furthest pushed kept.
-    fn read(&self, control: &dyn Fn(&str) -> f64) -> [f64; 2] {
+    /// A binding's modifiers now: the player's chord, or the file's.
+    fn modifiers(&self, binding: usize) -> Vec<String> {
+        match self.overrides.get(&(binding, MODS.to_string())) {
+            Some(m) => m
+                .split(',')
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            None => self
+                .bindings
+                .get(binding)
+                .map(|b| b.modifiers.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The controls of this action's chords that are held with their chord now: a plain
+    /// binding to one of them steps aside (Unity's `ignoreOtherBindings`).
+    fn chorded(&self, control: &dyn Fn(&str) -> f64, out: &mut Vec<String>) {
+        for (i, b) in self.bindings.iter().enumerate() {
+            let mods = self.modifiers(i);
+            if mods.is_empty() || !chord_held(&mods, control) {
+                continue;
+            }
+            out.extend(
+                b.parts
+                    .keys()
+                    .filter_map(|p| self.path(i, p).map(str::to_owned)),
+            );
+        }
+    }
+
+    /// Every binding's reading, the furthest pushed kept. A plain binding's control in `taken`
+    /// (held as part of another binding's chord) reads nothing.
+    fn read(&self, control: &dyn Fn(&str) -> f64, taken: &[String]) -> [f64; 2] {
         let mut best = [0.0, 0.0];
         let mut best_len = 0.0;
         for (i, b) in self.bindings.iter().enumerate() {
-            if !b.chord_held(control) {
+            let mods = self.modifiers(i);
+            if !chord_held(&mods, control) {
                 continue;
             }
-            let at = |part: &str| self.path(i, part).map_or(0.0, control);
+            let plain = mods.is_empty();
+            let at = |part: &str| {
+                self.path(i, part)
+                    .filter(|p| !(plain && taken.iter().any(|t| t == p)))
+                    .map_or(0.0, control)
+            };
             let v = match b.shape {
                 "axis" => [(at("positive") - at("negative")) * b.scale, 0.0],
                 "vector2" => {
@@ -209,6 +253,13 @@ impl Action {
                     let len = v[0].hypot(v[1]);
                     let n = if len > 1.0 { len } else { 1.0 };
                     [v[0] / n * b.scale, v[1] / n * b.scale]
+                }
+                _ if plain
+                    && self
+                        .path(i, PATH)
+                        .is_some_and(|p| taken.iter().any(|t| t == p)) =>
+                {
+                    [0.0, 0.0]
                 }
                 _ => {
                     let path = self.path(i, PATH).unwrap_or_default();
@@ -261,6 +312,8 @@ struct Rebind {
     binding: usize,
     part: String,
     done: Callback<(String,)>,
+    /// Whether held modifiers become the binding's chord.
+    modifiers: bool,
 }
 
 #[derive(Default)]
@@ -309,8 +362,12 @@ pub fn load(text: &str) -> Result<(), String> {
                 .flatten()
                 .map(Binding::parse)
                 .collect::<Result<Vec<_>, _>>()?;
-            let interaction = Interaction::parse(&a["interaction"])
-                .map_err(|e| format!("input actions: `{action}`: {e}"))?;
+            let interaction = match &a["interaction"] {
+                Value::Null => None,
+                v => Some(
+                    Interaction::parse(v).map_err(|e| format!("input actions: `{action}`: {e}"))?,
+                ),
+            };
             set.actions.push(Action {
                 map: m,
                 name: action.to_string(),
@@ -353,7 +410,7 @@ pub fn to_json() -> String {
                             "type": a.kind.name(),
                             "bindings": a.bindings.iter().map(Binding::to_json).collect::<Vec<_>>(),
                         });
-                        if let Some(i) = a.interaction.to_json() {
+                        if let Some(i) = a.interaction.and_then(Interaction::to_json) {
                             o["interaction"] = i;
                         }
                         o
@@ -415,7 +472,7 @@ pub fn update() {
         &crate::input::control,
         crate::time::time_api::unscaled_delta_time(),
     );
-    finish_rebind(crate::input::pressed_controls());
+    finish_rebind(crate::input::pressed_controls(), &crate::input::control);
 }
 
 /// [`update`] with controls read through `control` and a frame of `dt` unscaled seconds (tests).
@@ -424,17 +481,31 @@ fn update_with(control: &dyn Fn(&str) -> f64, dt: f64) {
     SET.with(|s| {
         let mut s = s.borrow_mut();
         let Set { maps, actions, .. } = &mut *s;
+        // Controls held as part of a chord, across every map that is on.
+        let mut taken = Vec::new();
+        for a in actions.iter().filter(|a| maps[a.map].enabled) {
+            a.chorded(control, &mut taken);
+        }
         for a in actions.iter_mut() {
             let on = maps[a.map].enabled;
-            let value = if on { a.read(control) } else { [0.0, 0.0] };
+            let value = if on {
+                a.read(control, &taken)
+            } else {
+                [0.0, 0.0]
+            };
             let (was, now) = (a.value, value);
             let len = |v: [f64; 2]| v[0].hypot(v[1]);
             a.value = value;
             a.pressed_now = false;
             a.released_now = false;
-            match a.kind {
-                ActionKind::Button => {
-                    let step = a.tracker.step(a.interaction, len(now) > PRESS_POINT, dt);
+            let interaction = match (a.kind, a.interaction) {
+                (_, Some(i)) => Some(i),
+                (ActionKind::Button, None) => Some(Interaction::Press),
+                _ => None,
+            };
+            match interaction {
+                Some(interaction) => {
+                    let step = a.tracker.step_amount(interaction, len(now), dt);
                     a.pressed_now = step.pressed_now;
                     a.released_now = step.released_now;
                     a.pressed = step.pressed;
@@ -448,7 +519,7 @@ fn update_with(control: &dyn Fn(&str) -> f64, dt: f64) {
                         fire.push(a.canceled.snapshot());
                     }
                 }
-                _ => {
+                None => {
                     let (from, to) = (len(was) > 0.0, len(now) > 0.0);
                     a.pressed_now = to && !from;
                     a.released_now = from && !to;
@@ -634,7 +705,16 @@ pub fn load_overrides(text: &str) -> bool {
                 continue;
             };
             if let Ok(b) = b.parse() {
-                rebind(action, b, p, path);
+                if p == MODS {
+                    let mods: Vec<String> = path
+                        .split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    set_modifiers(action, b, &mods);
+                } else {
+                    rebind(action, b, p, path);
+                }
             }
         }
     }
@@ -644,7 +724,16 @@ pub fn load_overrides(text: &str) -> bool {
 /// Waits for the player's next press (a key, mouse button or pad button) and binds it to the
 /// part, then calls `done` with the path. Escape cancels (`done` gets `""`). A rebind started
 /// while another waits replaces it (the old one is canceled).
-pub fn start_rebind(action: u32, binding: u32, part: &str, done: Callback<(String,)>) -> bool {
+///
+/// With `modifiers`, Ctrl, Shift, Alt and Meta alone don't finish it: the next other press does,
+/// and the ones held with it become the binding's chord (none held: no chord) (`M11-INP-12`).
+pub fn start_rebind(
+    action: u32,
+    binding: u32,
+    part: &str,
+    done: Callback<(String,)>,
+    modifiers: bool,
+) -> bool {
     if !binding_parts(action, binding).iter().any(|p| p == part) {
         return false;
     }
@@ -654,6 +743,7 @@ pub fn start_rebind(action: u32, binding: u32, part: &str, done: Callback<(Strin
             binding: binding as usize,
             part: part.to_string(),
             done,
+            modifiers,
         })
     });
     if let Some(old) = old {
@@ -666,8 +756,20 @@ pub fn rebinding() -> bool {
     SET.with(|s| s.borrow().rebind.is_some())
 }
 
-/// Finishes a waiting rebind with this frame's presses.
-fn finish_rebind(pressed: Vec<String>) {
+/// The modifier keys, each as its chord entry (both sides).
+const MODIFIER_KEYS: [(&str, &str); 4] = [
+    ("key:ControlLeft", "key:ControlRight"),
+    ("key:ShiftLeft", "key:ShiftRight"),
+    ("key:AltLeft", "key:AltRight"),
+    ("key:MetaLeft", "key:MetaRight"),
+];
+
+fn is_modifier(path: &str) -> bool {
+    MODIFIER_KEYS.iter().any(|(l, r)| path == *l || path == *r)
+}
+
+/// Finishes a waiting rebind with this frame's presses (`control` reads what is held).
+fn finish_rebind(pressed: Vec<String>, control: &dyn Fn(&str) -> f64) {
     if pressed.is_empty() || !rebinding() {
         return;
     }
@@ -676,12 +778,69 @@ fn finish_rebind(pressed: Vec<String>) {
     };
     let path = if pressed.iter().any(|p| p == "key:Escape") {
         String::new()
+    } else if r.modifiers {
+        let Some(key) = pressed.iter().find(|p| !is_modifier(p)).cloned() else {
+            // Only a modifier went down: wait for the key.
+            SET.with(|s| s.borrow_mut().rebind = Some(r));
+            return;
+        };
+        let held: Vec<String> = MODIFIER_KEYS
+            .iter()
+            .filter(|(l, rt)| control(l) > PRESS_POINT || control(rt) > PRESS_POINT)
+            .map(|(l, rt)| format!("{l}|{rt}"))
+            .collect();
+        rebind(r.action as u32, r.binding as u32, &r.part, &key);
+        set_modifiers(r.action as u32, r.binding as u32, &held);
+        key
     } else {
         let path = pressed[0].clone();
         rebind(r.action as u32, r.binding as u32, &r.part, &path);
         path
     };
     r.done.call((path,));
+}
+
+/// Sets a binding's chord (the player's choice; the file's own puts the override away). False
+/// for a binding the action does not have.
+pub fn set_modifiers(action: u32, binding: u32, modifiers: &[String]) -> bool {
+    with(action, |a| {
+        let b = binding as usize;
+        let Some(file) = a.bindings.get(b).map(|x| x.modifiers.clone()) else {
+            return false;
+        };
+        let key = (b, MODS.to_string());
+        if file == modifiers {
+            a.overrides.remove(&key);
+        } else {
+            a.overrides.insert(key, modifiers.join(","));
+        }
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// A binding's chord now (the player's, or the file's).
+pub fn binding_modifiers(action: u32, binding: u32) -> Vec<String> {
+    with(action, |a| a.modifiers(binding as usize)).unwrap_or_default()
+}
+
+/// A part's prompt with its chord first: `Ctrl+Shift+S`.
+pub fn binding_display_name(action: u32, binding: u32, part: &str) -> String {
+    let mut names: Vec<String> = binding_modifiers(action, binding)
+        .iter()
+        .map(|m| {
+            let first = m.split('|').next().unwrap_or_default();
+            match first {
+                "key:ControlLeft" | "key:ControlRight" => "Ctrl".to_owned(),
+                "key:ShiftLeft" | "key:ShiftRight" => "Shift".to_owned(),
+                "key:AltLeft" | "key:AltRight" => "Alt".to_owned(),
+                "key:MetaLeft" | "key:MetaRight" => "Meta".to_owned(),
+                other => display_name(other),
+            }
+        })
+        .collect();
+    names.push(display_name(&binding_path(action, binding, part)));
+    names.join("+")
 }
 
 /// A control's name for a prompt: `W`, `Space`, `Left Mouse`, and for pads the face buttons as
@@ -992,7 +1151,18 @@ pub mod input_action_api {
 
         /// The control a part reads, named for a prompt.
         pub fn binding_display_name(self, binding: u32, part: &str) -> String {
-            super::display_name(&super::binding_path(self.0, binding, part))
+            super::binding_display_name(self.0, binding, part)
+        }
+
+        /// A binding's chord now: the modifiers that must be held with it
+        /// (`["key:ControlLeft|key:ControlRight"]`).
+        pub fn binding_modifiers(self, binding: u32) -> Vec<String> {
+            super::binding_modifiers(self.0, binding)
+        }
+
+        /// Sets a binding's chord (`[]`: none); kept by `saveOverrides`.
+        pub fn set_binding_modifiers(self, binding: u32, modifiers: Vec<String>) -> bool {
+            super::set_modifiers(self.0, binding, &modifiers)
         }
 
         /// Binds a part to another control (`path` `""` puts the file's back).
@@ -1001,9 +1171,17 @@ pub mod input_action_api {
         }
 
         /// Waits for the player's next key, mouse or pad button press and binds it to the part;
-        /// `done` gets the control's path, or `""` when Escape canceled it.
-        pub fn start_rebind(self, binding: u32, part: &str, done: Callback<(String,)>) -> bool {
-            super::start_rebind(self.0, binding, part, done)
+        /// `done` gets the control's path, or `""` when Escape canceled it. With `modifiers`, the
+        /// Ctrl / Shift / Alt / Meta keys held with the press become the binding's chord.
+        #[optional(modifiers = false)]
+        pub fn start_rebind(
+            self,
+            binding: u32,
+            part: &str,
+            done: Callback<(String,)>,
+            modifiers: bool,
+        ) -> bool {
+            super::start_rebind(self.0, binding, part, done, modifiers)
         }
     }
 }
@@ -1149,21 +1327,22 @@ mod tests {
         let got = Rc::new(RefCell::new(Vec::new()));
         let g = got.clone();
         let done = Callback::from_fn(move |(p,): (String,)| g.borrow_mut().push(p));
-        assert!(start_rebind(jump, 0, "", done.clone()));
+        assert!(start_rebind(jump, 0, "", done.clone(), false));
         assert!(rebinding());
-        finish_rebind(vec![]);
+        finish_rebind(vec![], &|_| 0.0);
         assert!(rebinding(), "nothing pressed yet");
-        finish_rebind(vec!["pad:North".into()]);
+        finish_rebind(vec!["pad:North".into()], &|_| 0.0);
         assert_eq!(binding_path(jump, 0, ""), "pad:North");
-        assert!(start_rebind(jump, 1, "", done));
-        finish_rebind(vec!["key:Escape".into()]);
+        assert!(start_rebind(jump, 1, "", done, false));
+        finish_rebind(vec!["key:Escape".into()], &|_| 0.0);
         assert_eq!(binding_path(jump, 1, ""), "pad:South", "kept");
         assert_eq!(*got.borrow(), ["pad:North", ""]);
         assert!(!start_rebind(
             jump,
             0,
             "up",
-            Callback::from_fn(|_: (String,)| {})
+            Callback::from_fn(|_: (String,)| {}),
+            false
         ));
     }
 
@@ -1186,6 +1365,87 @@ mod tests {
             PadStyle::PlayStation
         );
         assert_eq!(pad_style(&crate::input::Device::Keyboard), PadStyle::Xbox);
+    }
+
+    // M11-INP-11
+    #[test]
+    fn a_stick_flick_performs_on_a_quick_push_and_values_take_interactions() {
+        load(
+            r#"{ "format": "platypus.inputactions", "version": 1, "maps": [ { "name": "P", "actions": [
+              { "name": "Dodge", "type": "vector2", "interaction": { "type": "flick", "threshold": 0.8, "duration": 0.05 },
+                "bindings": [ { "path": "pad:LeftStick" } ] },
+              { "name": "Throttle", "type": "value", "interaction": "hold",
+                "bindings": [ { "path": "pad:RightTrigger" } ] } ] } ] }"#,
+        )
+        .unwrap();
+        let (dodge, throttle) = (find("P/Dodge"), find("P/Throttle"));
+        let performed = counter(dodge, Phase::Performed);
+        let canceled = counter(dodge, Phase::Canceled);
+        // A quick push: rest, then all the way in one frame.
+        frame(&[("pad:LeftStickX", 1.0)]);
+        assert_eq!(performed.get(), 1);
+        assert!(pressed_this_frame(dodge));
+        assert!(value(dodge)[0] > 0.9, "the value still reads");
+        frame(&[("pad:LeftStickX", 1.0)]);
+        assert_eq!(performed.get(), 1, "once until it is back at rest");
+        frame(&[]);
+        // A slow lean: off rest, under the threshold past the time.
+        for x in [0.4, 0.5, 0.6, 0.7, 1.0] {
+            frame(&[("pad:LeftStickX", x)]);
+        }
+        assert_eq!((performed.get(), canceled.get()), (1, 1), "too slow");
+        frame(&[]);
+        // A value action with `hold`: performs after 0.4 s past half way.
+        let held = counter(throttle, Phase::Performed);
+        for _ in 0..30 {
+            frame(&[("pad:RightTrigger", 0.8)]);
+        }
+        assert_eq!(held.get(), 1);
+        assert!((value(throttle)[0] - 0.8).abs() < 1e-9);
+        let text = to_json();
+        assert!(text.contains(r#""type":"flick""#), "{text}");
+    }
+
+    // M11-INP-12
+    #[test]
+    fn a_rebind_with_modifiers_records_the_chord_and_a_plain_binding_steps_aside() {
+        load(
+            r#"{ "format": "platypus.inputactions", "version": 1, "maps": [ { "name": "P", "actions": [
+              { "name": "Reload", "type": "button", "bindings": [ { "path": "key:KeyR" } ] },
+              { "name": "Respawn", "type": "button", "bindings": [ { "path": "key:KeyX" } ] } ] } ] }"#,
+        )
+        .unwrap();
+        let (reload, respawn) = (find("P/Reload"), find("P/Respawn"));
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let g = got.clone();
+        let done = Callback::from_fn(move |(p,): (String,)| g.borrow_mut().push(p));
+        assert!(start_rebind(respawn, 0, "", done, true));
+        let ctrl = |p: &str| if p == "key:ControlLeft" { 1.0 } else { 0.0 };
+        finish_rebind(vec!["key:ControlLeft".into()], &ctrl);
+        assert!(rebinding(), "a modifier alone waits for the key");
+        finish_rebind(vec!["key:KeyR".into()], &ctrl);
+        assert_eq!(*got.borrow(), ["key:KeyR"]);
+        assert_eq!(
+            binding_modifiers(respawn, 0),
+            ["key:ControlLeft|key:ControlRight"]
+        );
+        assert_eq!(binding_display_name(respawn, 0, ""), "Ctrl+R");
+        // R alone reloads; Ctrl+R respawns and R steps aside.
+        frame(&[("key:KeyR", 1.0)]);
+        assert!(is_pressed(reload) && !is_pressed(respawn));
+        frame(&[]);
+        frame(&[("key:KeyR", 1.0), ("key:ControlRight", 1.0)]);
+        assert!(is_pressed(respawn));
+        assert!(!is_pressed(reload), "the plain binding steps aside");
+        frame(&[]);
+        // The chord is kept with the overrides.
+        let saved = save_overrides();
+        load(&to_json()).unwrap();
+        assert!(binding_modifiers(respawn, 0).is_empty());
+        assert!(load_overrides(&saved));
+        assert_eq!(binding_display_name(respawn, 0, ""), "Ctrl+R");
+        assert!(set_modifiers(respawn, 0, &[]));
+        assert_eq!(binding_display_name(respawn, 0, ""), "R");
     }
 
     // M11-INP-07

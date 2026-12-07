@@ -10,6 +10,11 @@
 //! `started` fires when an interaction begins (the first press), `performed` when it succeeds and
 //! `canceled` when it fails, or when a performed `press` / `hold` is let go. Times are unscaled
 //! seconds, so a paused game (`timeScale` 0) still reads holds.
+//!
+//! Value and vector actions take them too (`M11-INP-11`), read from how far the control is pushed
+//! (past half way counts as down), and one of their own: `flick` performs when a stick goes from
+//! rest to past `threshold` within `duration` seconds (a quick push, not a slow lean), canceled
+//! when it comes back or takes too long; it must come back to rest before the next.
 
 use serde_json::{Value, json};
 
@@ -19,11 +24,18 @@ pub(crate) enum Interaction {
     Hold { duration: f64 },
     Tap { duration: f64 },
     MultiTap { count: u32, tap: f64, gap: f64 },
+    Flick { threshold: f64, duration: f64 },
 }
 
 const HOLD: f64 = 0.4;
 const TAP: f64 = 0.2;
 const GAP: f64 = 0.3;
+const FLICK: f64 = 0.15;
+const FLICK_THRESHOLD: f64 = 0.9;
+/// Below this a stick is at rest (for `flick`).
+const REST: f64 = 0.2;
+/// Past this a value counts as down (the action's press point).
+const PRESS_POINT: f64 = 0.5;
 
 impl Interaction {
     /// From an action's `interaction`: a name (`"hold"`) or an object (`{ "type": "hold",
@@ -57,6 +69,10 @@ impl Interaction {
                 tap: num("tap", TAP),
                 gap: num("gap", GAP),
             },
+            "flick" => Self::Flick {
+                threshold: num("threshold", FLICK_THRESHOLD).clamp(REST, 1.0),
+                duration: num("duration", FLICK),
+            },
             other => return Err(format!("unknown interaction `{other}`")),
         })
     }
@@ -70,6 +86,10 @@ impl Interaction {
             Self::MultiTap { count, tap, gap } => {
                 json!({ "type": "multiTap", "count": count, "tap": tap, "gap": gap })
             }
+            Self::Flick {
+                threshold,
+                duration,
+            } => json!({ "type": "flick", "threshold": threshold, "duration": duration }),
         })
     }
 }
@@ -99,8 +119,61 @@ pub(crate) struct Tracker {
 }
 
 impl Tracker {
+    /// Advances by a frame of `dt` seconds with a value or stick pushed `amount` (0 to 1): `flick`
+    /// reads the amount, the others whether it is past the press point.
+    pub fn step_amount(&mut self, interaction: Interaction, amount: f64, dt: f64) -> Step {
+        let Interaction::Flick {
+            threshold,
+            duration,
+        } = interaction
+        else {
+            return self.step(interaction, amount > PRESS_POINT, dt);
+        };
+        let mut s = Step::default();
+        // `down`: off rest. `held`: flicked, waiting for rest.
+        let off = amount > REST;
+        let left_rest = off && !self.down;
+        self.down = off;
+        if !off {
+            if self.active {
+                s.canceled = true;
+            }
+            if self.held {
+                s.released_now = true;
+            }
+            self.active = false;
+            self.held = false;
+            return s;
+        }
+        if left_rest && !self.held {
+            s.started = true;
+            self.active = true;
+            self.timer = 0.0;
+        }
+        if self.active {
+            self.timer += dt;
+            if amount >= threshold {
+                s.performed = true;
+                s.pressed_now = true;
+                s.pressed = true;
+                self.active = false;
+                self.held = true;
+            } else if self.timer > duration {
+                s.canceled = true;
+                self.active = false;
+                // Too slow: no flick until it is back at rest.
+                self.held = true;
+            }
+        }
+        s
+    }
+
     /// Advances by a frame of `dt` seconds with the button `down` or not.
     pub fn step(&mut self, interaction: Interaction, down: bool, dt: f64) -> Step {
+        if matches!(interaction, Interaction::Flick { .. }) {
+            // A button is all or nothing: it flicks whenever pressed.
+            return self.step_amount(interaction, if down { 1.0 } else { 0.0 }, dt);
+        }
         let mut s = Step::default();
         let (pressed, released) = (down && !self.down, !down && self.down);
         self.down = down;
@@ -185,6 +258,7 @@ impl Tracker {
                     }
                 }
             }
+            Interaction::Flick { .. } => {}
         }
         s.pressed |= self.held;
         s

@@ -121,7 +121,7 @@ register({ Roller });
 /** Starts listening for the next press for one binding's part. */
 function rebind(action: InputAction, binding: number, part: string) {
   ui.waiting = `${action.name} ${binding}/${part}`;
-  ui.message = "Press a key or button (Escape cancels)";
+  ui.message = "Press a key or button, Ctrl / Shift / Alt held for a chord (Escape cancels)";
   refresh();
   action.startRebind(binding, part, (path: string) => {
     ui.waiting = "";
@@ -129,11 +129,12 @@ function rebind(action: InputAction, binding: number, part: string) {
       ui.message = "Cancelled";
     } else {
       const clash = InputActions.conflicts(action.map, path, action);
-      ui.message = clash.length > 0 ? `${InputActions.displayName(path)} is also bound to ${clash.join(", ")}` : `Bound to ${InputActions.displayName(path)}`;
+      const name = action.bindingDisplayName(binding, part);
+      ui.message = clash.length > 0 ? `${name} is also bound to ${clash.join(", ")}` : `Bound to ${name}`;
       PlayerPrefs.setString(PREFS_KEY, InputActions.saveOverrides());
     }
     refresh();
-  });
+  }, true);
 }
 
 function resetAll() {

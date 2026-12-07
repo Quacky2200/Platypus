@@ -1079,6 +1079,7 @@ declare class IncomingMessage :: removeListener(event: string, listener: any): I
 declare class IncomingMessage :: resume(): IncomingMessage;
 declare class InputAction
 declare class InputAction :: bindingDisplayName(binding: number, part: string): string;
+declare class InputAction :: bindingModifiers(binding: number): string[];
 declare class InputAction :: bindingParts(binding: number): string[];
 declare class InputAction :: bindingPath(binding: number, part: string): string;
 declare class InputAction :: off(token: number): boolean;
@@ -1096,7 +1097,9 @@ declare class InputAction :: readonly valid: boolean;
 declare class InputAction :: readonly wasPressedThisFrame: boolean;
 declare class InputAction :: readonly wasReleasedThisFrame: boolean;
 declare class InputAction :: rebind(binding: number, part: string, path: string): boolean;
-declare class InputAction :: startRebind(binding: number, part: string, done: (a0: string) => void): boolean;
+declare class InputAction :: setBindingModifiers(binding: number, modifiers: readonly string[]): boolean;
+declare class InputAction :: startRebind(binding: number, part: string, done: (a0: string) => void, modifiers?: boolean): boolean;
+declare class InputAction :: startRebind(binding: number, part: string, done: (a0: string) => void, options?: { modifiers?: boolean }): boolean;
 declare class Keyframe
 declare class Keyframe :: constructor(time: number, value: number, inTangent: number, outTangent: number);
 declare class Keyframe :: inTangent: number;
