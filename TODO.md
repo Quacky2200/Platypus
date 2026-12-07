@@ -8,13 +8,15 @@ Legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 - Target: tick every open M11 item (user: "iterate to tick all M11 off"), working in order on branch `engine-core`,
   one commit per step, docs by a Sonnet subagent after each.
-- Done and committed today: M11.b scene parse on workers, world streaming (height, view, budget), texture streaming
-  (cooked levels, UV density, late streaming); M11.c data assets (GUID, in-place reload, hot reload, scene waits) and
-  save games (persist, play time, screenshots, cloud); M11.d input (flick, value interactions, chord rebinding).
-- Next, in order: M11.e (CPU leftovers at 100k, Hi-Z occlusion), M11.f (async `generateLods`, LOD cross-fades, LOD
-  bias / forced level), M11.g (custom lighting, other pipelines through the cache, shader graph), M11.h + M11.a
-  (compute skinning that pays, baked animation follow-ups, skinning prep on the pool, async physics, render thread),
-  then M11.i rest items.
+- Done and committed today: M11.b (scene parse on workers, world / texture streaming), M11.c (data assets, save
+  games), M11.d (input), M11.e (moved-only check, parallel shown lists, Hi-Z occlusion; render bundles tried, no gain),
+  M11.f (async `generateLods`, dithered LOD cross-fades via `mesh_index` top bits, `lodBias` / `forceLodLevel`), M11.g
+  (custom `lighting`, shader textures 10/11, shared pipeline cache + warm-up, shader graphs + editor panel).
+- Next, in order: M11.h + M11.a (compute skinning that pays, baked animation follow-ups, skinning prep on the pool,
+  async physics, render thread), then the M11.i rest items (animation, decals, cookies, water, terrain, rendering,
+  cameras, cinematics, localization, physics, audio, shipping).
+- Benchmarks: `bash` the scratchpad `ab.sh` pattern: release host, windowless `--bench` on `examples/draw-calls`
+  `-- --blocks 100000`; A/B switches `PLATYPUS_MOVED_CHECK=0`, `PLATYPUS_SHOWN_CACHE=0`.
 - Rules learned: never `cargo fmt --all` (it formats ../ts-lang, ../web-ui, ../ts-native; use `cargo fmt -p`);
   one cargo run at a time (two at once locked the app test exe, link error 1104); `PLATYPUS_BLESS=1` re-blesses
   `tools/platypus_build/tests/golden/api_surface.txt` when the script API grows; render tests are
@@ -2502,8 +2504,16 @@ per-object CPU work, not the draw count, is what grows. Steps:
   with 2000 mannequins and four sun cascades (RTX 4050, plugged in) took 40.0 / 39.7 ms a frame with it against 38.8 / 35.3
   ms skinning in each pass's vertex shader: writing and reading back 48 bytes a skinned vertex cost more than the repeated
   skinning saved
-- [ ] Compute skinning that pays: compact skinned vertices (positions alone for shadow passes, packed normals), and
-  turning it on by itself where passes are many (point lights' six faces, mirrors)
+- [x] Compute skinning that pays: compact skinned vertices, two streams per mesh in the frame's buffer: positions alone
+  (12 bytes, all a shadow pass reads) then shading (normal and tangent as snorm16, the uv: 24 bytes), 36 bytes a
+  vertex written instead of 48, drawn by `CompactPipelines` / `plain_compact` / `cutout_compact` with the same shaders;
+  and turning it on by itself where it pays: each frame counts the passes drawing skinned meshes (views plus shadow
+  layers: cascades, a point light's six faces) and the skinned vertices drawn, on from 7 passes or from 4 with a
+  million vertices, off under half of either (`PLATYPUS_COMPUTE_SKIN` 1 / 0 and `set_compute_skinning` still force
+  it) (`M11-SKN-02`). Measured (release, windowless `--bench`, `examples/crowd` 1,000 figures in view, RTX 4050):
+  52.9 ms a frame against 56.9 skinning in the vertex shaders (the sun's cascades), 54.5 against 58.0 with
+  `-- --lamp 1` (a point light's faces too); with few figures in view it was slower (6.7 against 5.7 ms), hence the
+  vertex count
 - [x] Animation instancing / baked vertex animation textures for crowds: `VertexAnimation.bake(root, skinnedRenderer, clip,
   fps)` (the host poses `root` with the clip frame by frame and skins the renderer's mesh on the CPU, relative to `root`:
   `platypus_app/src/vertex_bake.rs`; it waits for a model still loading); the frames go into one float texture all bakes

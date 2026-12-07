@@ -11,11 +11,12 @@
 //! since the last pass at the start of its commands ([`ComputeSkin::encode`]): meshes no pass draws
 //! (a crowd off screen) are never skinned.
 //!
-//! Off by default (`PLATYPUS_COMPUTE_SKIN=1` or `WorldRenderer::set_compute_skinning` turn it on):
-//! the skinned vertices are written once and read by every pass (48 bytes a vertex), which on an
-//! RTX 4050 with 2000 mannequins and four shadow cascades cost more memory traffic than skinning
-//! again in each pass's vertex shader saved (`examples/crowd`: 40 ms a frame against 35 to 39). It
-//! pays where passes are many (point lights' six faces, mirrors) or the skinning heavy.
+//! The skinned vertices are written once and read by every pass: 36 bytes a vertex, its position
+//! apart (all a shadow pass reads) from its packed shading (`M11-SKN-02`). At 48 bytes a vertex,
+//! interleaved, it cost more memory traffic than skinning again in each pass saved; compact, it
+//! pays where the passes or the skinned vertices are many, and the renderer turns it on there by
+//! itself each frame ([`wanted`]); `PLATYPUS_COMPUTE_SKIN` (`1` / `0`) and
+//! `WorldRenderer::set_compute_skinning` force it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -23,15 +24,78 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use web_ui_render::Gpu;
 
-/// Bytes of one skinned vertex (as `super::Vertex`).
-const VERTEX_SIZE: u64 = 48;
+/// Bytes of one skinned vertex: its position (12) and its shading (24, `skin.wgsl`).
+const VERTEX_SIZE: u64 = 36;
+/// Bytes of a skinned vertex's position (`super::COMPACT_POSITION`).
+pub(super) const POSITION_SIZE: u64 = 12;
 /// Uniform slots are this far apart (the usual minimum for a dynamic offset).
 const STRIDE: u64 = 256;
 
 /// Whether compute skinning starts on (`PLATYPUS_COMPUTE_SKIN=1`).
 pub(super) fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("PLATYPUS_COMPUTE_SKIN").is_ok_and(|v| v == "1"))
+    forced() == Some(true)
+}
+
+/// `PLATYPUS_COMPUTE_SKIN`: `1` always on, `0` always off; unset, the renderer decides each frame
+/// ([`wanted`]).
+pub(super) fn forced() -> Option<bool> {
+    static ON: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var("PLATYPUS_COMPUTE_SKIN").as_deref() {
+        Ok("1") => Some(true),
+        Ok("0") => Some(false),
+        _ => None,
+    })
+}
+
+/// Passes from which skinning once in a compute pass pays whatever the crowd: each pass that
+/// draws the skinned meshes would skin them again in its vertex shader (`M11-SKN-02`).
+pub(super) const AUTO_ON_PASSES: usize = 7;
+/// From this many passes it pays when the skinned vertices drawn are many: measured
+/// (`examples/crowd`, 1,000 figures in view, the sun's four cascades, RTX 4050): 52.9 ms a frame
+/// against 56.9 skinning in the vertex shaders; with few figures in view the compute pass's own
+/// cost made it slower (6.7 against 5.7 ms).
+pub(super) const AUTO_ON_HEAVY_PASSES: usize = 4;
+/// Skinned vertices (each skinned mesh drawn times its vertex count) that count as many.
+pub(super) const HEAVY_VERTICES: usize = 1_000_000;
+
+/// Whether compute skinning should be on with `passes` passes drawing `vertices` skinned
+/// vertices, having been `on`: on from [`AUTO_ON_PASSES`], or [`AUTO_ON_HEAVY_PASSES`] with
+/// [`HEAVY_VERTICES`]; off under half of each mark (between, it stays as it was, so it doesn't
+/// flicker).
+pub(super) fn wanted(passes: usize, vertices: usize, on: bool) -> bool {
+    let heavy = vertices >= HEAVY_VERTICES;
+    if passes >= AUTO_ON_PASSES || (heavy && passes >= AUTO_ON_HEAVY_PASSES) {
+        true
+    } else if passes < AUTO_ON_HEAVY_PASSES
+        || (passes < AUTO_ON_PASSES && vertices < HEAVY_VERTICES / 2)
+    {
+        false
+    } else {
+        on
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // M11-SKN-02
+    #[test]
+    fn compute_skinning_turns_on_where_passes_or_skinned_vertices_are_many() {
+        assert!(
+            wanted(11, 1000, false),
+            "a point light's faces and cascades"
+        );
+        assert!(wanted(5, 3_000_000, false), "a big crowd and the sun");
+        assert!(!wanted(5, 10_000, false), "a few figures and the sun");
+        assert!(!wanted(2, 9_000_000, true), "one view, no shadows: off");
+        assert!(wanted(5, 700_000, true), "between the marks: as it was");
+        assert!(!wanted(5, 700_000, false));
+        assert!(
+            !wanted(5, 100_000, true),
+            "few vertices and passes: off again"
+        );
+    }
 }
 
 #[repr(C)]
@@ -60,6 +124,8 @@ struct Placed {
     /// How many of `jobs` a pass has skinned.
     encoded: usize,
     next: u32,
+    /// Each placed mesh's vertex count, by its first vertex (where its shading block starts).
+    counts: HashMap<u32, u32>,
 }
 
 pub(super) struct ComputeSkin {
@@ -175,6 +241,7 @@ impl ComputeSkin {
         });
         p.next += count;
         p.at.insert((mesh, bone), first);
+        p.counts.insert(first, count);
         Some(first)
     }
 
@@ -184,9 +251,22 @@ impl ComputeSkin {
         p.encoded < p.jobs.len()
     }
 
-    /// The frame's skinned vertices, from vertex `first` on.
-    pub fn vertices(&self, first: u32) -> wgpu::BufferSlice<'_> {
-        self.out.slice(u64::from(first) * VERTEX_SIZE..)
+    /// The skinned mesh placed at vertex `first`: its positions (what shadow passes read) and
+    /// its shading (normal, uv, tangent), the two vertex buffers of the compact pipelines.
+    pub fn streams(&self, first: u32) -> (wgpu::BufferSlice<'_>, wgpu::BufferSlice<'_>) {
+        let count = self
+            .placed
+            .borrow()
+            .counts
+            .get(&first)
+            .copied()
+            .unwrap_or(0);
+        let base = u64::from(first) * VERTEX_SIZE;
+        let shading = base + u64::from(count) * POSITION_SIZE;
+        (
+            self.out.slice(base..shading.max(base + 4)),
+            self.out.slice(shading..),
+        )
     }
 
     /// Skins the meshes placed since the last call, before the commands that draw them: `source`

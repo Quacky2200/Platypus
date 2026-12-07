@@ -1297,6 +1297,40 @@ const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4
 ];
 
+/// Compute-skinned vertices (`skinning.rs`, `M11-SKN-02`): positions in one stream (all shadow
+/// passes read), the normal, uv and tangent in another, packed (snorm16 normal and tangent): 36
+/// bytes a vertex instead of 48, and the same shaders (the formats unpack to what they read).
+const COMPACT_POSITION: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x3];
+const COMPACT_SHADING: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![1 => Snorm16x4, 2 => Float32x2, 3 => Snorm16x4];
+
+/// The compact streams' layouts: positions, then shading.
+fn compact_layouts() -> [wgpu::VertexBufferLayout<'static>; 2] {
+    [
+        wgpu::VertexBufferLayout {
+            array_stride: skinning::POSITION_SIZE,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &COMPACT_POSITION,
+        },
+        wgpu::VertexBufferLayout {
+            array_stride: 24,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &COMPACT_SHADING,
+        },
+    ]
+}
+
+/// The mesh pipelines for compute-skinned vertices (their two streams): opaque and see-through
+/// (each one- and double-sided), the depth pre-pass and after it, and glowing.
+#[derive(Clone)]
+struct CompactPipelines {
+    opaque: [wgpu::RenderPipeline; 2],
+    blend: [wgpu::RenderPipeline; 2],
+    depth: [wgpu::RenderPipeline; 2],
+    after: [wgpu::RenderPipeline; 2],
+    glow: wgpu::RenderPipeline,
+}
+
 /// A mesh's buffers on the GPU.
 struct MeshBuffers {
     vertices: wgpu::Buffer,
@@ -1391,6 +1425,8 @@ struct Pipelines {
     mesh_after: [wgpu::RenderPipeline; 2],
     /// Skinned meshes: opaque, see-through, each one- or double-sided.
     skinned: [wgpu::RenderPipeline; 4],
+    /// Compute-skinned meshes' (built only with compute skinning on).
+    compact: Option<CompactPipelines>,
 }
 
 /// A view's opaque runs, its blended runs (`true`: a mesh) and its lights.
@@ -1558,6 +1594,8 @@ pub struct WorldRenderer {
     bone_pack: std::cell::RefCell<bone_pack::BonePack>,
     /// Skinned meshes skinned once a frame on the GPU, for every pass (`skinning.rs`).
     skinning: Option<skinning::ComputeSkin>,
+    /// `set_compute_skinning` was called: the frame doesn't decide it any more.
+    skinning_by_hand: bool,
     /// Baked vertex animations, one texture for all (`vertex_animation.rs`).
     vat_atlas: vertex_animation::VertexAtlas,
     /// The frame's decals and the atlas of their images (`decals.rs`).
@@ -2030,6 +2068,7 @@ impl WorldRenderer {
             bones: Self::storage::<[[f32; 4]; 4]>(gpu, "world bones", 16),
             bone_pack: Default::default(),
             skinning: skinning::enabled().then(|| skinning::ComputeSkin::new(gpu)),
+            skinning_by_hand: false,
             vat_atlas: vertex_animation::VertexAtlas::new(gpu),
             decals: decals::DecalAtlas::new(gpu),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
@@ -2411,14 +2450,64 @@ impl WorldRenderer {
     /// `PLATYPUS_COMPUTE_SKIN=1` starts it on) in each pass's vertex shader (`skinning.rs` says
     /// when each pays).
     pub fn set_compute_skinning(&mut self, gpu: &Gpu, on: bool) {
+        self.skinning_by_hand = true;
         if on != self.skinning.is_some() {
             self.skinning = on.then(|| skinning::ComputeSkin::new(gpu));
+            // The pipeline sets are made again with (or without) the compact ones.
+            self.pipelines.clear();
         }
     }
 
     /// Whether skinned meshes are skinned in a compute pass ([`Self::set_compute_skinning`]).
     pub fn compute_skinning(&self) -> bool {
         self.skinning.is_some()
+    }
+
+    /// Turns compute skinning on where it pays (`M11-SKN-02`): when the frame's skinned meshes are
+    /// drawn by many passes (its views, each shadow layer: a cascade, a point light's six faces),
+    /// each of which would skin them again; off again when they are few. Not when it was set by
+    /// hand ([`Self::set_compute_skinning`]) or `PLATYPUS_COMPUTE_SKIN` forces it.
+    fn decide_compute_skinning(&mut self, gpu: &Gpu, views: &[WorldView]) {
+        if self.skinning_by_hand || skinning::forced().is_some() {
+            return;
+        }
+        // How much skinning a pass does: every skinned mesh of the views, its vertices.
+        let vertices: usize = views
+            .iter()
+            .flat_map(|v| v.meshes.iter().filter(|m| m.bones.is_some()))
+            .map(|m| {
+                self.meshes
+                    .get(&m.mesh)
+                    .map_or(0, |b| b.vertex_count as usize)
+            })
+            .sum();
+        let skinned = vertices > 0;
+        let passes = if skinned {
+            // Last frame's cascades (the plan for this one isn't made yet).
+            let cascades = self.shadow_plan.cascades.max(1) as usize;
+            let layers: usize = views
+                .first()
+                .map(|v| {
+                    v.lights
+                        .iter()
+                        .filter(|l| l.shadows.is_some())
+                        .map(|l| match l.kind {
+                            LightKind::Directional => cascades,
+                            LightKind::Point => 6,
+                            _ => 1,
+                        })
+                        .sum()
+                })
+                .unwrap_or(0);
+            views.len() + layers
+        } else {
+            0
+        };
+        let want = skinning::wanted(passes, vertices, self.skinning.is_some());
+        if want != self.skinning.is_some() {
+            self.skinning = want.then(|| skinning::ComputeSkin::new(gpu));
+            self.pipelines.clear();
+        }
     }
 
     /// Skins on the GPU the meshes placed since the last pass, at the start of a pass's commands
@@ -2441,18 +2530,6 @@ impl WorldRenderer {
         let mesh = self.meshes.get(&m.mesh).filter(|b| b.skin.is_some())?;
         let bone = self.bone_pack.borrow_mut().place(bones, run);
         skin.place(m.mesh, bone, mesh.vertex_count)
-    }
-
-    /// The vertices a draw of `mesh` reads: its own, or its part of the GPU-skinned vertices.
-    fn vertices_of<'a>(
-        &'a self,
-        mesh: &'a MeshBuffers,
-        skinned: Option<u32>,
-    ) -> wgpu::BufferSlice<'a> {
-        match (skinned, &self.skinning) {
-            (Some(first), Some(s)) => s.vertices(first),
-            _ => mesh.vertices.slice(..),
-        }
     }
 
     /// How many pipeline sets have been built (one per shader and target), for knowing when the
@@ -3609,17 +3686,35 @@ impl WorldRenderer {
                 });
                 pass.set_bind_group(0, &group, &[(self.stride * u64::from(matrix)) as u32]);
                 for run in runs {
+                    // Compute-skinned casters draw from the frame's streams (`M11-SKN-02`).
+                    let streams = run
+                        .vertices
+                        .and_then(|first| Some(self.skinning.as_ref()?.streams(first)));
                     if run.cutout {
                         let p = self.shadows_of(self.shader_of(&run.material));
-                        pass.set_pipeline(if run.skinned { &p.skinned } else { &p.cutout });
+                        pass.set_pipeline(match (run.skinned, streams.is_some()) {
+                            (true, _) => &p.skinned,
+                            (false, true) => &p.cutout_compact,
+                            (false, false) => &p.cutout,
+                        });
                         pass.set_bind_group(1, &groups[&run.material], &[]);
                     } else if run.skinned {
                         pass.set_pipeline(&self.shadows.skinned);
+                    } else if streams.is_some() {
+                        pass.set_pipeline(&self.shadows.plain_compact);
                     } else {
                         pass.set_pipeline(&self.shadows.plain);
                     }
                     if let Some(mesh) = self.meshes.get(&run.mesh) {
-                        pass.set_vertex_buffer(0, self.vertices_of(mesh, run.vertices));
+                        match streams {
+                            Some((positions, shading)) => {
+                                pass.set_vertex_buffer(0, positions);
+                                if run.cutout {
+                                    pass.set_vertex_buffer(1, shading);
+                                }
+                            }
+                            None => pass.set_vertex_buffer(0, mesh.vertices.slice(..)),
+                        }
                         if let (true, Some(skin)) = (run.skinned, &mesh.skin) {
                             pass.set_vertex_buffer(1, skin.slice(..));
                         }
@@ -3811,6 +3906,95 @@ impl WorldRenderer {
         // decides, so a spinning sprite that tilts by a rounding error isn't cut in half by
         // another at the same depth.
         let less_equal = wgpu::CompareFunction::LessEqual;
+        // The depth pre-pass: colour masked off.
+        let depth_pipe = |buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                          cull: Option<wgpu::Face>| {
+            gpu.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("world depth pre-pass"),
+                    layout: Some(layout),
+                    vertex: wgpu::VertexState {
+                        module,
+                        entry_point: Some("vs_mesh"),
+                        compilation_options: Default::default(),
+                        buffers,
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: cull,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(less),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        ..Default::default()
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module,
+                        entry_point: Some("fs_mesh_depth"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::empty(),
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache,
+                })
+        };
+        // Compute-skinned meshes' two streams (`M11-SKN-02`), with compute skinning on.
+        let compact_on = self.skinning.is_some();
+        let compact = || {
+            let streams = compact_layouts().map(Some);
+            let faces = [Some(wgpu::Face::Back), None];
+            CompactPipelines {
+                opaque: faces.map(|cull| {
+                    make(
+                        "world compute-skinned meshes",
+                        ("vs_mesh", "fs_mesh"),
+                        &streams,
+                        cull,
+                        (less, true),
+                        blend,
+                    )
+                }),
+                blend: faces.map(|cull| {
+                    make(
+                        "world compute-skinned see-through meshes",
+                        ("vs_mesh", "fs_mesh"),
+                        &streams,
+                        cull,
+                        (less, false),
+                        blend,
+                    )
+                }),
+                depth: faces.map(|cull| depth_pipe(&streams, cull)),
+                after: faces.map(|cull| {
+                    make(
+                        "world compute-skinned meshes after the pre-pass",
+                        ("vs_mesh", "fs_mesh"),
+                        &streams,
+                        cull,
+                        (less_equal, false),
+                        blend,
+                    )
+                }),
+                glow: make(
+                    "world compute-skinned glowing meshes",
+                    ("vs_mesh", "fs_mesh"),
+                    &streams,
+                    None,
+                    (less, false),
+                    blend,
+                ),
+            }
+        };
         self.pipelines
             .entry((shader, format, samples))
             .or_insert_with(|| Pipelines {
@@ -3921,46 +4105,8 @@ impl WorldRenderer {
                     (less, false),
                     blend,
                 ),
-                mesh_depth: [Some(wgpu::Face::Back), None].map(|cull| {
-                    gpu.device
-                        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                            label: Some("world depth pre-pass"),
-                            layout: Some(layout),
-                            vertex: wgpu::VertexState {
-                                module,
-                                entry_point: Some("vs_mesh"),
-                                compilation_options: Default::default(),
-                                buffers: &[Some(vertex_layout.clone())],
-                            },
-                            primitive: wgpu::PrimitiveState {
-                                cull_mode: cull,
-                                ..Default::default()
-                            },
-                            depth_stencil: Some(wgpu::DepthStencilState {
-                                format: DEPTH_FORMAT,
-                                depth_write_enabled: Some(true),
-                                depth_compare: Some(less),
-                                stencil: Default::default(),
-                                bias: Default::default(),
-                            }),
-                            multisample: wgpu::MultisampleState {
-                                count: samples,
-                                ..Default::default()
-                            },
-                            fragment: Some(wgpu::FragmentState {
-                                module,
-                                entry_point: Some("fs_mesh_depth"),
-                                compilation_options: Default::default(),
-                                targets: &[Some(wgpu::ColorTargetState {
-                                    format,
-                                    blend: None,
-                                    write_mask: wgpu::ColorWrites::empty(),
-                                })],
-                            }),
-                            multiview_mask: None,
-                            cache,
-                        })
-                }),
+                mesh_depth: [Some(wgpu::Face::Back), None]
+                    .map(|cull| depth_pipe(&[Some(vertex_layout.clone())], cull)),
                 mesh_after: [Some(wgpu::Face::Back), None].map(|cull| {
                     make(
                         "world meshes after the depth pre-pass",
@@ -3987,6 +4133,7 @@ impl WorldRenderer {
                         blend,
                     )
                 }),
+                compact: compact_on.then(compact),
             })
             .clone()
     }
@@ -4071,6 +4218,7 @@ impl WorldRenderer {
             None => self.shared_cache.forget(),
         }
         self.stats = WorldStats::default();
+        self.decide_compute_skinning(gpu, views);
         self.stream_textures(gpu, views, target.size.1);
         self.post_time += self.grading.delta_time;
         self.post_frame = self.post_frame.wrapping_add(1);
@@ -5685,6 +5833,30 @@ impl WorldRenderer {
                     pass.set_bind_group(2, lighting.unwrap_or(&shadow_group), &[]);
                     match run.mesh.and_then(|m| self.meshes.get(&m)) {
                         Some(mesh) => {
+                            // Compute-skinned: the frame's two streams and their pipelines.
+                            let compact = run.vertices.and_then(|first| {
+                                Some((
+                                    self.skinning.as_ref()?.streams(first),
+                                    pipelines.compact.as_ref()?,
+                                ))
+                            });
+                            if let Some(((positions, shading), c)) = compact {
+                                let d = usize::from(run.double_sided);
+                                pass.set_pipeline(match (run.glow, blend) {
+                                    (true, _) => &c.glow,
+                                    (false, true) => &c.blend[d],
+                                    (false, false) if prepass => &c.after[d],
+                                    (false, false) => &c.opaque[d],
+                                });
+                                pass.set_vertex_buffer(0, positions);
+                                pass.set_vertex_buffer(1, shading);
+                                pass.set_index_buffer(
+                                    mesh.indices.slice(..),
+                                    wgpu::IndexFormat::Uint32,
+                                );
+                                pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
+                                return;
+                            }
                             pass.set_pipeline(match (run.glow, blend, run.double_sided) {
                                 (false, false, d) if prepass && !run.skinned => {
                                     &pipelines.mesh_after[usize::from(d)]
@@ -5698,7 +5870,7 @@ impl WorldRenderer {
                                 (false, false, false) => &pipelines.mesh,
                                 (false, false, true) => &pipelines.mesh_double,
                             });
-                            pass.set_vertex_buffer(0, self.vertices_of(mesh, run.vertices));
+                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                             if let (true, Some(skin)) = (run.skinned, &mesh.skin) {
                                 pass.set_vertex_buffer(1, skin.slice(..));
                             }
@@ -5725,10 +5897,22 @@ impl WorldRenderer {
                             continue;
                         };
                         pass.set_bind_group(1, group_for(&run.material), &[]);
-                        pass.set_pipeline(
-                            &pipelines_for(&run.material).mesh_depth[usize::from(run.double_sided)],
-                        );
-                        pass.set_vertex_buffer(0, self.vertices_of(mesh, run.vertices));
+                        let p = pipelines_for(&run.material);
+                        let d = usize::from(run.double_sided);
+                        let compact = run.vertices.and_then(|first| {
+                            Some((self.skinning.as_ref()?.streams(first), p.compact.as_ref()?))
+                        });
+                        match compact {
+                            Some(((positions, shading), c)) => {
+                                pass.set_pipeline(&c.depth[d]);
+                                pass.set_vertex_buffer(0, positions);
+                                pass.set_vertex_buffer(1, shading);
+                            }
+                            None => {
+                                pass.set_pipeline(&p.mesh_depth[d]);
+                                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                            }
+                        }
                         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
                     }

@@ -218,6 +218,10 @@ pub(super) struct ShadowPipelines {
     pub plain: wgpu::RenderPipeline,
     pub skinned: wgpu::RenderPipeline,
     pub cutout: wgpu::RenderPipeline,
+    /// Compute-skinned casters (`M11-SKN-02`): from their positions alone, or (cut-out) with
+    /// their shading stream for the uv.
+    pub plain_compact: wgpu::RenderPipeline,
+    pub cutout_compact: wgpu::RenderPipeline,
 }
 
 impl ShadowPipelines {
@@ -249,6 +253,7 @@ impl ShadowPipelines {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &SKIN_ATTRIBUTES,
         };
+        let compact = super::compact_layouts();
         let make = |label: &str,
                     layout: &wgpu::PipelineLayout,
                     entry: &str,
@@ -314,6 +319,20 @@ impl ShadowPipelines {
                 &with_material,
                 "vs_shadow_cutout",
                 &[Some(mesh)],
+                Some("fs_shadow_cutout"),
+            ),
+            plain_compact: make(
+                "world compute-skinned shadow casters",
+                &globals_only,
+                "vs_shadow",
+                &[Some(compact[0].clone())],
+                None,
+            ),
+            cutout_compact: make(
+                "world compute-skinned cut-out casters",
+                &with_material,
+                "vs_shadow_cutout",
+                &compact.clone().map(Some),
                 Some("fs_shadow_cutout"),
             ),
         }

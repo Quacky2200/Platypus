@@ -6460,6 +6460,47 @@ fn compute_skinning_draws_what_vertex_skinning_draws_shadows_included() {
         .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2))
         .count();
     assert!(differ <= 4, "{differ} pixels differ");
+    // M11-SKN-02: left to itself (not forced by `PLATYPUS_COMPUTE_SKIN`), the renderer skins on
+    // the GPU when the skinned meshes are drawn by many passes (a point light's six faces and
+    // the sun's cascades), and in the vertex shaders again when few; the pictures match either way.
+    if std::env::var_os("PLATYPUS_COMPUTE_SKIN").is_none() {
+        let mut r = WorldRenderer::new(&gpu);
+        assert!(r.set_mesh(&gpu, 11, &capsule));
+        r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+        assert!(!r.compute_skinning(), "one view and the sun: few passes");
+        let mut many = v.clone();
+        many.lights.push(Light {
+            kind: LightKind::Point,
+            color: [1.0, 0.8, 0.6],
+            position: Vec3::new(0.0, 3.0, 1.0),
+            direction: Vec3::new(0.0, -1.0, 0.0),
+            range: 10.0,
+            shadows: Some(Shadows::default()),
+            culling_mask: ALL_LAYERS,
+            volumetric: 1.0,
+            cookie: None,
+        });
+        // The first frame learns the sun's cascades; the next decides.
+        r.render_views(&gpu, &rt, std::slice::from_ref(&many), &[]);
+        r.render_views(&gpu, &rt, std::slice::from_ref(&many), &[]);
+        assert!(
+            r.compute_skinning(),
+            "a point light's faces too: many passes"
+        );
+        let auto = target.read_pixels(&gpu).unwrap();
+        let mut by_hand = WorldRenderer::new(&gpu);
+        assert!(by_hand.set_mesh(&gpu, 11, &capsule));
+        by_hand.set_compute_skinning(&gpu, false);
+        by_hand.render_views(&gpu, &rt, std::slice::from_ref(&many), &[]);
+        let differ = auto
+            .chunks(4)
+            .zip(target.read_pixels(&gpu).unwrap().chunks(4))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 2))
+            .count();
+        assert!(differ <= 8, "{differ} pixels differ from vertex skinning");
+        r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+        assert!(!r.compute_skinning(), "few passes again: off");
+    }
 }
 
 // M11-VAT-01

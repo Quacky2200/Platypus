@@ -286,6 +286,12 @@ class Crowd extends Component {
     // the light, can fall in view).
     const sun = new GameObject("Sun", { rotation: Quaternion.lookRotation(new Vector3(0, -1, 0.45)) });
     sun.addComponent(Light, { type: "directional", color: new Color(1, 0.96, 0.9, 1), intensity: 1.5, shadows: "soft", shadowStrength: 0.8 });
+    // `-- --lamp 1`: a street lamp casting shadows over block B, whose six faces draw the crowd
+    // again: enough passes for the renderer to skin once in a compute pass (TODO.md M11.h).
+    if (Application.args.includes("--lamp")) {
+      const lamp = new GameObject("Lamp", { position: new Vector3(B.x, 6, B.z) });
+      lamp.addComponent(Light, { type: "point", color: new Color(1, 0.85, 0.6, 1), intensity: 2, range: 30, shadows: "hard" });
+    }
     const grass = new GameObject("Park", { position: new Vector3(0, -0.12, 0), scale: new Vector3(700, 0.1, 400) });
     grass.addComponent(MeshRenderer, { mesh: "cube", material: mat(0.22, 0.33, 0.17) }).shadowCastingMode = "off";
     buildBlock("Block A", A);
