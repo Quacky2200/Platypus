@@ -3767,6 +3767,7 @@ declare namespace Physics :: function raycastAll(origin: Vector3, direction: Vec
 declare namespace Physics :: function restore(snapshot: number): boolean;
 declare namespace Physics :: function snapshot(): number;
 declare namespace Physics :: function step(): void;
+declare namespace Physics :: let asyncSimulation: boolean;
 declare namespace Physics :: let gravity: Vector3;
 declare namespace Physics2D
 declare namespace Physics2D :: function ignoreCollision(a: Collider2D, b: Collider2D, ignore?: boolean): void;

@@ -623,11 +623,22 @@ impl Native {
     pub fn fixed_tick(&mut self, scene: &mut Scene, ui: &mut UiTree, dt: f64) {
         if self.started {
             let _scope = platypus_scene::api::enter(scene);
+            self.settle_physics();
             log_faults(self.host.fixed_update(dt, &active));
             platypus_physics_api::step();
-            log_faults(self.host.dispatch_physics(&active));
+            // An async step (`Physics.asyncSimulation`) runs on: its contacts come when it ends.
+            if !platypus_physics_api::physics_api::async_simulation() {
+                log_faults(self.host.dispatch_physics(&active));
+            }
         }
         self.after_script(scene, ui);
+    }
+
+    /// Finishes a physics step still running on a worker and runs the contact hooks of steps
+    /// that finished since the last ones ran (nothing to do when steps run in turn).
+    fn settle_physics(&mut self) {
+        platypus_physics_api::finish_step();
+        log_faults(self.host.dispatch_physics(&active));
     }
 
     /// One frame: the game clock, timers, then `onUpdate` and `onLateUpdate`.

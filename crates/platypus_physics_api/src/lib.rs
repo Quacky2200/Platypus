@@ -18,6 +18,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use ts_api::{Handle, ts_api};
 
+mod asynchronous;
 mod comp;
 pub mod components;
 pub mod contacts;
@@ -155,11 +156,14 @@ thread_local! {
 }
 
 pub(crate) fn st<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    // A step running on a worker (`asyncSimulation`) finishes before anything reads or writes.
+    asynchronous::finish();
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
 /// A new empty world (a new game, tests).
 pub fn reset() {
+    asynchronous::discard();
     STATE.with(|s| *s.borrow_mut() = State::new());
     AFTER_STEP.with(|a| a.borrow_mut().clear());
     ragdoll::reset();
@@ -336,7 +340,27 @@ pub(crate) fn force_op(body: u32, what: &str, v: V3, point: Option<V3>) {
 /// Advances the world one fixed tick, moves the objects bodies are attached to, and keeps the
 /// contacts for [`take_contacts`].
 pub fn step() {
+    if asynchronous::enabled() {
+        // Finishes the last one first (two ticks in a frame), then starts this one on a worker.
+        asynchronous::finish();
+        comp::start_pending();
+        comp::sync_from_scene();
+        STATE.with(|s| s.borrow_mut().hits.clear());
+        asynchronous::start();
+        return;
+    }
     step_world();
+    after_step_callbacks();
+}
+
+/// Finishes a step running on a worker (`Physics.asyncSimulation`): the objects move, contacts
+/// are kept for [`take_contacts`] and `afterNextStep` closures run. The host calls it before the
+/// next fixed tick; any physics call does it too. False when no step was running.
+pub fn finish_step() -> bool {
+    asynchronous::finish()
+}
+
+fn after_step_callbacks() {
     // What was asked to run after the next step runs now, once.
     let callbacks = AFTER_STEP.with(|a| std::mem::take(&mut *a.borrow_mut()));
     ts_api::callback::emit(&callbacks, ());
@@ -351,9 +375,18 @@ thread_local! {
 fn step_world() {
     comp::start_pending();
     comp::sync_from_scene();
-    let (moves, grounded_now, contacts) = st(|s| {
+    st(|s| {
         s.hits.clear();
         s.physics.step();
+    });
+    finish_world(false);
+}
+
+/// What follows a step: objects go where their bodies went (unless `keep_script_moves` and a
+/// script moved the object while the step ran: the next step takes the script's pose), contacts
+/// and grounded characters are kept.
+fn finish_world(keep_script_moves: bool) {
+    let (moves, grounded_now, contacts) = st(|s| {
         let batch = s.physics.take_batch();
         let moves: Vec<(u32, ObjectId, [f32; 3], [f32; 4])> = batch
             .bodies
@@ -362,7 +395,7 @@ fn step_world() {
             .collect();
         (moves, batch.characters, batch.contacts)
     });
-    write_moves(moves);
+    write_moves(moves, keep_script_moves);
     st(|s| {
         for (id, g) in grounded_now {
             if g {
@@ -378,10 +411,20 @@ fn step_world() {
 
 /// Moves each attached object to where its body is (the world's poses of one step, or of a
 /// restored snapshot) and remembers the pose written, so a later move by a script shows.
-fn write_moves(moves: Vec<(u32, ObjectId, [f32; 3], [f32; 4])>) {
+fn write_moves(moves: Vec<(u32, ObjectId, [f32; 3], [f32; 4])>, keep_script_moves: bool) {
+    let last = keep_script_moves.then(|| st(|s| s.synced.clone()));
     let written = platypus_scene::api::with_scene(|scene| {
         let mut written = Vec::new();
         for (body, o, p, r) in moves {
+            // Moved by a script since the world last left it: not the pose written back then (read
+            // back the same, so compared exactly: an f32 dot of a quaternion with itself can fall
+            // short of 1).
+            if let Some(&left) = last.as_ref().and_then(|l| l.get(&body)) {
+                let w = scene.world(o);
+                if left != (w.position, w.rotation) {
+                    continue;
+                }
+            }
             let (p, r) = (
                 glam::Vec3::from_array(p),
                 glam::Quat::from_xyzw(r[0], r[1], r[2], r[3]),
@@ -416,7 +459,7 @@ fn restore_world(snapshot: f64) -> bool {
     });
     match moves {
         Some(moves) => {
-            write_moves(moves);
+            write_moves(moves, false);
             true
         }
         None => false,
@@ -543,6 +586,22 @@ pub mod physics_api {
 
     pub fn set_gravity(g: V3) {
         op("gravity", vec![v3(g)]);
+    }
+
+    /// Steps the world on a worker while the frame goes on (Unreal's async physics; off by
+    /// default): a fixed tick's step starts after `onFixedUpdate` and runs alongside `onUpdate`,
+    /// animation and drawing, and finishes before the next tick, or as soon as a script calls into
+    /// physics (a raycast, a force), so writes and queries see the stepped world as before.
+    /// Bodies' objects show the step from then: scripts and the drawn frame see them a tick
+    /// behind, and contact hooks run before the next `onFixedUpdate`, not right after the step.
+    /// A script's move of a body's object while the step runs wins over the step's.
+    #[property]
+    pub fn async_simulation() -> bool {
+        asynchronous::enabled()
+    }
+
+    pub fn set_async_simulation(on: bool) {
+        asynchronous::set_enabled(on);
     }
 
     /// A body: `"dynamic"` (simulated), `"fixed"` (never moves) or `"kinematic"` (moved by script).

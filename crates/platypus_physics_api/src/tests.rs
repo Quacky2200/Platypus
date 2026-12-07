@@ -833,3 +833,68 @@ fn a_vehicle_rests_on_its_wheels_drives_forward_steers_left_and_brakes() {
     run(240);
     assert!(v.speed() < 0.3, "stopped: {}", v.speed());
 }
+
+// M11-JOB-07
+//
+// `Physics.asyncSimulation`: a stack stepped on a worker ends where it does stepped in turn; while
+// a step runs the objects show the last one, a physics call finishes it, a script's move made
+// meanwhile wins over the step's, and the contacts come when it finishes.
+#[test]
+fn async_steps_end_where_steps_in_turn_do_and_finish_at_the_first_physics_call() {
+    let stack = |asynchronous: bool| {
+        let mut scene = setup();
+        let _scope = platypus_scene::api::enter(&mut scene);
+        crate::physics_api::set_async_simulation(asynchronous);
+        floor();
+        let boxes: Vec<ObjectId> = (0..6)
+            .map(|i| {
+                let o = make("box");
+                place(o, 0.15 * i as f32, 1.0 + 1.1 * i as f32, 0.0);
+                comp::rb_attach(o, false);
+                comp::col_attach(o, unit_box());
+                o
+            })
+            .collect();
+        run(90);
+        crate::finish_step();
+        boxes.iter().map(|&o| pos(o)).collect::<Vec<_>>()
+    };
+    assert_eq!(stack(true), stack(false), "the same steps, bit for bit");
+
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    crate::physics_api::set_async_simulation(true);
+    assert!(crate::physics_api::async_simulation());
+    floor();
+    let o = make("box");
+    place(o, 0.0, 1.2, 0.0);
+    comp::rb_attach(o, false);
+    comp::col_attach(o, unit_box());
+    step();
+    let before = pos(o);
+    assert_eq!(before.y, 1.2, "a tick behind while it runs");
+    // A query finishes it first, so it sees the stepped world (and the object moves with it).
+    crate::do_raycast(point(3.0, 0.9, 0.0), point(-1.0, 0.0, 0.0), 10.0);
+    assert!(pos(o).y < before.y, "stepped: {}", pos(o).y);
+    assert!(!crate::finish_step(), "nothing running any more");
+    run(30);
+    crate::finish_step();
+    assert!(!take_contacts().is_empty(), "it landed");
+    // Moved by a script while a step runs: the script's pose stays, and the body follows it.
+    step();
+    place(o, 4.0, 3.0, 0.0);
+    assert!(crate::finish_step());
+    assert_eq!(pos(o), Vec3::new(4.0, 3.0, 0.0));
+    step();
+    crate::finish_step();
+    assert!(
+        (pos(o).x - 4.0).abs() < 0.01 && pos(o).y < 3.0,
+        "{}",
+        pos(o)
+    );
+    reset();
+    assert!(
+        !crate::physics_api::async_simulation(),
+        "a new game steps in turn"
+    );
+}

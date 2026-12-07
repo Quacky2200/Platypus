@@ -15,6 +15,7 @@ platypus_core = { path = "../platypus_core" }
 platypus_engine_api = { path = "../platypus_engine_api" }
 platypus_kinds = { path = "../platypus_kinds" }
 serde_json = "1"
+platypus_jobs = { path = "../platypus_jobs" }
 platypus_math = { path = "../platypus_math" }
 platypus_physics = { path = "../platypus_physics" }
 platypus_scene = { path = "../platypus_scene" }

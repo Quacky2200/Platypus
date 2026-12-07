@@ -2250,9 +2250,13 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
 - [x] Physics on all cores: rapier's `parallel` feature (broad phase, narrow phase, island solving) on the same pool, the
   way Unity runs PhysX; deterministic (same poses and contact order every run, `M11-JOB-05`); ~1.5x on 4 threads for
   384 boxes
-- [ ] Async physics, one tick behind (Unreal's opt-in mode): the step runs while scripts run, writes queued, reads from the
+- [x] Async physics, one tick behind (Unreal's opt-in mode): the step runs while scripts run, writes queued, reads from the
   last finished state. Held back: it adds a tick of latency and raycasts in `onUpdate` would disagree with transforms;
-  revisit with profiles of physics-heavy games
+  revisit with profiles of physics-heavy games (2026-12-07: `Physics.asyncSimulation` / `PLATYPUS_ASYNC_PHYSICS=1`, off
+  by default; the world moves to a pool worker for the step and back before the next tick or at the first physics call,
+  so queries and writes wait for it rather than disagreeing; objects and the drawn frame are a tick behind, contact hooks
+  run before the next `onFixedUpdate`; same poses as in turn; `examples/threads` 10.6–11.1 ms to 9.3–9.5 ms a frame,
+  `M11-JOB-07`)
 - [x] `Time.timeScale` scales physics (fixed ticks follow scaled time, `M11-JOB-06`)
 - [x] Particles stepped and their quads built on the pool past 4096 live particles
 - [ ] Render commands built on a render thread (later: needs the registries split from the game thread)
