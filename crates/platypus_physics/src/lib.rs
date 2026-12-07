@@ -889,8 +889,9 @@ impl Physics {
 
     /// `joint id kind bodyA bodyB|null [anchorA] [anchorB] [params]`: joins two bodies at
     /// anchors in their own spaces (`null`: to the world, anchor B in world space).
-    /// Kinds and params: `fixed`; `ball` [swing limit, twist limit (degrees; 0: free)] (turns
-    /// about the anchor: swing about the bodies' local y and z, twist about x); `hinge` [axis x
+    /// Kinds and params: `fixed`; `ball` [swing limit, twist limit (degrees; 0: free), and
+    /// optionally twist axis x y z in body A's space and A's rest rotation in B's space x y z w]
+    /// (turns about the anchor: twist about the axis, x without one, swing across it); `hinge` [axis x
     /// y z, use limits (0/1), min, max (degrees), use motor (0/1), target speed (degrees
     /// per second), motor strength]; `spring` [rest length, stiffness, damping]; `rope`
     /// [max length]. Joined bodies don't collide with each other.
@@ -933,6 +934,18 @@ impl Physics {
                 if twist > 0.0 {
                     let t = twist.to_radians();
                     b = b.limits(JointAxis::AngX, [-t, t]);
+                }
+                // A twist axis in body 1's space and body 1's rest rotation in body 2's space: the
+                // joint's frames turned so the twist runs along it (a bone's length), at rest
+                // relative to each other.
+                if p.len() >= 9 {
+                    let axis = Vector::new(n(2, 1.0), n(3, 0.0), n(4, 0.0)).normalize_or(Vector::X);
+                    let frame1 = Rotation::from_rotation_arc(Vector::X, axis);
+                    let rest =
+                        Rotation::from_xyzw(n(5, 0.0), n(6, 0.0), n(7, 0.0), n(8, 1.0)).normalize();
+                    b = b
+                        .local_frame1(Pose::from_parts(anchor1, frame1))
+                        .local_frame2(Pose::from_parts(anchor2, rest * frame1));
                 }
                 b.into()
             }

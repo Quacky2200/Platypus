@@ -188,6 +188,8 @@ pub(crate) struct Jt {
     /// A ball joint's swing (about local y and z) and twist (about x) limits in degrees, 0: free.
     pub swing_limit: f64,
     pub twist_limit: f64,
+    /// A ball joint twists about `axis` (in its body's space) rather than its local x.
+    pub twist_along: bool,
     /// The rapier joint (0: not made yet).
     pub joint: u32,
 }
@@ -226,6 +228,7 @@ impl Jt {
             max_distance: 2.0,
             swing_limit: 0.0,
             twist_limit: 0.0,
+            twist_along: false,
             joint: 0,
         }
     }
@@ -1125,6 +1128,25 @@ pub(crate) fn joint_build(h: u32) {
             vec![rest, j.spring, j.damper]
         }
         "rope" => vec![j.max_distance],
+        "ball" if j.twist_along => {
+            // The twist along `axis` (`M11-RAG-03`), the frames at rest relative to each other.
+            let rest = match (tr, other_object.and_then(world_transform)) {
+                (Some(a), Some(b)) => b.rotation.inverse() * a.rotation,
+                (Some(a), None) => a.rotation,
+                _ => glam::Quat::IDENTITY,
+            };
+            vec![
+                j.swing_limit,
+                j.twist_limit,
+                j.axis.x,
+                j.axis.y,
+                j.axis.z,
+                f64::from(rest.x),
+                f64::from(rest.y),
+                f64::from(rest.z),
+                f64::from(rest.w),
+            ]
+        }
         "ball" => vec![j.swing_limit, j.twist_limit],
         _ => Vec::new(),
     };

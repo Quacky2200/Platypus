@@ -213,6 +213,28 @@ pub mod joints_api {
             jset(self.0, |j| j.twist_limit = degrees.max(0.0));
         }
 
+        /// The axis it twists about, in its object's space (a bone's length); swings are across
+        /// it. Zero, the default, is the object's local x with swings about y and z.
+        #[property]
+        pub fn twist_axis(self) -> V3 {
+            jg(self.0, |j| if j.twist_along { j.axis } else { V3::ZERO })
+        }
+
+        pub fn set_twist_axis(self, a: V3) {
+            jset(self.0, |j| {
+                j.twist_along = a.x != 0.0 || a.y != 0.0 || a.z != 0.0;
+                j.axis = if j.twist_along {
+                    a
+                } else {
+                    V3 {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    }
+                };
+            });
+        }
+
         pub fn destroy(self) {
             comp::joint_destroy(self.0);
         }

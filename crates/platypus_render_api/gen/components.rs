@@ -3024,9 +3024,16 @@ pub struct ClothBox {
                 default: Dv::Float(1.0),
                 doc: r#"0 leaves the animated pose, 1 reaches fully."#,
             },
+            Field {
+                ts: r#"maxBend"#,
+                rs: r#"max_bend"#,
+                ty: r#"f64"#,
+                default: Dv::Float(180.0),
+                doc: r#"Degrees each joint bends at most from the line of the link before it (180: no limit), so a tail curls instead of folding."#,
+            },
         ],
         skip_save: &[],
-        save_if_changed: &[],
+        save_if_changed: &[r#"maxBend"#],
         set_hook: &[],
         extra_fields: &[],
         extra_defaults: &[],
@@ -3144,7 +3151,7 @@ pub fn late_update_ik() {
         ik_begin(&joints);
         let from: Vec<V3> = joints.iter().map(|&j| scene::position(j)).collect();
         let rotations: Vec<platypus_math::Q> = joints.iter().map(|&j| scene::rotation(j)).collect();
-        let to = ik::fabrik(&from, scene::position(target), d.iterations.max(1.0) as u32, d.tolerance.max(1e-6));
+        let to = ik::fabrik_limited(&from, scene::position(target), d.iterations.max(1.0) as u32, d.tolerance.max(1e-6), d.max_bend.clamp(0.0, 180.0));
         let new = ik::chain_rotations(&from, &rotations, &to, d.weight.min(1.0));
         for (j, q) in joints.iter().zip(new) {
             scene::set_rotation(*j, q);
@@ -3247,15 +3254,76 @@ pub fn late_update_ik() {
         extra_fields: &[
             r#"pub frames: Vec<u32>,"#,
             r#"pub frames_key: (u32, u64, u64, u64),"#,
+            r#"/// Named clips (`addClip`), and the one playing ("" for none)."#,
+            r#"pub clips: Vec<FlipbookClip>,"#,
+            r#"pub clip: String,"#,
+            r#"/// The frame last shown, counted from the start, not wrapped (for frame events; -1 before the first)."#,
+            r#"pub last_cell: i64,"#,
         ],
-        extra_defaults: &[r#"frames: Vec::new(),"#, r#"frames_key: (0, 0, 0, 0),"#],
-        extra_save: None,
-        extra_load: None,
+        extra_defaults: &[
+            r#"frames: Vec::new(),"#,
+            r#"frames_key: (0, 0, 0, 0),"#,
+            r#"clips: Vec::new(),"#,
+            r#"clip: String::new(),"#,
+            r#"last_cell: -1,"#,
+        ],
+        extra_save: Some(
+            r#"if !d.clips.is_empty() { m.insert("clips".into(), Value::Array(d.clips.iter().map(|c| json!({ "name": c.name, "first": c.first, "count": c.count, "fps": c.fps, "loop": c.looping })).collect())); } if !d.clip.is_empty() { m.insert("clip".into(), json!(d.clip)); }"#,
+        ),
+        extra_load: Some(
+            r#""clips" => v.as_array().map(|a| { d.clips = a.iter().map(|c| FlipbookClip { name: c["name"].as_str().unwrap_or_default().to_owned(), first: c["first"].as_f64().unwrap_or(0.0), count: c["count"].as_f64().unwrap_or(0.0), fps: c["fps"].as_f64().unwrap_or(12.0), looping: c["loop"].as_bool().unwrap_or(true) }).collect(); }), "clip" => v.as_str().map(|s| d.clip = s.to_owned())"#,
+        ),
         extra_handles: &[],
         extra_records: &[],
         extra_value_types: &[],
         items: Some(
             r#"
+/// A named run of cells a `SpriteAnimator` plays (`addClip`, `playClip`; `M11-SPR-02`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlipbookClip {
+    pub name: String,
+    pub first: f64,
+    pub count: f64,
+    pub fps: f64,
+    pub looping: bool,
+}
+
+/// A frame event: the clip it belongs to ("" for any), the cell (counted from the clip's first)
+/// and what to call.
+type FrameEvent = (String, usize, ts_api::Callback<(f64,)>);
+
+thread_local! {
+    /// Frame events by animator.
+    static FLIPBOOK_EVENTS: std::cell::RefCell<std::collections::HashMap<u32, Vec<FrameEvent>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Forgets every flipbook frame event (a new game).
+pub fn reset_flipbook_events() {
+    FLIPBOOK_EVENTS.with(|e| e.borrow_mut().clear());
+}
+
+/// The cells entered going from frame `last` to frame `now` (frames counted from the clip's
+/// start, not wrapped; -1: none shown yet) among `count`: those passed in a long frame too, round
+/// the loop as often as it went round (at most a few times).
+fn cells_entered(last: i64, now: i64, count: usize, looping: bool) -> Vec<usize> {
+    if count == 0 || now <= last {
+        return Vec::new();
+    }
+    let from = (last + 1).max(now - 4 * count as i64).max(0);
+    let mut cells: Vec<usize> = (from..=now)
+        .map(|k| if looping { k as usize % count } else { (k as usize).min(count - 1) })
+        .collect();
+    if !looping {
+        // Held on the last cell: entered once.
+        cells.dedup();
+        if last >= count as i64 - 1 {
+            cells.clear();
+        }
+    }
+    cells
+}
+
 /// The cell a `SpriteAnimator` shows `time` seconds in: its index among the cells it plays, and
 /// whether a non-looping one has finished.
 pub fn sprite_animator_frame(time: f64, fps: f64, count: usize, looping: bool) -> (usize, bool) {
@@ -3274,6 +3342,7 @@ pub fn sprite_animator_frame(time: f64, fps: f64, count: usize, looping: bool) -
 /// object's `SpriteRenderer` (its sprites made the first time, once the sheet has loaded). The host
 /// calls it once a frame with the scaled delta time.
 pub fn update_sprite_animators(dt: f64) {
+    let mut fire: Vec<(ts_api::Callback<(f64,)>, f64)> = Vec::new();
     for (r, d) in sprite_animators() {
         let (w, h) = super::texture_size(TextureRef(d.texture));
         if d.texture == 0 || w <= 0.0 || h <= 0.0 {
@@ -3302,12 +3371,29 @@ pub fn update_sprite_animators(dt: f64) {
         let count = if d.frame_count >= 1.0 { (d.frame_count as usize).min(cells - first) } else { cells - first };
         let time = if d.playing { d.time + dt } else { d.time };
         let (i, done) = sprite_animator_frame(time, d.fps, count, d.looping);
+        let frame = (time.max(0.0) * d.fps.max(0.0)).floor() as i64;
         with_sprite_animator(r, |d| {
             d.time = time;
+            d.last_cell = frame;
             if done {
                 d.playing = false;
             }
         });
+        // Frame events of the cells it entered (of its clip, or of any), in order.
+        let entered = cells_entered(d.last_cell, frame, count, d.looping);
+        if !entered.is_empty() {
+            FLIPBOOK_EVENTS.with(|e| {
+                let events = e.borrow();
+                let events = events.get(&r.0).map(Vec::as_slice).unwrap_or_default();
+                for c in &entered {
+                    for (clip, cell, f) in events {
+                        if (clip.is_empty() || *clip == d.clip) && cell == c {
+                            fire.push((f.clone(), *cell as f64));
+                        }
+                    }
+                }
+            });
+        }
         let sprite = frames[first + i];
         for sr in sprite_renderers_on(d.object) {
             with_sprite_renderer(sr, |s| {
@@ -3316,6 +3402,10 @@ pub fn update_sprite_animators(dt: f64) {
                 }
             });
         }
+    }
+    // After every animator moved on: a handler may play another clip.
+    for (f, cell) in fire {
+        ts_api::callback::emit(&[f], (cell,));
     }
 }
 "#,
@@ -3334,7 +3424,56 @@ pub fn update_sprite_animators(dt: f64) {
                 }
                 d.time = 0.0;
                 d.playing = true;
+                d.clip.clear();
+                d.last_cell = -1;
             });
+        }
+
+        /// Names cells `first` to `first + count - 1` played at `fps` (looping or not) as clip
+        /// `name`, for `playClip` (one of the same name is replaced).
+        #[optional(fps = 12, looping = true)]
+        pub fn add_clip(self, name: String, first: f64, count: f64, fps: f64, looping: bool) {
+            with_sprite_animator(self, |d| {
+                d.clips.retain(|c| c.name != name);
+                d.clips.push(super::FlipbookClip { name, first: first.max(0.0), count: count.max(0.0), fps, looping });
+            });
+        }
+
+        /// Plays clip `name` from its start; false when there is none of that name.
+        pub fn play_clip(self, name: String) -> bool {
+            with_sprite_animator(self, |d| {
+                let Some(c) = d.clips.iter().find(|c| c.name == name).cloned() else {
+                    return false;
+                };
+                d.first_frame = c.first;
+                d.frame_count = c.count;
+                d.fps = c.fps;
+                d.looping = c.looping;
+                d.time = 0.0;
+                d.playing = true;
+                d.clip = c.name;
+                d.last_cell = -1;
+                true
+            })
+            .unwrap_or(false)
+        }
+
+        /// The clip playing ("" when it plays cells `play` or its fields chose).
+        #[property]
+        pub fn clip(self) -> String {
+            with_sprite_animator(self, |d| d.clip.clone()).unwrap_or_default()
+        }
+
+        /// Calls `f` with the cell each time the animator shows cell `frame` (counted from the
+        /// cells it plays; passed cells count too), whatever it plays.
+        pub fn on_frame(self, frame: f64, f: ts_api::Callback<(f64,)>) {
+            self.on_clip_frame(String::new(), frame, f);
+        }
+
+        /// `onFrame` for clip `clip` only (a footstep on a walk's cell 3).
+        pub fn on_clip_frame(self, clip: String, frame: f64, f: ts_api::Callback<(f64,)>) {
+            let cell = frame.max(0.0) as usize;
+            super::FLIPBOOK_EVENTS.with(|e| e.borrow_mut().entry(self.0).or_default().push((clip, cell, f)));
         }
 
         /// The cell it shows now, counted from `firstFrame`.

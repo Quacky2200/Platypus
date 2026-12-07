@@ -11,12 +11,16 @@ Legend: `[ ]` to do · `[~]` in progress · `[x]` done
 - Done and committed today: M11.b (scene parse on workers, world / texture streaming), M11.c (data assets, save
   games), M11.d (input), M11.e (moved-only check, parallel shown lists, Hi-Z occlusion; render bundles tried, no gain),
   M11.f (async `generateLods`, dithered LOD cross-fades via `mesh_index` top bits, `lodBias` / `forceLodLevel`), M11.g
-  (custom `lighting`, shader textures 10/11, shared pipeline cache + warm-up, shader graphs + editor panel).
-- Next, in order: M11.h + M11.a (compute skinning that pays, baked animation follow-ups, skinning prep on the pool,
-  async physics, render thread), then the M11.i rest items (animation, decals, cookies, water, terrain, rendering,
-  cameras, cinematics, localization, physics, audio, shipping).
+  (custom `lighting`, shader textures 10/11, shared pipeline cache + warm-up, shader graphs + editor panel), M11.h
+  (compact compute skinning + auto switch, baked animation follow-ups and `.vat` files), M11.a (async physics
+  `Physics.asyncSimulation`, skinning prep on the pool, the render thread `render_thread.rs`, on by default:
+  `decisions.md` asks the user to confirm that default).
+- Next, in order: the M11.i rest items (animation, decals, cookies, water, terrain, rendering, cameras, cinematics,
+  localization, physics, audio, shipping), then the full sweep, merge-on-target, clean-branches.
 - Benchmarks: `bash` the scratchpad `ab.sh` pattern: release host, windowless `--bench` on `examples/draw-calls`
-  `-- --blocks 100000`; A/B switches `PLATYPUS_MOVED_CHECK=0`, `PLATYPUS_SHOWN_CACHE=0`.
+  `-- --blocks 100000`, `examples/crowd` with `--bench-input crowd1000.json`, `examples/threads --frames 400`; A/B
+  switches `PLATYPUS_MOVED_CHECK=0`, `PLATYPUS_SHOWN_CACHE=0`, `PLATYPUS_RENDER_THREAD=0`, `PLATYPUS_ASYNC_PHYSICS=1`,
+  `PLATYPUS_COMPUTE_SKIN=0|1`.
 - Rules learned: never `cargo fmt --all` (it formats ../ts-lang, ../web-ui, ../ts-native; use `cargo fmt -p`);
   one cargo run at a time (two at once locked the app test exe, link error 1104); `PLATYPUS_BLESS=1` re-blesses
   `tools/platypus_build/tests/golden/api_surface.txt` when the script API grows; render tests are

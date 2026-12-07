@@ -724,6 +724,153 @@ fn a_ragdoll_follows_the_bones_until_it_goes_limp_and_restores() {
     assert!(!crate::ragdoll::set_active(bones[0], true));
 }
 
+/// A three-bone chain straight up (bones along their local y, as exported skeletons are), its
+/// root held still; the twist after spinning the middle bone about `spin` (world) for a while.
+fn ragdoll_turn(spin: Vec3) -> (f32, f32) {
+    use crate::{CharacterJointRef, RigidbodyRef};
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    crate::physics_api::set_gravity(V3::ZERO);
+    let mut bones = Vec::new();
+    for i in 0..3 {
+        let b = make(&format!("bone{i}"));
+        if let Some(&parent) = bones.last() {
+            platypus_scene::api::with_scene(|s| s.set_parent(b, Some(parent), false));
+        }
+        place(b, 0.0, 1.0 + i as f32, 0.0);
+        bones.push(b);
+    }
+    let options = crate::ragdoll::Options {
+        total_mass: 10.0,
+        thickness: 0.1,
+        swing: 60.0,
+        twist: 10.0,
+    };
+    crate::ragdoll::build(bones[0], options);
+    let joint = CharacterJointRef::find_on(bones[1]);
+    let axis = joint.twist_axis();
+    assert!(
+        (axis.y - 1.0).abs() < 1e-9,
+        "twists along the bone: {axis:?}"
+    );
+    crate::ragdoll::set_active(bones[0], true);
+    RigidbodyRef::find_on(bones[0]).set_is_kinematic(true);
+    let mid = RigidbodyRef::find_on(bones[1]);
+    mid.set_angular_velocity(V3 {
+        x: f64::from(spin.x),
+        y: f64::from(spin.y),
+        z: f64::from(spin.z),
+    });
+    let mut most = (0.0f32, 0.0f32);
+    for _ in 0..40 {
+        step();
+        let q = platypus_scene::api::with_scene(|s| s.world(bones[1]).rotation).unwrap();
+        // About the bone (y), and across it.
+        let twist = 2.0 * q.y.atan2(q.w).abs().to_degrees();
+        let swing = (q * Vec3::Y).angle_between(Vec3::Y).to_degrees();
+        most = (most.0.max(twist), most.1.max(swing));
+    }
+    most
+}
+
+// M11-RAG-02
+//
+// A ragdoll's joints twist about the bone's own length: spun about the bone, the middle bone stops
+// near its 10 degree twist limit; spun across it, it swings well past 10 degrees (up to its 60).
+#[test]
+fn ragdoll_joints_twist_along_the_bone_and_swing_across_it() {
+    let (twist, _) = ragdoll_turn(Vec3::Y * 4.0);
+    assert!(twist < 16.0, "twist held near 10 degrees: {twist}");
+    let (_, swing) = ragdoll_turn(Vec3::Z * 4.0);
+    assert!(swing > 25.0, "swings freely across: {swing}");
+}
+
+// M11-RAG-03
+//
+// `Ragdoll.blendToAnimation`: a fallen ragdoll goes kinematic where it lies and blends, eased, to
+// the pose the animation gives its bones, reaching it at the end.
+#[test]
+fn a_ragdoll_gets_up_by_blending_from_where_it_lay_to_the_animation() {
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    floor();
+    let mut bones = Vec::new();
+    for i in 0..3 {
+        let b = make(&format!("bone{i}"));
+        if let Some(&parent) = bones.last() {
+            platypus_scene::api::with_scene(|s| s.set_parent(b, Some(parent), false));
+        }
+        place(b, i as f32 * 0.3, 2.0 + i as f32 * 0.5, 0.0);
+        bones.push(b);
+    }
+    let options = crate::ragdoll::Options {
+        total_mass: 10.0,
+        thickness: 0.2,
+        swing: 45.0,
+        twist: 25.0,
+    };
+    crate::ragdoll::build(bones[0], options);
+    let animated: Vec<(Vec3, Quat)> = bones
+        .iter()
+        .map(|&b| {
+            let t = platypus_scene::api::with_scene(|s| s.local(b))
+                .flatten()
+                .unwrap();
+            (t.position, t.rotation)
+        })
+        .collect();
+    crate::ragdoll::set_active(bones[0], true);
+    run(180);
+    let lying = pos(bones[2]);
+    assert!(lying.y < 1.0, "fallen: {lying}");
+    assert!(crate::ragdoll::blend_to_animation(bones[0], 1.0));
+    assert!(crate::ragdoll::ragdoll_api::is_getting_up(bones[0]));
+    // Each frame the animator writes its pose, then the blend.
+    let pose = |k: usize| {
+        for (&b, (p, q)) in bones.iter().zip(&animated) {
+            platypus_scene::api::with_scene(|s| {
+                s.set_local(
+                    b,
+                    platypus_scene::Transform {
+                        position: *p,
+                        rotation: *q,
+                        scale: Vec3::ONE,
+                    },
+                )
+            });
+        }
+        for _ in 0..k {
+            crate::ragdoll::late_update(0.1);
+            step();
+        }
+    };
+    pose(1);
+    let first = pos(bones[2]);
+    assert!(
+        first.distance(lying) < 0.2,
+        "starts where it lay: {first} vs {lying}"
+    );
+    for _ in 0..4 {
+        pose(1);
+    }
+    let half = pos(bones[2]);
+    assert!(
+        half.y > lying.y + 0.3 && half.y < 3.0 - 0.3,
+        "on its way up: {half}"
+    );
+    for _ in 0..6 {
+        pose(1);
+    }
+    assert!(
+        !crate::ragdoll::ragdoll_api::is_getting_up(bones[0]),
+        "done"
+    );
+    let up = pos(bones[2]);
+    assert!((up.y - 3.0).abs() < 0.02, "the animated pose: {up}");
+    run(30);
+    assert!((pos(bones[2]).y - 3.0).abs() < 0.02, "kinematic, it stays");
+}
+
 // M11-PER-01
 //
 // `Perception`: a guard looking down -z sees a player in front within range, not one behind it,

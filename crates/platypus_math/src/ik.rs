@@ -134,6 +134,35 @@ pub fn aim(position: V3, rotation: Q, axis: V3, target: V3, weight: f64, max_deg
 /// and the root where it is: FABRIK, up to `iterations` passes or until within `tolerance`.
 /// Out of reach, the chain points straight at the target.
 pub fn fabrik(joints: &[V3], target: V3, iterations: u32, tolerance: f64) -> Vec<V3> {
+    fabrik_limited(joints, target, iterations, tolerance, 180.0)
+}
+
+/// `d` turned towards `along` until at most `max_degrees` from it (unit vectors).
+fn within_cone(along: V3, d: V3, max_degrees: f64) -> V3 {
+    let angle = angle_between(along, d).to_degrees();
+    if angle <= max_degrees || angle < 1e-9 {
+        return d;
+    }
+    let turn = if angle > 179.999 {
+        // Straight back: bend about any axis across the link.
+        Q::angle_axis(max_degrees, any_perpendicular(along))
+    } else {
+        Q::IDENTITY.slerp(Q::from_to_rotation(along, d), max_degrees / angle)
+    };
+    turn.rotate(along).normalized()
+}
+
+/// [`fabrik`] with joint limits (`M11-IK-05`): each joint bends at most `max_bend` degrees from
+/// the line of the link before it, so a tail or spine curls instead of folding back on itself.
+/// 180 is no limit.
+pub fn fabrik_limited(
+    joints: &[V3],
+    target: V3,
+    iterations: u32,
+    tolerance: f64,
+    max_bend: f64,
+) -> Vec<V3> {
+    let limited = max_bend < 180.0;
     let mut p = joints.to_vec();
     let n = p.len();
     if n < 2 {
@@ -164,15 +193,22 @@ pub fn fabrik(joints: &[V3], target: V3, iterations: u32, tolerance: f64) -> Vec
             };
             p[i] = p[i + 1].add(d.scale(lengths[i]));
         }
-        // Forward: the root back in place, each joint pulled after it.
+        // Forward: the root back in place, each joint pulled after it (and kept within its limit
+        // of the link before).
         p[0] = root;
         for i in 1..n {
             let d = p[i].sub(p[i - 1]);
-            let d = if d.magnitude() < EPS {
+            let mut d = if d.magnitude() < EPS {
                 any_perpendicular(V3::UP)
             } else {
                 d.normalized()
             };
+            if limited && i >= 2 {
+                let before = p[i - 1].sub(p[i - 2]);
+                if before.magnitude() > EPS {
+                    d = within_cone(before.normalized(), d, max_bend);
+                }
+            }
             p[i] = p[i - 1].add(d.scale(lengths[i - 1]));
         }
     }
@@ -315,5 +351,35 @@ mod tests {
         // Out of reach: straight at the target.
         let far = fabrik(&chain, v3(10.0, 0.0, 0.0), 10, 1e-6);
         assert!(near(far[3], v3(3.0, 0.0, 0.0)));
+    }
+
+    // M11-IK-05
+    #[test]
+    fn a_limited_chain_bends_no_joint_past_its_limit_and_still_reaches_what_it_can() {
+        // Five joints straight up; a target low beside the root makes free FABRIK fold the chain.
+        let chain: Vec<V3> = (0..5).map(|i| v3(0.0, f64::from(i), 0.0)).collect();
+        let target = v3(1.0, 0.5, 0.0);
+        let bends = |p: &[V3]| -> f64 {
+            p.windows(3)
+                .map(|w| angle_between(w[1].sub(w[0]), w[2].sub(w[1])).to_degrees())
+                .fold(0.0, f64::max)
+        };
+        let free = fabrik(&chain, target, 50, 1e-6);
+        assert!(bends(&free) > 60.0, "free folds: {}", bends(&free));
+        let limited = fabrik_limited(&chain, target, 50, 1e-6, 45.0);
+        assert!(bends(&limited) <= 45.0 + 1e-6, "{}", bends(&limited));
+        for (w, l) in limited.windows(2).zip(chain.windows(2)) {
+            let (a, b) = (w[1].sub(w[0]).magnitude(), l[1].sub(l[0]).magnitude());
+            assert!((a - b).abs() < 1e-9, "lengths kept");
+        }
+        assert!(near(limited[0], V3::ZERO), "root kept");
+        // A target it can reach curled within the limit: reached (to a centimetre or so; limits
+        // slow FABRIK down).
+        let easy = v3(1.5, 3.2, 0.0);
+        let p = fabrik_limited(&chain, easy, 50, 1e-6, 45.0);
+        assert!(p[4].sub(easy).magnitude() < 0.02, "{:?}", p[4]);
+        assert!(bends(&p) <= 45.0 + 1e-6);
+        // 180: the same as free FABRIK.
+        assert_eq!(fabrik_limited(&chain, target, 50, 1e-6, 180.0), free);
     }
 }

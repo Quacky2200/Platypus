@@ -31,7 +31,13 @@ struct Built {
     root: ObjectId,
     bones: Vec<Bone>,
     active: bool,
+    /// Getting up: the pose it lay in (local, per bone) and how far into the blend back to the
+    /// animation it is (seconds done, seconds in all).
+    get_up: Option<(Pose, f64, f64)>,
 }
+
+/// Each bone's local position and rotation.
+type Pose = Vec<(V3, Q)>;
 
 thread_local! {
     static RAGDOLLS: RefCell<Vec<Built>> = const { RefCell::new(Vec::new()) };
@@ -126,6 +132,8 @@ pub fn build(root: ObjectId, o: Options) -> usize {
             j.set_connected_body(pb);
             j.set_swing_limit(o.swing);
             j.set_twist_limit(o.twist);
+            // The limits about the bone itself: twist along its length, swing across it.
+            j.set_twist_axis(end.normalized());
         }
         bones.push(Bone {
             object: b,
@@ -139,6 +147,7 @@ pub fn build(root: ObjectId, o: Options) -> usize {
             root,
             bones,
             active: false,
+            get_up: None,
         })
     });
     made
@@ -192,10 +201,68 @@ pub fn set_active(root: ObjectId, on: bool) -> bool {
     true
 }
 
+/// Starts getting up (`M11-RAG-04`): the bodies go kinematic where they lie, and over `seconds`
+/// each bone blends from the pose it lay in to the pose the animation gives it ([`late_update`]).
+/// The figure's `Animator` should be on again (playing a get-up clip, say), and its top object
+/// moved to where the hips lie first if the clip starts from there.
+pub fn blend_to_animation(root: ObjectId, seconds: f64) -> bool {
+    let Some(bones) = with_built(root, |b| {
+        b.active = false;
+        b.bones
+            .iter()
+            .map(|x| (x.object, x.body))
+            .collect::<Vec<_>>()
+    }) else {
+        return false;
+    };
+    let mut lying = Vec::with_capacity(bones.len());
+    for (o, body) in bones {
+        if let Some(b) = body {
+            b.set_is_kinematic(true);
+            b.set_velocity(V3::ZERO);
+            b.set_angular_velocity(V3::ZERO);
+        }
+        lying.push((scene::local_position(o), scene::local_rotation(o)));
+    }
+    with_built(root, |b| b.get_up = Some((lying, 0.0, seconds.max(1e-3))));
+    true
+}
+
+/// Blends ragdolls that are getting up from where they lay to the pose the animation gave their
+/// bones this frame. The host calls it once a frame, after the animators and before IK.
+pub fn late_update(dt: f64) {
+    let rising: Vec<(Vec<ObjectId>, Pose, f64)> = RAGDOLLS.with(|r| {
+        let mut r = r.borrow_mut();
+        let mut out = Vec::new();
+        for b in r.iter_mut() {
+            let Some((lying, done, all)) = &mut b.get_up else {
+                continue;
+            };
+            *done += dt.max(0.0);
+            let t = (*done / *all).min(1.0);
+            // Eased in and out: no jolt at either end.
+            let k = t * t * (3.0 - 2.0 * t);
+            out.push((b.bones.iter().map(|x| x.object).collect(), lying.clone(), k));
+            if t >= 1.0 {
+                b.get_up = None;
+            }
+        }
+        out
+    });
+    for (bones, lying, k) in rising {
+        for (o, (p, q)) in bones.into_iter().zip(lying) {
+            let (ap, aq) = (scene::local_position(o), scene::local_rotation(o));
+            scene::set_local_position(o, p.add(ap.sub(p).scale(k)));
+            scene::set_local_rotation(o, q.slerp(aq, k));
+        }
+    }
+}
+
 /// Puts every bone back where it was when built, kinematic again.
 pub fn restore(root: ObjectId) -> bool {
     let Some(bones) = with_built(root, |b| {
         b.active = false;
+        b.get_up = None;
         b.bones
             .iter()
             .map(|x| (x.object, x.body, x.rest))
@@ -258,6 +325,19 @@ pub mod ragdoll_api {
     /// Puts every bone back where it was built, kinematic again.
     pub fn restore(root: ObjectId) -> bool {
         super::restore(root)
+    }
+
+    /// Gets up: the bodies stop where they lie (kinematic again) and over `seconds` (0.5) each
+    /// bone blends from that pose to the one its animation gives it. Switch the `Animator` back
+    /// on first, playing a get-up clip; move the figure to the hips if the clip starts there.
+    #[optional(seconds = 0.5)]
+    pub fn blend_to_animation(root: ObjectId, seconds: f64) -> bool {
+        super::blend_to_animation(root, seconds)
+    }
+
+    /// Whether the ragdoll of `root` is still blending back to its animation.
+    pub fn is_getting_up(root: ObjectId) -> bool {
+        super::with_built(root, |b| b.get_up.is_some()).unwrap_or(false)
     }
 
     /// Takes the ragdoll apart (its bodies, colliders and joints).

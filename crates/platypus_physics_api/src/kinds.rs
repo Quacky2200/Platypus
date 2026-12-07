@@ -344,6 +344,9 @@ fn save(h: u32) -> Map<String, Value> {
                 "ball" => {
                     m.insert("swingLimit".into(), json!(j.swing_limit));
                     m.insert("twistLimit".into(), json!(j.twist_limit));
+                    if j.twist_along {
+                        m.insert("twistAxis".into(), vec3_json(j.axis));
+                    }
                 }
                 _ => {}
             }
@@ -539,6 +542,10 @@ fn load_joint(h: u32, props: &Props, w: &mut Vec<String>) {
                 "maxDistance" => j.max_distance = v.as_f64()?,
                 "swingLimit" => j.swing_limit = v.as_f64()?.max(0.0),
                 "twistLimit" => j.twist_limit = v.as_f64()?.max(0.0),
+                "twistAxis" => {
+                    j.axis = vec3(v)?;
+                    j.twist_along = j.axis.x != 0.0 || j.axis.y != 0.0 || j.axis.z != 0.0;
+                }
                 _ => {
                     w.push(format!("no property `{k}` yet; dropped"));
                 }

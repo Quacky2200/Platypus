@@ -607,6 +607,7 @@ declare class CapsuleCollider2D :: static findOn(object: GameObject): CapsuleCol
 declare class ChainIK
 declare class ChainIK :: getComponent<T>(cls: { prototype: T }): T | undefined;
 declare class ChainIK :: iterations: number;
+declare class ChainIK :: maxBend: number;
 declare class ChainIK :: readonly gameObject: GameObject;
 declare class ChainIK :: readonly transform: Transform;
 declare class ChainIK :: root: GameObject | null;
@@ -648,6 +649,7 @@ declare class CharacterJoint :: readonly transform: Transform;
 declare class CharacterJoint :: static attach(object: GameObject): CharacterJoint;
 declare class CharacterJoint :: static findOn(object: GameObject): CharacterJoint;
 declare class CharacterJoint :: swingLimit: number;
+declare class CharacterJoint :: twistAxis: Vector3;
 declare class CharacterJoint :: twistLimit: number;
 declare class CircleCollider2D
 declare class CircleCollider2D :: bounciness: number;
@@ -2068,6 +2070,8 @@ declare class Sprite :: static grid(texture: Texture, columns: number, rows: num
 declare class Sprite :: static gridCell(texture: Texture, columns: number, rows: number, index: number): Sprite;
 declare class Sprite :: texture: Texture | null;
 declare class SpriteAnimator
+declare class SpriteAnimator :: addClip(name: string, first: number, count: number, fps?: number, looping?: boolean): void;
+declare class SpriteAnimator :: addClip(name: string, first: number, count: number, options?: { fps?: number; looping?: boolean }): void;
 declare class SpriteAnimator :: columns: number;
 declare class SpriteAnimator :: firstFrame: number;
 declare class SpriteAnimator :: fps: number;
@@ -2075,10 +2079,14 @@ declare class SpriteAnimator :: frame(): number;
 declare class SpriteAnimator :: frameCount: number;
 declare class SpriteAnimator :: getComponent<T>(cls: { prototype: T }): T | undefined;
 declare class SpriteAnimator :: looping: boolean;
+declare class SpriteAnimator :: onClipFrame(clip: string, frame: number, f: (a0: number) => void): void;
+declare class SpriteAnimator :: onFrame(frame: number, f: (a0: number) => void): void;
 declare class SpriteAnimator :: pixelsPerUnit: number;
 declare class SpriteAnimator :: play(first: number, count?: number, fps?: number): void;
 declare class SpriteAnimator :: play(first: number, options?: { count?: number; fps?: number }): void;
+declare class SpriteAnimator :: playClip(name: string): boolean;
 declare class SpriteAnimator :: playing: boolean;
+declare class SpriteAnimator :: readonly clip: string;
 declare class SpriteAnimator :: readonly gameObject: GameObject;
 declare class SpriteAnimator :: readonly transform: Transform;
 declare class SpriteAnimator :: rows: number;
@@ -3865,9 +3873,12 @@ declare namespace Quaternion :: function lookRotation(direction: Vector3): Quate
 declare namespace Quaternion :: function lookRotation(direction: Vector3, up: Vector3): Quaternion;
 declare namespace RTCMedia
 declare namespace Ragdoll
+declare namespace Ragdoll :: function blendToAnimation(root: GameObject, options?: { seconds?: number }): boolean;
+declare namespace Ragdoll :: function blendToAnimation(root: GameObject, seconds?: number): boolean;
 declare namespace Ragdoll :: function build(root: GameObject, options?: { totalMass?: number; thickness?: number; swingLimit?: number; twistLimit?: number }): number;
 declare namespace Ragdoll :: function build(root: GameObject, totalMass?: number, thickness?: number, swingLimit?: number, twistLimit?: number): number;
 declare namespace Ragdoll :: function isActive(root: GameObject): boolean;
+declare namespace Ragdoll :: function isGettingUp(root: GameObject): boolean;
 declare namespace Ragdoll :: function remove(root: GameObject): boolean;
 declare namespace Ragdoll :: function restore(root: GameObject): boolean;
 declare namespace Ragdoll :: function setActive(root: GameObject, on: boolean): boolean;

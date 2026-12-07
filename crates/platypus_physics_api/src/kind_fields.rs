@@ -225,6 +225,12 @@ pub fn register() {
                 json!(0.0),
                 "Degrees it may twist about its local x (0: free).",
             ),
+            f(
+                "twistAxis",
+                "v3",
+                json!([0.0, 0.0, 0.0]),
+                "The axis it twists about in its object's space (a bone's length); zero: local x.",
+            ),
         ]),
     );
     register_fields(

@@ -161,6 +161,74 @@ fn a_sprite_animator_steps_through_its_sheet_and_stops_at_the_end_when_not_loopi
     assert!(!with_sprite_animator(a, |d| d.playing).unwrap(), "finished");
 }
 
+// M11-SPR-02
+#[test]
+fn named_flipbook_clips_play_and_their_frame_events_fire_once_per_cell_entered() {
+    use std::{cell::RefCell, rc::Rc};
+    let mut s = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut s);
+    crate::reset();
+    let sheet = load_texture("sheet.png", "", "", false, f64::NAN, false);
+    texture_loaded(sheet, 64, 32);
+    let o = scene::create();
+    let sr = attach_sprite_renderer(o);
+    let a = attach_sprite_animator(o);
+    with_sprite_animator(a, |d| {
+        d.texture = sheet.0;
+        (d.columns, d.rows) = (4.0, 2.0);
+    });
+    let cell = || {
+        let sprite = with_sprite_renderer(sr, |d| d.sprite).unwrap();
+        let r = with_sprite(SpriteRef(sprite), |d| d.rect).unwrap();
+        // Cells left to right, top row (y 16) first.
+        (r[0] / 16.0) as usize + if r[1] == 0.0 { 4 } else { 0 }
+    };
+    a.add_clip("idle".into(), 0.0, 2.0, 4.0, true);
+    a.add_clip("walk".into(), 4.0, 4.0, 10.0, true);
+    let steps = Rc::new(RefCell::new(Vec::new()));
+    let any = Rc::new(RefCell::new(0));
+    let s2 = steps.clone();
+    a.on_clip_frame(
+        "walk".into(),
+        2.0,
+        ts_api::Callback::from_fn(move |(c,)| s2.borrow_mut().push(c)),
+    );
+    let any2 = any.clone();
+    a.on_frame(
+        0.0,
+        ts_api::Callback::from_fn(move |_| *any2.borrow_mut() += 1),
+    );
+    assert!(!a.play_clip("run".into()), "no such clip");
+    assert!(a.play_clip("walk".into()));
+    assert_eq!(a.clip(), "walk");
+    update_sprite_animators(0.0);
+    assert_eq!(cell(), 4, "the walk's first cell");
+    assert_eq!(*any.borrow(), 1, "cell 0 entered");
+    // 0.25 s at 10 fps: cells 1 and 2 entered in one long frame; the walk's cell 2 fires once.
+    update_sprite_animators(0.25);
+    assert_eq!(cell(), 6);
+    assert_eq!(*steps.borrow(), [2.0]);
+    update_sprite_animators(0.01);
+    assert_eq!(*steps.borrow(), [2.0], "not again while it stays");
+    // Round the loop (cells 3, 0, 1, 2): cell 0 and cell 2 again.
+    update_sprite_animators(0.4);
+    assert_eq!(*steps.borrow(), [2.0, 2.0]);
+    assert_eq!(*any.borrow(), 2);
+    // The idle clip: its cell 0 fires the any-clip event; the walk's event doesn't.
+    a.play_clip("idle".into());
+    update_sprite_animators(0.0);
+    update_sprite_animators(0.6);
+    assert_eq!(cell(), 0, "idle at 4 fps: cell 2 of 2 is round to 0");
+    assert_eq!(*steps.borrow(), [2.0, 2.0]);
+    // Clips save and load with the component.
+    let saved = save_sprite_animator(a);
+    assert_eq!(saved["clip"], "idle");
+    assert_eq!(saved["clips"][1]["name"], "walk");
+    let copy = attach_sprite_animator(scene::create());
+    assert!(load_sprite_animator(copy, &saved).is_empty());
+    assert!(copy.play_clip("walk".into()), "the copy has the clips");
+}
+
 // M11-CAM-01
 #[test]
 fn a_camera_brain_shows_the_top_virtual_camera_blends_to_a_new_one_and_shakes() {

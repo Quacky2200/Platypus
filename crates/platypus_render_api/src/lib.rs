@@ -173,6 +173,7 @@ pub fn reset() {
     visibility::reset_visibility();
     material_assets::reset();
     vertex_animation::reset_vertex_animations();
+    reset_flipbook_events();
 }
 
 /// The manifests of this crate's script API, for the compiler.
