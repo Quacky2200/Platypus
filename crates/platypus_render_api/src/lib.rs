@@ -196,6 +196,7 @@ pub fn manifests() -> Vec<String> {
 pub fn register_kinds() {
     register_generated_kinds();
     register_resource_kinds();
+    platypus_kinds::register_asset(vertex_animation::vertex_animation_kind());
     models::register_model_extra();
     register_material_files();
 }

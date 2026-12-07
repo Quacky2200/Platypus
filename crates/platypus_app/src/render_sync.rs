@@ -177,6 +177,34 @@ fn fin(v: f64, default: f32) -> f32 {
     if v.is_finite() { v } else { default }
 }
 
+thread_local! {
+    /// Per mesh renderer playing a bake: the speed it plays at and what its offset is moved by.
+    static VAT_PHASES: std::cell::RefCell<HashMap<u32, (f32, f32)>> = Default::default();
+}
+
+/// What mesh renderer `id`'s bake offset is moved by so a change of `speed` keeps where it is in
+/// the clip (`M11-VAT-02`): the time is game time times the speed plus the offset, so at a change
+/// the offset takes up the difference.
+fn vat_phase_shift(id: u32, speed: f32) -> f32 {
+    vat_phase_shift_at(
+        id,
+        speed,
+        platypus_engine_api::time::time_api::time() as f32,
+    )
+}
+
+fn vat_phase_shift_at(id: u32, speed: f32, now: f32) -> f32 {
+    VAT_PHASES.with(|p| {
+        let mut p = p.borrow_mut();
+        let e = p.entry(id).or_insert((speed, 0.0));
+        if e.0 != speed {
+            e.1 += now * (e.0 - speed);
+            e.0 = speed;
+        }
+        e.1
+    })
+}
+
 /// A texture handle for a material map: 0 is none.
 fn map(id: u32) -> Option<WorldTexture> {
     (id != 0).then_some(WorldTexture::Asset(id))
@@ -722,12 +750,22 @@ fn components(
                         )?;
                         // A baked vertex animation it plays (`VertexAnimation`).
                         renderer.extras.vertex_animation = (d.vertex_animation != 0).then(|| {
+                            let speed = fin(d.vertex_animation_speed, 1.0);
                             platypus_render::VertexAnimationPlay {
                                 id: d.vertex_animation,
-                                speed: fin(d.vertex_animation_speed, 1.0),
-                                offset: fin(d.vertex_animation_offset, 0.0),
+                                speed,
+                                offset: fin(d.vertex_animation_offset, 0.0)
+                                    + vat_phase_shift(r.0, speed),
+                                next: d.vertex_animation_next,
+                                blend: fin(d.vertex_animation_blend, 0.0).clamp(0.0, 1.0),
                             }
                         });
+                        // Bakes loaded from files grow the box of the mesh that plays them.
+                        for id in [d.vertex_animation, d.vertex_animation_next] {
+                            if id != 0 {
+                                views.vertex_animation_plays.push((id, renderer.mesh));
+                            }
+                        }
                         // Its generated LODs' bias and forced level (`M11-LOD-06`).
                         let bias = fin(d.lod_bias, 1.0).max(0.01);
                         let level = d.force_lod_level.clamp(-1.0, 6.0) as i8;
@@ -1607,8 +1645,39 @@ fn resources(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) {
     let mut waiting = cache(|c| std::mem::take(&mut c.bakes));
     waiting.extend(platypus_render_api::take_bakes());
     for (r, info) in waiting {
+        // Kept in a file the game has: loaded, not baked (`M11-VAT-03`).
+        let file = (!info.src.is_empty())
+            .then(|| crate::vertex_bake::load(root, &info.src))
+            .flatten();
+        match (file, &info.source) {
+            (Some(Ok(data)), source) => {
+                platypus_render_api::baked(r, data.frames, f64::from(data.fps), "");
+                // A file alone learns its meshes as renderers play it.
+                let mesh = source.and_then(|s| crate::vertex_bake::mesh_of(&s));
+                views
+                    .vertex_animation_uploads
+                    .push((r.0, mesh.unwrap_or(0), data));
+                continue;
+            }
+            (Some(Err(e)), _) => {
+                tracing::warn!("VertexAnimation: {e}");
+                platypus_render_api::baked(r, 0, 0.0, &e);
+                continue;
+            }
+            (None, None) => {
+                let e = format!("{}: no such file", info.src);
+                tracing::warn!("VertexAnimation.load: {e}");
+                platypus_render_api::baked(r, 0, 0.0, &e);
+                continue;
+            }
+            (None, Some(_)) => {}
+        }
+        let Some(source) = info.source else {
+            continue;
+        };
         let made = crate::vertex_bake::bake(
-            &info,
+            &source,
+            info.fps,
             scene,
             |mesh| views.mesh_data.get(&mesh).cloned(),
             |mesh| {
@@ -1622,13 +1691,19 @@ fn resources(views: &mut WorldViews, scene: &mut ScriptScene, root: &Path) {
         );
         match made {
             Ok(Some((mesh, data))) => {
-                platypus_render_api::baked(r, data.frames, "");
+                platypus_render_api::baked(r, data.frames, 0.0, "");
+                // Written for the next run to load (a packaged game's data may be read-only).
+                if !info.src.is_empty()
+                    && let Err(e) = crate::vertex_bake::save(root, &info.src, &data)
+                {
+                    tracing::warn!("VertexAnimation.bakeCached: {e}");
+                }
                 views.vertex_animation_uploads.push((r.0, mesh, data));
             }
             Ok(None) => cache(|c| c.bakes.push((r, info))),
             Err(e) => {
                 tracing::warn!("VertexAnimation.bake: {e}");
-                platypus_render_api::baked(r, 0, &e);
+                platypus_render_api::baked(r, 0, 0.0, &e);
             }
         }
     }
@@ -1692,6 +1767,19 @@ mod tests {
     use super::super::native::{Bundle, Native};
     use super::*;
     use web_ui_dom::UiTree;
+
+    // M11-VAT-02
+    #[test]
+    fn a_bakes_speed_change_keeps_where_it_is_in_the_clip() {
+        // 10 s in at speed 1: 10 s into the clip. Halved then, it must still be at 10.
+        assert_eq!(vat_phase_shift_at(901, 1.0, 0.0), 0.0);
+        let shift = vat_phase_shift_at(901, 0.5, 10.0);
+        assert!((10.0 * 0.5 + shift - 10.0).abs() < 1e-4, "{shift}");
+        // Two seconds later at half speed it is one second on.
+        assert!((12.0 * 0.5 + vat_phase_shift_at(901, 0.5, 12.0) - 11.0).abs() < 1e-4);
+        // Back to full speed at 12 s: still 11 s in.
+        assert!((12.0 + vat_phase_shift_at(901, 1.0, 12.0) - 11.0).abs() < 1e-4);
+    }
 
     // M9-API-1700
     #[test]

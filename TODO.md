@@ -2522,8 +2522,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
   blended by game time): no bones, no Animator, nothing per frame on the CPU, in the shared list and the GPU cull.
   `examples/crowd` key B: 2000 walkers took 4.4 to 4.6 ms a frame baked against 34 to 40 ms with Animators (script and
   sync 0.07 against 13 to 14 ms; RTX 4050, plugged in) (`M11-VAT-01`)
-- [ ] Baked animation follow-ups: speed changes that keep the phase (now fixed at spawn), several clips per bake with
-  blends, baked tangents for normal maps, bakes saved with scenes (an asset kind) and at cook time
+- [x] Baked animation follow-ups: speed changes that keep the phase (now fixed at spawn), several clips per bake with
+  blends, baked tangents for normal maps, bakes saved with scenes (an asset kind) and at cook time (2026-12-07:
+  `vertexAnimationSpeed` changes shift the renderer's offset so it stays where it was in the clip; `vertexAnimationNext`
+  / `vertexAnimationBlend` blend a second bake in the vertex shaders; tangents baked as a 24-bit octahedral code in the
+  atlas's spare lanes; `.vat` files: `VertexAnimation.bakeCached(file, ..)` loads the game's file or bakes and writes it,
+  `load(file)`, the `VertexAnimation` asset kind saves them in scenes by file. Ahead of time means a run in the game
+  folder writes them, as `platypus-app --cook` can't pose a clip a script picks. `M11-VAT-02`, `-03`)
 
 ### M11.i Features most games expect (not elsewhere in TODO)
 - [x] Animation IK: solvers in `platypus_math/src/ik.rs` (two-bone with a hint, aim with a limit, FABRIK and its joint

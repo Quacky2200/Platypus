@@ -544,6 +544,8 @@ pub struct WorldViews {
     pub mesh_uploads: Vec<(u32, Option<MeshData>)>,
     /// Baked vertex animations for the renderer: id, mesh, frames (`vertex_bake.rs`).
     pub vertex_animation_uploads: Vec<(u32, u32, platypus_render::VertexAnimationData)>,
+    /// Bakes renderers started playing: bake id, mesh (its box grows to hold the bake).
+    pub vertex_animation_plays: Vec<(u32, u32)>,
     /// Every script and model mesh's data, for mesh colliders (`MeshCollider.sharedMesh`).
     pub mesh_data: HashMap<u32, MeshData>,
     /// Model meshes and textures get engine ids from here.
@@ -652,6 +654,7 @@ impl Default for WorldViews {
             group_boxes: Default::default(),
             mesh_uploads: Vec::new(),
             vertex_animation_uploads: Vec::new(),
+            vertex_animation_plays: Vec::new(),
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
             loads: loads::Loads::default(),

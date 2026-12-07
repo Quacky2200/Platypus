@@ -184,24 +184,38 @@ fn vat_texel(i: u32) -> vec4<f32> {
     return textureLoad(vat_atlas, vec2<i32>(i32(i % 4096u), i32(i / 4096u)), 0);
 }
 
-// A vertex's position and normal (in its mesh's space) as a baked animation has them now: the
-// two frames around the time, blended. As it is when the instance plays none.
+// A vertex's position, normal and tangent (in its mesh's space) as a baked animation has them
+// now: the two frames around the time, blended, and a second bake mixed in (`vat.w`: its id, the
+// blend as the fraction; `M11-VAT-02`). As it is when the instance plays none.
 struct Animated {
     position: vec3<f32>,
     normal: vec3<f32>,
+    tangent: vec4<f32>,
 };
 
-fn animated(m: MeshInstance, vi: u32, position: vec3<f32>, normal: vec3<f32>) -> Animated {
-    let id = u32(m.vat.x);
-    if (id == 0u) {
-        return Animated(position, normal);
+// A baked tangent from its texels' w (`vertex_animation.rs` `tangent_code`): -1 for none.
+fn vat_tangent(code: f32, side: f32, fallback: vec4<f32>) -> vec4<f32> {
+    if (code < 0.0) {
+        return fallback;
     }
+    let q = u32(code);
+    var o = vec2<f32>(f32(q / 4096u), f32(q % 4096u)) / 4095.0 * 2.0 - 1.0;
+    var v = vec3<f32>(o.x, o.y, 1.0 - abs(o.x) - abs(o.y));
+    if (v.z < 0.0) {
+        v = vec3<f32>((1.0 - abs(o.y)) * sign(o.x), (1.0 - abs(o.x)) * sign(o.y), v.z);
+    }
+    return vec4<f32>(normalize(v), side);
+}
+
+// Bake `id` at time `time` (seconds into it): the vertex in its two frames around it, blended;
+// `ok` is false when the bake doesn't cover the vertex.
+fn vat_sample(id: u32, time: f32, vi: u32, rest: Animated) -> Animated {
     let h = vat_texel(id);
     let frames = h.z;
     if (frames < 1.0 || vi >= u32(h.y)) {
-        return Animated(position, normal);
+        return rest;
     }
-    let t = (g.time.x * m.vat.y + m.vat.z) * h.w;
+    let t = time * h.w;
     let wrapped = t - floor(t / frames) * frames;
     let f0 = u32(wrapped) % u32(frames);
     let f1 = (f0 + 1u) % u32(frames);
@@ -210,9 +224,34 @@ fn animated(m: MeshInstance, vi: u32, position: vec3<f32>, normal: vec3<f32>) ->
     let base = u32(h.x);
     let i0 = base + (f0 * vc + vi) * 2u;
     let i1 = base + (f1 * vc + vi) * 2u;
-    let p = mix(vat_texel(i0).xyz, vat_texel(i1).xyz, a);
-    let n = mix(vat_texel(i0 + 1u).xyz, vat_texel(i1 + 1u).xyz, a);
-    return Animated(p, n);
+    let p0 = vat_texel(i0);
+    let p1 = vat_texel(i1);
+    let n0 = vat_texel(i0 + 1u);
+    let n1 = vat_texel(i1 + 1u);
+    let t0 = vat_tangent(n0.w, p0.w, rest.tangent);
+    let t1 = vat_tangent(n1.w, p1.w, rest.tangent);
+    return Animated(mix(p0.xyz, p1.xyz, a), mix(n0.xyz, n1.xyz, a), vec4<f32>(mix(t0.xyz, t1.xyz, a), t0.w));
+}
+
+fn animated(m: MeshInstance, vi: u32, position: vec3<f32>, normal: vec3<f32>, tangent: vec4<f32>) -> Animated {
+    let rest = Animated(position, normal, tangent);
+    let id = u32(m.vat.x);
+    if (id == 0u) {
+        return rest;
+    }
+    let time = g.time.x * m.vat.y + m.vat.z;
+    let first = vat_sample(id, time, vi, rest);
+    let next = u32(m.vat.w);
+    if (next == 0u) {
+        return first;
+    }
+    let second = vat_sample(next, time, vi, rest);
+    let b = fract(m.vat.w);
+    return Animated(
+        mix(first.position, second.position, b),
+        mix(first.normal, second.normal, b),
+        vec4<f32>(mix(first.tangent.xyz, second.tangent.xyz, b), first.tangent.w),
+    );
 }
 @group(0) @binding(3) var<storage, read> lights: array<Light>;
 // Skinned meshes' bones: world matrix times inverse bind pose.
@@ -1648,13 +1687,13 @@ fn vs_mesh(
     let slot = index_at(ii);
     let m = meshes[slot];
     // A baked animation moves the vertex first (its tangent stays the rest pose's).
-    let v = animated(m, vi, position, normal);
+    let v = animated(m, vi, position, normal, tangent);
     var out: MeshOut;
     out.normal = (m.normal * vec4<f32>(v.normal, 0.0)).xyz;
     let world = placed(v.position, (m.model * vec4<f32>(v.position, 1.0)).xyz, out.normal, uv, slot);
     out.pos = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
-    out.tangent = vec4<f32>((m.model * vec4<f32>(tangent.xyz, 0.0)).xyz, tangent.w);
+    out.tangent = vec4<f32>((m.model * vec4<f32>(v.tangent.xyz, 0.0)).xyz, v.tangent.w);
     // Mesh UVs here run top-down (v = 0 at the texture's top row); tiling works bottom-up.
     out.uv = tiled(uv, m.tiling);
     out.detail_uv = tiled(uv, m.detail);
@@ -1737,7 +1776,7 @@ fn vs_shadow_cutout(
 ) -> CutoutOut {
     let slot = index_at(ii);
     let m = meshes[slot];
-    let v = animated(m, vi, position, normal);
+    let v = animated(m, vi, position, normal, vec4<f32>(1.0, 0.0, 0.0, 1.0));
     var out: CutoutOut;
     out.normal = (m.normal * vec4<f32>(v.normal, 0.0)).xyz;
     out.world = placed(v.position, (m.model * vec4<f32>(v.position, 1.0)).xyz, out.normal, uv, slot);
@@ -1875,7 +1914,7 @@ fn vs_shadow(
 ) -> @builtin(position) vec4<f32> {
     let m = meshes[index_at(ii)];
     // The layer's matrix is the view in the shadow pass's globals.
-    return g.view_proj * m.model * vec4<f32>(animated(m, vi, position, vec3<f32>(0.0)).position, 1.0);
+    return g.view_proj * m.model * vec4<f32>(animated(m, vi, position, vec3<f32>(0.0), vec4<f32>(1.0, 0.0, 0.0, 1.0)).position, 1.0);
 }
 
 // The share of a shadow map's comparisons that pass at `uv` (1: lit): a (2r + 1)² box of

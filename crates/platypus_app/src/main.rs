@@ -915,6 +915,9 @@ fn apply_world_view(
             tracing::warn!("vertex animation {id}: it doesn't fit, or it isn't valid");
         }
     }
+    for (id, mesh) in view.vertex_animation_plays.drain(..) {
+        world.play_vertex_animation_on(id, mesh);
+    }
     for upload in view.shaders.uploads.drain(..) {
         match upload {
             world_view::shaders::ShaderUpload::Shader { id, source, path } => {

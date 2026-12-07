@@ -1317,6 +1317,8 @@ declare class MeshRenderer :: set shadowCastingMode(v: string);
 declare class MeshRenderer :: static attach(object: GameObject): MeshRenderer;
 declare class MeshRenderer :: static findOn(object: GameObject): MeshRenderer;
 declare class MeshRenderer :: vertexAnimation: VertexAnimation;
+declare class MeshRenderer :: vertexAnimationBlend: number;
+declare class MeshRenderer :: vertexAnimationNext: VertexAnimation;
 declare class MeshRenderer :: vertexAnimationOffset: number;
 declare class MeshRenderer :: vertexAnimationSpeed: number;
 declare class Mirror
@@ -2479,8 +2481,12 @@ declare class VertexAnimation :: readonly fps: number;
 declare class VertexAnimation :: readonly frameCount: number;
 declare class VertexAnimation :: readonly isBaked: boolean;
 declare class VertexAnimation :: readonly length: number;
+declare class VertexAnimation :: readonly src: string;
 declare class VertexAnimation :: static bake(root: GameObject, renderer: SkinnedMeshRenderer, clip: AnimationClip, fps?: number): VertexAnimation;
 declare class VertexAnimation :: static bake(root: GameObject, renderer: SkinnedMeshRenderer, clip: AnimationClip, options?: { fps?: number }): VertexAnimation;
+declare class VertexAnimation :: static bakeCached(file: string, root: GameObject, renderer: SkinnedMeshRenderer, clip: AnimationClip, fps?: number): VertexAnimation;
+declare class VertexAnimation :: static bakeCached(file: string, root: GameObject, renderer: SkinnedMeshRenderer, clip: AnimationClip, options?: { fps?: number }): VertexAnimation;
+declare class VertexAnimation :: static load(file: string): VertexAnimation;
 declare class VirtualCamera
 declare class VirtualCamera :: autoDolly: boolean;
 declare class VirtualCamera :: clearTrack(): void;

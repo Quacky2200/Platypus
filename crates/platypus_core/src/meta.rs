@@ -18,6 +18,8 @@ pub fn kind(ext: &str) -> Option<&'static str> {
         // A shader graph is a shader too (compiled to WGSL when a material loads it).
         "wgsl" | "shadergraph" => "shader",
         "mat" => "material",
+        // A baked vertex animation (`VertexAnimation.bakeCached`).
+        "vat" => "animation",
         _ => return None,
     })
 }
@@ -53,6 +55,7 @@ pub fn default_meta(file: &str, guid: &str) -> String {
         "font" => "{\n    \"type\": \"font\"\n  }",
         "shader" => "{\n    \"type\": \"shader\"\n  }",
         "material" => "{\n    \"type\": \"material\"\n  }",
+        "animation" => "{\n    \"type\": \"animation\"\n  }",
         _ => "{\n    \"type\": \"data\"\n  }",
     };
     format!("{{\n  \"guid\": \"{guid}\",\n  \"importer\": {importer}\n}}\n")

@@ -1517,8 +1517,15 @@ fn gpu_mesh_record(
 impl MeshInstance {
     /// Its baked vertex animation as a record holds it: id (0: none), speed, offset.
     fn vat_lanes(&self) -> [f32; 4] {
-        self.vertex_animation
-            .map_or([0.0; 4], |a| [a.id as f32, a.speed, a.offset, 0.0])
+        self.vertex_animation.map_or([0.0; 4], |a| {
+            // A second bake blended in: its id with the blend as the fraction.
+            let next = if a.next > 0 {
+                a.next as f32 + a.blend.clamp(0.0, 0.999)
+            } else {
+                0.0
+            };
+            [a.id as f32, a.speed, a.offset, next]
+        })
     }
 }
 
@@ -1598,6 +1605,9 @@ pub struct WorldRenderer {
     skinning_by_hand: bool,
     /// Baked vertex animations, one texture for all (`vertex_animation.rs`).
     vat_atlas: vertex_animation::VertexAtlas,
+    /// Each bake's box over every frame and the meshes grown to hold it (a bake loaded from a
+    /// file learns its meshes as renderers play it).
+    vat_meshes: HashMap<u32, vertex_animation::VatMeshes>,
     /// The frame's decals and the atlas of their images (`decals.rs`).
     decals: decals::DecalAtlas,
     /// The sun's cascades and the spot / point lights' maps.
@@ -2070,6 +2080,7 @@ impl WorldRenderer {
             skinning: skinning::enabled().then(|| skinning::ComputeSkin::new(gpu)),
             skinning_by_hand: false,
             vat_atlas: vertex_animation::VertexAtlas::new(gpu),
+            vat_meshes: HashMap::new(),
             decals: decals::DecalAtlas::new(gpu),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
             local_shadows: ShadowArray::new(gpu, "light shadows", 1, 1),
@@ -2433,12 +2444,34 @@ impl WorldRenderer {
         if !self.vat_atlas.set(gpu, id, data) {
             return false;
         }
-        if let (Some(m), Some((lo, hi))) = (self.meshes.get_mut(&mesh), data.bounds()) {
+        let entry = self.vat_meshes.entry(id).or_default();
+        entry.bounds = data.bounds();
+        if mesh != 0 && !entry.meshes.contains(&mesh) {
+            entry.meshes.push(mesh);
+        }
+        for m in entry.meshes.clone() {
+            self.grow_for_bake(id, m);
+        }
+        true
+    }
+
+    /// Mesh `mesh` plays bake `id` (one loaded from a file, set with mesh 0): its box grows to hold
+    /// the bake's frames, now or once the bake is set (`M11-VAT-03`).
+    pub fn play_vertex_animation_on(&mut self, id: u32, mesh: u32) {
+        let entry = self.vat_meshes.entry(id).or_default();
+        if !entry.meshes.contains(&mesh) {
+            entry.meshes.push(mesh);
+            self.grow_for_bake(id, mesh);
+        }
+    }
+
+    fn grow_for_bake(&mut self, id: u32, mesh: u32) {
+        let bounds = self.vat_meshes.get(&id).and_then(|e| e.bounds);
+        if let (Some(m), Some((lo, hi))) = (self.meshes.get_mut(&mesh), bounds) {
             m.bounds = (m.bounds.0.min(lo), m.bounds.1.max(hi));
             // Kept boxes of the shared entries are made again with it.
             self.shared_cache.forget();
         }
-        true
     }
 
     /// Whether baked vertex animation `id` is set.

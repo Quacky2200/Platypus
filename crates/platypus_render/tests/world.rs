@@ -6531,6 +6531,7 @@ fn a_baked_vertex_animation_moves_its_meshes_and_their_shadows_by_time() {
         fps: 1.0,
         positions: shifted(-1.5).chain(shifted(1.5)).collect(),
         normals: cube.normals.iter().chain(&cube.normals).copied().collect(),
+        tangents: Vec::new(),
     };
     let camera = WorldCamera::perspective(
         platypus_core::glam::camera::rh::view::look_at_mat4(
@@ -6576,6 +6577,7 @@ fn a_baked_vertex_animation_moves_its_meshes_and_their_shadows_by_time() {
         id: 3,
         speed: 1.0,
         offset: 0.0,
+        ..Default::default()
     };
     let play = Some(normal_speed);
     let render = |r: &mut WorldRenderer, time: f32, meshes: Vec<MeshInstance>, shared: bool| {
@@ -6632,4 +6634,29 @@ fn a_baked_vertex_animation_moves_its_meshes_and_their_shadows_by_time() {
         ) <= 4
     );
     assert!(!r.set_vertex_animation(&gpu, 0, 12, &bake), "id 0 is none");
+    // M11-VAT-02: a second bake (held 1.5 m to the right) blended in half way at 0 s, when the
+    // first is 1.5 m to the left: the cube is in the middle. Tangents are baked too.
+    let right = VertexAnimationData {
+        positions: shifted(1.5).chain(shifted(1.5)).collect(),
+        tangents: cube
+            .tangents
+            .iter()
+            .chain(&cube.tangents)
+            .copied()
+            .collect(),
+        ..bake.clone()
+    };
+    assert!(r.set_vertex_animation(&gpu, 4, 12, &right));
+    let blended = Some(VertexAnimationPlay {
+        next: 4,
+        blend: 0.5,
+        ..normal_speed
+    });
+    assert!(
+        close(
+            &render(&mut r, 0.0, vec![ground, at(up, blended)], false),
+            &expect
+        ) <= 4,
+        "half way between the two"
+    );
 }
