@@ -384,11 +384,19 @@ the camera or the player.
   can fill many cells, and a component in it can vary what it builds by where it finds itself. `addGrid(pattern, size,
   columns, rows, originX?, originZ?)` adds a grid of square cells, with `{x}` and `{z}` in the pattern replaced by the
   column and row. Files the game does not have are skipped, and it returns how many cells it added.
+- `addVolume(path, x, y, z, width, height, depth)` adds a cell with a height range. Its distance to the focus is
+  measured in 3D, so a cell far above or below does not load. `updateView(x, y, z, forwardX, forwardZ)` replaces
+  `update`: it gives the focus height and the view direction. Cells in front load first, and a cell straight behind
+  counts as twice as far.
+- `setCellCost(index, cost)` sets what a cell takes of the memory budget. `memoryBudget` is a property: nothing loads
+  past it, and when the loaded cells exceed it the farthest ones unload. `memoryUsed` is the cost of the loaded cells.
 - Read-outs: `cellCount`, `loadedCount`, `loadingCount` and `loaded()` (the paths). `loadDistance`, `unloadDistance` and
   `maxLoading` can be read and set.
 
 `examples/streaming` is the manual check: 16 by 16 tiles of 40 m from two tile files, each with a `TileContent` component
-that builds its trees and rocks in `onStart`. The camera flies a circle; Space goes faster and F toggles fog.
+that builds its trees and rocks in `onStart`. The ground and trunks are textured, and some meadows have a glTF cottage.
+The game calls `updateView` from the camera, which flies a circle; Space goes faster, F toggles fog and B halves the
+memory budget.
 `tools/bench/inputs/streaming.json` is its bench input. Tests are `M11-STR-*` in `TESTS.md`.
 
 **DontDestroyOnLoad.** `GameObject.dontDestroyOnLoad(go)` moves the root of `go` to a scene of that

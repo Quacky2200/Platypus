@@ -131,10 +131,18 @@ levels a texture needs on the GPU. It is off by default. Turn it on with `Qualit
 
 - **What streams.** A texture set while streaming is on, from a file or from `Texture.create`, keeps its full mip
   chain in system memory and uploads only from one level down (`upload_texture` takes a top level). It starts at the
-  level no wider than 64 texels. A texture loaded before streaming was switched on does not stream.
+  level no wider than 64 texels. A texture loaded before streaming was switched on is made again from its source on a
+  worker and streams once streaming is on.
+- **Where levels live.** The host gives each file texture a `TextureSource` (`load`, `level`, `reads_levels`) through
+  `WorldRenderer::set_texture_source`. When the texture has a fresh cooked file, streaming keeps in memory only the
+  levels that are on the GPU. A level it lets go is read back from the cooked file on a worker
+  (`cooked_texture_file`, `cooked_texture_level` in `platypus_app/src/cook.rs`). Without a cooked file the whole chain
+  stays in RAM. Screenshot and bench runs do the reads and loads in turn (`set_streaming_blocking`).
 - **Which level.** Every fourth frame each mesh that draws a streamed texture (its main texture and its maps) works
   out the level it needs from the size of its world box on screen: about one texel a pixel, times the material's
-  tiling (`screen_size`, `wanted_level`). When several meshes share a texture, the finest level asked for wins.
+  tiling (`screen_size`, `wanted_level`). A mesh stores its UV density (`uv_density`: UV area over surface area), so
+  the level also counts how many times the texture repeats across the mesh's box at the object's scale. When several
+  meshes share a texture, the finest level asked for wins.
   `streamingMipBias` asks for that many levels finer when positive.
 - **The budget.** The plan then fits `streamingMipmapsMemoryBudget` (MB, 512 by default). The textures holding the
   most memory give up their finest level first, and textures no camera saw in the last 30 frames go before those
@@ -145,5 +153,3 @@ levels a texture needs on the GPU. It is off by default. Turn it on with `Qualit
   kept against what the views want).
 - **Cost.** About 0.6 ms a frame in a debug build. `examples/forest-flight` turns it on in `onStart` (M toggles it,
   and the panel shows the MB kept); with its small tiled textures it saves little.
-- **Gaps.** Levels are kept in RAM rather than read back from the cooked file. The level comes from the size of the
-  mesh's box on screen, not its UV density. Textures loaded before streaming was switched on stay whole.

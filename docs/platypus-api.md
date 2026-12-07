@@ -125,6 +125,9 @@ function onUpdate() {
 ```
 
 Also `addCell`, `addGrid`, `clear()`, `cellCount`, `loadedCount`, `loadingCount`, `loaded()`, `unloadDistance` and `maxLoading`.
+For a world with height, `addVolume(path, x, y, z, width, height, depth)` adds a cell with a height range, measured in 3D,
+and `updateView(x, y, z, forwardX, forwardZ)` gives the focus height and view direction. `setCellCost(index, cost)`,
+`memoryBudget` (a property) and `memoryUsed` limit what stays loaded.
 `examples/streaming` shows it.
 
 ### Load progress (`Assets.pending`, `progress`, `whenAllLoaded`)
