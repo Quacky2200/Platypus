@@ -8,7 +8,13 @@
 //
 // Two tile files fill the whole world (`addTile`: a tile is placed at its cell's corner), and each
 // tile's `TileContent` builds its trees and rocks in `onStart` from where it finds itself, so no
-// two tiles look the same. Keys: Space flies four times as fast (more loading), F toggles the fog.
+// two tiles look the same. The ground and trunks are textured and some meadows have a cottage
+// (a glTF model), so tiles load textures and models as they stream in.
+//
+// The camera passes its height and its forward to `updateView`, so the tiles ahead load first,
+// and a memory budget (each tile costs 1) caps how many are loaded: B halves it, and the
+// farthest tiles go at once. Keys: Space flies four times as fast (more loading), F toggles the
+// fog, B the budget.
 
 const TILE = 40;
 const GRID = 16;
@@ -36,10 +42,16 @@ let palette: Palette | null = null;
 /** The materials every tile shares (made once). */
 function materials(): Palette {
   if (!palette) {
+    const ground = Texture.load("assets/textures/ground_128.png", { filterMode: "trilinear", anisoLevel: 8 });
+    const grass = Material.create({ color: Color.hex("#9fc48a"), mainTexture: ground, smoothness: 0.1 });
+    grass.mainTextureScale = new Vector2(8, 8);
+    const dry = Material.create({ color: Color.hex("#d8d89a"), mainTexture: ground, smoothness: 0.1 });
+    dry.mainTextureScale = new Vector2(8, 8);
+    const bark = Texture.load("assets/textures/bark_128.png", { filterMode: "trilinear" });
     palette = {
-      grass: new Material(Color.hex("#5d8a4a"), Color.black, 0.1),
-      dry: new Material(Color.hex("#8f9a52"), Color.black, 0.1),
-      trunk: new Material(Color.hex("#6b4a32"), Color.black, 0.2),
+      grass,
+      dry,
+      trunk: Material.create({ mainTexture: bark, smoothness: 0.2 }),
       leaves: new Material(Color.hex("#3f7a3a"), Color.black, 0.2),
       pine: new Material(Color.hex("#2f5e3c"), Color.black, 0.2),
       rock: new Material(Color.hex("#8a8a86"), Color.black, 0.3),
@@ -61,6 +73,15 @@ class TileContent extends Component {
     const ground = GameObject.createPrimitive("plane", { position: new Vector3(at.x + half, 0, at.z + half), scale: new Vector3(this.size / 10, 1, this.size / 10) });
     ground.getComponent(MeshRenderer)!.material = this.kind === "woods" ? m.grass : m.dry;
     ground.transform.setParent(this.transform, true);
+    // A cottage on some meadows: a model each tile loads (the file is read once and shared).
+    if (this.kind === "meadow" && rand() < 0.35) {
+      const house = Model.load("assets/models/house.glb").instantiate({
+        position: new Vector3(at.x + half, 1.5, at.z + half),
+        rotation: Quaternion.euler(0, rand() * 360, 0),
+        scale: Vector3.one.scale(3),
+      });
+      house.transform.setParent(this.transform, true);
+    }
     const count = this.kind === "woods" ? 26 : 8;
     for (let i = 0; i < count; i++) {
       const x = at.x + 2 + rand() * (this.size - 4);
@@ -98,6 +119,7 @@ class TileContent extends Component {
 register({ TileContent }, { spawn: false });
 
 const SKY = Color.hex("#a9c6dc");
+const BUDGET = 40;
 const hud = { fog: true };
 let refresh = () => {};
 
@@ -124,6 +146,7 @@ class Flight extends Component {
     SceneStreaming.loadDistance = 100;
     SceneStreaming.unloadDistance = 140;
     SceneStreaming.maxLoading = 3;
+    SceneStreaming.memoryBudget = BUDGET;
   }
 
   private setFog(on: boolean) {
@@ -139,6 +162,7 @@ class Flight extends Component {
     const cam = this.camera;
     if (!cam) return;
     if (input.getKeyDown("KeyF")) this.setFog(!hud.fog);
+    if (input.getKeyDown("KeyB")) SceneStreaming.memoryBudget = SceneStreaming.memoryBudget === BUDGET ? BUDGET / 2 : BUDGET;
     // A wide circle around the middle of the world, faster with Space.
     const speed = input.getKey("Space") ? 100 : 25;
     const radius = 220;
@@ -148,7 +172,8 @@ class Flight extends Component {
     const ahead = new Vector3(middle + Math.cos(this.angle + 0.25) * radius, 4, middle + Math.sin(this.angle + 0.25) * radius);
     cam.transform.position = p;
     cam.transform.lookAt(ahead);
-    SceneStreaming.update(p.x, p.z);
+    const forward = cam.transform.forward;
+    SceneStreaming.updateView(p.x, p.y, p.z, forward.x, forward.z);
     refresh();
   }
 }
@@ -165,7 +190,8 @@ function Hud() {
       <text style={{ color: "#ffffff", fontSize: 18, fontWeight: 700 }}>World streaming</text>
       <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`${SceneStreaming.loadedCount} of ${SceneStreaming.cellCount} tiles loaded  ·  ${SceneStreaming.loadingCount} loading`}</text>
       <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`${SceneManager.sceneCount} scenes  ·  load ${SceneStreaming.loadDistance} m, unload ${SceneStreaming.unloadDistance} m`}</text>
-      <text style={{ color: "#8f9bb0", fontSize: 12 }}>{`Space faster · F fog ${hud.fog ? "on" : "off"}`}</text>
+      <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`budget ${SceneStreaming.memoryUsed} of ${SceneStreaming.memoryBudget} tiles`}</text>
+      <text style={{ color: "#8f9bb0", fontSize: 12 }}>{`Space faster · F fog ${hud.fog ? "on" : "off"} · B budget`}</text>
     </box>
   );
 }

@@ -2279,8 +2279,11 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   the first scene, the second was orphaned)
 - [x] `examples/streaming`: a 640 m world of 16 x 16 tiles from two tile files, flown over with streaming around the
   camera; bench script `tools/bench/inputs/streaming.json` (worst frame 8.2 ms in a debug build while loading fast)
-- [ ] Streaming follow-ups: models and textures in the tiles (the example builds primitives), cells by height too,
-  priority by view direction, unloading under a memory budget
+- [x] Streaming follow-ups: models and textures in the tiles (`examples/streaming`: textured ground and trunks, a glTF
+  cottage on some meadows), cells by height too (`addVolume`, measured in 3D from `updateView`'s height), priority by
+  view direction (`updateView`'s forward: a cell behind counts as up to twice as far), unloading under a memory budget
+  (`setCellCost`, `memoryBudget`, `memoryUsed`: nothing loads past it, the farthest unload when it is exceeded; B in
+  the example halves it) (`M11-STR-04..05`)
 
 ### M11.c Data assets
 - [x] Typed data assets (Unity `ScriptableObject`, Unreal `DataAsset`): `DataAssets` (`platypus_scenes::data_assets`). A

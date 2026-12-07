@@ -4054,15 +4054,20 @@ declare namespace SceneStreaming
 declare namespace SceneStreaming :: const cellCount: number;
 declare namespace SceneStreaming :: const loadedCount: number;
 declare namespace SceneStreaming :: const loadingCount: number;
+declare namespace SceneStreaming :: const memoryUsed: number;
 declare namespace SceneStreaming :: function addCell(path: string, x: number, z: number, width: number, depth: number): number;
 declare namespace SceneStreaming :: function addGrid(pattern: string, size: number, columns: number, rows: number, options?: { originX?: number; originZ?: number }): number;
 declare namespace SceneStreaming :: function addGrid(pattern: string, size: number, columns: number, rows: number, originX?: number, originZ?: number): number;
 declare namespace SceneStreaming :: function addTile(path: string, x: number, z: number, width: number, depth: number): number;
+declare namespace SceneStreaming :: function addVolume(path: string, x: number, y: number, z: number, width: number, height: number, depth: number): number;
 declare namespace SceneStreaming :: function clear(): void;
 declare namespace SceneStreaming :: function loaded(): string[];
+declare namespace SceneStreaming :: function setCellCost(index: number, cost: number): boolean;
 declare namespace SceneStreaming :: function update(x: number, z: number): void;
+declare namespace SceneStreaming :: function updateView(x: number, y: number, z: number, forwardX: number, forwardZ: number): void;
 declare namespace SceneStreaming :: let loadDistance: number;
 declare namespace SceneStreaming :: let maxLoading: number;
+declare namespace SceneStreaming :: let memoryBudget: number;
 declare namespace SceneStreaming :: let unloadDistance: number;
 declare namespace Screen
 declare namespace Screen :: const aspect: number;
