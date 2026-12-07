@@ -227,13 +227,16 @@ invert), a 1D axis of `negative` and `positive`, a 2D vector of `up`, `down`, `l
 
 **Chords.** Any binding may have `"modifiers": ["key:ControlLeft|key:ControlRight"]`. It reads zero unless every modifier is held;
 each entry may list alternatives with `|`. So `{ "path": "key:KeyR", "modifiers": ["key:ControlLeft|key:ControlRight"] }` is Ctrl+R.
-`toJSON()` keeps the modifiers. Rebinding changes a binding's path and leaves its modifiers alone.
+`toJSON()` keeps the modifiers. Rebinding changes a binding's path and leaves its modifiers alone, unless `startRebind` is asked for a chord (see Rebinding).
 
-**Interactions.** A button action may have `"interaction"`, a name or an object (`input_interaction.rs`, `M11-INP-09`):
+**Interactions.** An action may have `"interaction"`, a name or an object (`input_interaction.rs`, `M11-INP-09`):
 `"press"` (the default: performs as the button goes down), `"hold"` (performs once held `duration` seconds, default 0.4),
 `"tap"` (performs when let go within `duration`, default 0.2), `"doubleTap"` (two taps) and `"multiTap"`. Options go in an object:
 `{ "type": "hold", "duration": 0.6 }`, `{ "type": "multiTap", "count": 3, "tap": 0.2, "gap": 0.3 }` (`tap` is the longest a tap
-may be held, `gap` the longest between taps, default 0.3). Only button actions use interactions. The phases are `started` when the
+may be held, `gap` the longest between taps, default 0.3). Value and vector2 actions take an interaction too: it reads how far the control is pushed, and past 0.5 counts as down. Without
+one they are performed whenever the value changes. `"flick"` (`{ "type": "flick", "threshold": 0.9, "duration": 0.15 }`) performs
+when a stick goes from rest (below 0.2) to past the threshold within the duration; it cancels when the stick returns or is too slow,
+and must return to rest before the next flick. The phases are `started` when the
 interaction begins, `performed` when it succeeds, and `canceled` when it fails, or when a performed press or hold is let go.
 `isPressed` is true from performing until the button is let go (press, hold), or for the one frame a tap or multi tap performs;
 `wasPressedThisFrame` is true on the frame it performs. Times are unscaled, so a paused game still reads holds. `examples/input-actions`
@@ -253,7 +256,11 @@ changes, and cancels when it returns to zero. Tweens run next in `time::advance`
 another control (false for a bad binding, part or path). `action.startRebind(binding, part, done)` waits for the next key, mouse
 button or pad button press, binds it and calls `done(path)`; Escape cancels and calls `done("")`, keeping the old control. A second
 `startRebind` cancels the first (its `done` gets `""`); `InputActions.isRebinding()` says if one waits. The file's bindings stay as
-written: the player's changes are overrides on top.
+written: the player's changes are overrides on top. With a fourth argument `modifiers` true, `startRebind` lets Ctrl, Shift, Alt and
+Meta pressed alone pass; the modifiers held with the next key become the binding's chord, saved with `saveOverrides`.
+`action.bindingModifiers(binding)` reads a chord and `action.setBindingModifiers(binding, list)` sets it. A plain binding (no
+modifiers) steps aside while another binding's chord using the same control is held, across enabled maps (Unity's `ignoreOtherBindings`),
+so Ctrl+R does not also fire a plain R.
 
 **Saving.** `InputActions.saveOverrides()` returns the rebindings as text (`{"Player/Move": {"0/up": "key:ArrowUp"}}`) for
 `PlayerPrefs`; `loadOverrides(text)` puts them back over the file's bindings, drops earlier choices, skips actions or bindings that
@@ -264,7 +271,7 @@ control, so a menu can warn or swap.
 
 **Prompts.** `InputActions.displayName(path)` gives a control's name for a button prompt: `W`, `Space`, `Left Mouse`, and for pad
 face buttons what the device last used shows (`A` on Xbox, `Cross` on PlayStation, `South` otherwise; a DualSense counts as
-PlayStation, and keyboard players see Xbox names). `action.bindingDisplayName(binding, part)` does it for a binding.
+PlayStation, and keyboard players see Xbox names). `action.bindingDisplayName(binding, part)` does it for a binding, with its chord in front ("Ctrl+R").
 `InputActions.lastDevice` is `"keyboard"`, `"mouse"`, `"xbox"`, `"playstation"` or `"gamepad"`, for choosing prompt icons.
 
 ## Coroutine waits
