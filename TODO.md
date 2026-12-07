@@ -2246,7 +2246,9 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   core count (cap 32), named workers; `scope`, `join`, `par_chunks_mut`, `par_map`, `map_parts`, `Background` tasks
   (`M11-JOB-01..04`, `M11-ASY-01..02`)
 - [x] Animation on the pool (replaces its scoped threads)
-- [ ] Skinning prep on the pool; frustum culling moves to the GPU in M11.e instead
+- [x] Skinning prep on the pool; frustum culling moves to the GPU in M11.e instead (2026-12-07: `bone_cache.rs` checks
+  the skeletons for moved bones and works out the stale ones' matrices on the pool past 4096 bones, each run into its own
+  slice; the 1,000-figure crowd's bone work 3.3–4.4 to 1.6–1.9 ms, `M11-JOB-08`)
 - [x] Physics on all cores: rapier's `parallel` feature (broad phase, narrow phase, island solving) on the same pool, the
   way Unity runs PhysX; deterministic (same poses and contact order every run, `M11-JOB-05`); ~1.5x on 4 threads for
   384 boxes

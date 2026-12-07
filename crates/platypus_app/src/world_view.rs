@@ -2306,7 +2306,9 @@ impl WorldViews {
             .collect();
         // Skinned renderers' bone matrices, one list for every view (`bone_cache.rs`).
         let mut cache = self.bone_cache.borrow_mut();
+        platypus_render::world::frame_times::mark("v: before bones");
         let (bones, skinned) = cache.update(&self.skins, scene);
+        platypus_render::world::frame_times::mark("v: bones");
         // Renderers in LOD groups: each camera picks their level, so they are made per frame.
         let lod_members: rustc_hash::FxHashSet<u32> = self
             .lod_groups
