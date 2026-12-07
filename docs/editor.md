@@ -464,6 +464,15 @@ see-through panels show the world.
 - **Closing the window.** `Window.main.onCloseRequested` cancels the close when the history is dirty and asks the same
   "Save changes?" question as Exit (`closeGuard`); the window closes after Save or Don't Save.
 
+### Shader Graph panel
+
+[ShaderGraph.tsx](../editor/src/ShaderGraph.tsx) edits a `.shadergraph` file as a form: properties, textures,
+nodes (type and inputs) and outputs. Its model, [shader-graph.ts](../editor/src/shader-graph.ts), holds the graph as
+plain data, edits it in small steps and writes it back as JSON (`M11-SHD-07`, tested natively). An input is text: a
+node or property name, a built-in input such as `uv` or `time`, or numbers separated by commas. File > New Shader
+Graph makes a file in `shaders`; double-clicking a `.shadergraph` in the Project browser opens it. The graph
+format and what it compiles to are in [world-rendering.md](world-rendering.md#custom-shaders).
+
 ### Prefabs and placing models
 
 `assetKind(path)` ([placement.ts](../editor/src/placement.ts)) sorts a project file by its name: `.prefab.json` is a

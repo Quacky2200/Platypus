@@ -245,7 +245,7 @@ the engine lights the result. The surface is built before any discard (`dropped`
 fade), so a custom alpha can cut holes. The standard shader keeps its product order, so its pictures
 are unchanged.
 
-A shader file may define three things, and the ones it leaves out get defaults:
+A shader file may define four things, and the ones it leaves out get defaults:
 
 - `struct Properties { .. }`: the material's values (`f32`, `i32`, `u32` and their 2-4 component vectors),
   at most 256 bytes. It is bound as the `props` uniform (group 1, binding 8).
@@ -253,6 +253,19 @@ A shader file may define three things, and the ones it leaves out get defaults:
   screen position, the material colour, `front` and the instance; `s` is the standard surface.
 - `fn vertex(v: VertexIn) -> vec3<f32>`: the new world position (`placed`, called by the mesh, depth and
   shadow vertex entry points).
+
+- `fn lighting(li: LightIn) -> LightOut`: how one light shades a pixel. The mesh fragment shader calls it for
+  every light. `LightIn` has `surface`, `albedo` and `f0` (after the metallic or specular workflow),
+  `roughness`, `normal`, `view` and `light` (unit directions to the eye and the light), `ndl` (the cosine of
+  the normal and the light, not clamped, so a toon ramp or wrap lighting reads the dark side), `color` (the
+  light's colour times its falloff, shadow and cookie), `world` and `instance`. `LightOut` is the light's
+  `diffuse` and `specular`; the engine adds ambient light, reflections and emission, then fog. The standard
+  model is `standard_lighting` (Cook-Torrance with Lambert diffuse), which is what `lighting` does by default.
+
+A shader also has two textures of its own, at material bindings 10 and 11 (group 1), visible to the vertex and
+fragment stages. It declares them under its own names, such as `@group(1) @binding(10) var ramp:
+texture_2d<f32>;`, and samples them with `samp`. `texture_names` in `shader.rs` finds the names. A texture
+nobody sets is white.
 
 `g.time.x` is game seconds (`WorldRenderer::time`, set by the app from `Time.time`).
 
@@ -280,22 +293,40 @@ rename. `WorldRenderer::new` opens it; the mesh pipelines and `ShadowPipelines` 
 `save_pipeline_cache` writes it back, `built_pipelines` counts what was built, and `warm_up(gpu, format,
 samples)` builds the standard shader's set and every custom shader's. The app sets the folder to the player's
 data folder `pipeline-cache/` or `PLATYPUS_PIPELINE_CACHE` (screenshot and bench runs have no prefs folder, so
-only the variable gives them one). `lazy_world.rs` warms up the HDR format when it builds the renderer, and
-`frame_drawn` writes the cache at frame 60 and every 300 frames when more pipelines were built. It is not made at
+only the variable gives them one). The cache the renderer opens is shared per device (`pipeline_cache::share`, `for_device`, `is_shared`), so
+bloom, post-processing, fog volumes, GPU culling, Hi-Z, skinning, decals, the environment, FXAA and upscaling
+build their pipelines through it too. `lazy_world.rs` warms up the HDR format when it builds the renderer, and
+`LazyWorld::warm_for(gpu, format, samples)` builds the window's format and the HDR target at the game's MSAA the
+first time each pair is seen. `frame_drawn` writes the cache at frame 60 and every 300 frames when more pipelines were built. It is not made at
 cook time: a cache belongs to one GPU and driver. On `examples/shaders` (RTX 4050, Vulkan) the first frame took
 8.6 s cold and 0.42 s with the file; with the driver's own shader cache warm it is the same either way. Test
-`M11-PSO-01`.
+`M11-PSO-01`, `M11-PSO-02`.
 Shadow casters of a custom shader always take the cut-out way (bind group 1), on the CPU-culled and
 GPU-culled paths, so `vertex` and the surface's alpha shape the shadow too.
 
 The app side is [shaders.rs](../crates/platypus_app/src/world_view/shaders.rs) (`Shaders`): it loads each
 shader file once, checks it, packs the material values, and queues `ShaderUpload`s that `apply_world_view`
-in `main.rs` applies. When a `.wgsl` file changes it reloads the shader and packs the materials again.
+in `main.rs` applies. When a `.wgsl` file changes it reloads the shader and packs the materials again. A material
+upload carries its texture slots: the app maps each texture the script set (`Material.setTexture`) to the slot
+whose name the shader declared.
+
+**Shader graphs.** A material's `shader` may name a `.shadergraph` file (JSON, asset kind `shader`) instead of
+WGSL. [shader_graph.rs](../crates/platypus_render/src/world/shader_graph.rs) `compile` turns it into the WGSL a
+game would write (`Properties`, `surface`, `vertex`, the textures at bindings 10 and 11), which then goes through
+`shader.rs` like any custom shader. A graph has `properties` (`float` or `color`), up to two `textures`, `nodes`
+and `outputs`. There are 26 node types: `add`, `subtract`, `multiply`, `divide`, `mix`, `power`, `min`, `max`,
+`step`, `smoothstep`, `sin`, `cos`, `fract`, `floor`, `abs`, `saturate`, `oneMinus`, `negate`, `length`,
+`normalize`, `dot`, `swizzle`, `combine`, `noise`, `sample` and `fresnel`. Every value is a `vec4<f32>`. An input
+names a node, a property, a built-in (`uv`, `world`, `object`, `normal`, `view`, `time`, `color`, `screen`) or is
+a number or a list of up to four. The outputs are `albedo`, `emission`, `alpha`, `smoothness`, `metallic`,
+`occlusion` and `vertexOffset`. The editor edits graphs in its Shader Graph panel
+([editor.md](editor.md#shader-graph-panel)).
 `custom_material` in `render_sync.rs` reads the script's properties; colour properties go through
 `colorSpace` like the material's own colours. The script side is under Materials in
 [assets-and-models.md](assets-and-models.md#materials-and-meshes). `examples/shaders` shows a dissolve cut-out whose shadow dissolves
-too, wind grass (vertex only), a hologram rim, waves on a script grid, and world-space stripes. Tests are
-`M11-SHD-01`..`03`.
+too, wind grass (vertex only), a hologram rim, waves on a script grid, world-space stripes, a toon sphere
+(`toon.wgsl`: its own `lighting` and a ramp texture) and a flag waving from `flag.shadergraph`. Tests are
+`M11-SHD-01`..`06`.
 
 **Built-in shaders.** The engine brings its own shaders: `shader::BUILTINS` lists `(name, source)` pairs and
 `builtin(path)` returns the source of a path like `builtin:water` (none for a game file). A material whose `shader`

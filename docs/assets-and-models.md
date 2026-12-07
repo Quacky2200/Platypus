@@ -122,7 +122,11 @@ fn surface(in: SurfaceIn, s: Surface) -> Surface {
 }
 ```
 
-`surface`, `vertex` and `Properties` are each optional. Structure, limits and the renderer side are in
+A shader's own textures (declared in the shader under its own names, bindings 10 and 11) are set with
+`setTexture(name, texture)` and read with `getTexture(name)`; they are not saved with scenes, and an unset one is
+white. `shader` may also be a `.shadergraph` file.
+
+`surface`, `vertex`, `lighting` and `Properties` are each optional. Structure, limits and the renderer side are in
 [world-rendering.md](world-rendering.md#custom-shaders).
 
 **Material assets.** A `.mat` file (asset kind `material`, `.meta` importer type `material`) holds a material as
