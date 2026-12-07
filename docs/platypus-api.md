@@ -262,7 +262,8 @@ puts the 18 classes into `platypus_kinds` for scene files and `instantiate`).
 
 `Ragdoll.build(root, totalMass?, thickness?, swingLimit?, twistLimit?)` gives each bone under `root` a kinematic
 `Rigidbody`, a capsule or sphere collider and a limited `CharacterJoint` (`swingLimit` / `twistLimit` in degrees,
-0 = free). `setActive(root, on)` goes limp or back to kinematic, `isActive`, `restore` and `remove` finish the set.
+0 = free). `setActive(root, on)` goes limp or back to kinematic, `isActive`, `restore` and `remove` finish the set. `blendToAnimation(root, seconds = 0.5)` eases the bones back to the animated
+pose (a get-up); `isGettingUp` reads it.
 Details in [physics-and-audio.md](physics-and-audio.md#ragdolls).
 
 ### Vehicles
@@ -509,6 +510,9 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   moves by the scaled delta time and the cell's `Sprite` goes on the `SpriteRenderer`. It makes one `Sprite` per cell (`Sprite.gridCell`)
   the first time, once the sheet has loaded, and again if the texture, grid or `pixelsPerUnit` change. It runs after the IK components in
   the host's frame (`update_sprite_animators`, called from `native_render.rs`). `examples/platformer`'s coins spin with it.
+  Named clips: `addClip(name, first, count, fps = 12, loop = true)`, `playClip(name)` (returns false for an unknown name) and the `clip`
+  property (the playing clip). `onFrame(frame, cb)` and `onClipFrame(clip, frame, cb)` fire once for each cell entered, including cells
+  passed in one long frame and each round of a loop. Clips save with the component (`clips`, `clip`).
 - **Water (`Water`).** A TypeScript facade (`water_facade.ts` in `platypus_render_api`, anchored by `water.rs`), compiled only into games that
   use it. `Water.create(size, resolution)` makes a square grid `size` metres across with `resolution` quads a side, a `MeshRenderer` and a
   transparent, double-sided `Material` on the engine's shader `builtin:water` (`world-rendering.md`, "Water"). Members: `gameObject`,

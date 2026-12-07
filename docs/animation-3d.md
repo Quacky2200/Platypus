@@ -82,7 +82,13 @@ solvers are plain maths in `platypus_math/src/ik.rs`; the components are generat
 - **`AimIK`**: `bone` (none: its own object), `target`, `aimAxis` (a local axis, default 0, 0, -1, the engine's forward; `examples/ik`'s head sets 0, 0, 1 because its nose is on +z), `weight`, `maxAngle` (degrees,
   0 for no limit). Turns the bone so its axis points at the target.
 - **`ChainIK`**: `root`, `tip` (the joints are the tip's parents up to root, at most 64), `target`, `iterations` (10), `tolerance`
-  (0.001 m), `weight`. FABRIK solves the positions, then each joint's rotation turns its link onto the solved one.
+  (0.001 m), `weight`, `maxBend` (degrees, 180). FABRIK solves the positions, then each joint's rotation turns its link onto the solved one.
+  `maxBend` keeps each joint within a cone of that angle around the link before it (`fabrik_limited` in `ik.rs`); 180 means no limit.
+- **`FootPlacement`**: `target` (the GameObject a `TwoBoneIK` aims at), `ground`, `footHeight` (0.08), `rayHeight` (0.5), `rayLength` (1),
+  `layerMask`, `alignToNormal`. It runs inside `late_update_ik` for the `TwoBoneIK` whose target it names, after the animated pose is
+  restored. It casts a ray down from `rayHeight` above the animated foot (through `platypus_physics_api::ground_ray`, which the host
+  installs) and puts the target `footHeight` over the hit along the normal, turned with the slope when `alignToNormal` is on. The step's
+  lift stays measured from `ground`. With no hit the target follows the foot. It does not lower the hips yet.
 
 They run once a frame, after `Animation` / `Animator` and `SplineAnimate` and before the camera follow and orbit late updates
 (`late_update_ik`, called from `native_render.rs` after `spline::update`), on world positions and rotations.
@@ -162,7 +168,15 @@ has any.
 ## Limits
 
 - One animator layer: no masks, additive layers, 2D blend trees or sub-state machines.
-- No humanoid retargeting, root motion or inverse kinematics.
+- No root motion.
+
+## Retargeting
+
+`AnimationClip.retarget(source, target, fps = 30)` (`platypus_engine_api/src/retarget.rs`) makes a clip for another humanoid skeleton.
+Bones are matched by humanoid name (`humanoid_key`: namespaces dropped, sides read from `.L` / `_l` / `L_` / `Left`, synonyms such as
+thigh, upleg and upperleg). Both skeletons must stand in the same rest pose. Each target bone gets, in world space,
+`source_now * source_rest^-1 * target_rest`; the hips displacement is scaled by the ratio of the hip heights. The result is baked at `fps`
+into keys with smooth tangents, in a new clip named `"<name> (retargeted)"`. When no bone matches it returns a zero handle and logs a warning.
 - Skinning is four bones per vertex. No morph targets or blend shapes.
 - A crowd of Animators costs bones, script and sync work every frame. To avoid it, bake the walk: `VertexAnimation.bake(root,
   renderer, clip, fps)` skins the clip on the CPU into every vertex's position and normal, and a plain `MeshRenderer` with

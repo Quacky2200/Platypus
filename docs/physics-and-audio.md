@@ -211,6 +211,8 @@ The result is returned so `step_physics` can still call `__platypus_physics`.
   `add_joint` builds a rapier impulse joint with `contacts_enabled(false)`, so joined bodies do not
   collide with each other. A joint to the world hangs from `world_anchor`, a fixed body made when first
   needed.
+  `CharacterJoint.twistAxis` (in the object's space, saved; zero = local x as before) turns the ball joint's frames so twist runs
+  along the axis and swing across it, with the two frames at rest relative to each other.
 - `Rope`: a chain of capsule segments (each a GameObject with a CapsuleCollider and Rigidbody)
   joined by ball joints, from this object to an optional `end` Rigidbody. By default it's drawn as
   one smooth tube: a `LineRenderer` on its own object, given the links'
@@ -261,14 +263,16 @@ skeleton that animation drives until it goes limp.
   `root` (the hips), parents first. Each bone with a child gets a kinematic `Rigidbody` and a collider from the
   bone to its longest child. The collider is a capsule centred half way when the bone points within 30 degrees
   of its own local y, as exported skeletons do, and a sphere otherwise. Each body below the first gets a
-  `CharacterJoint` to the nearest bone above with a body, with the given limits. Mass is spread by bone length.
+  `CharacterJoint` to the nearest bone above with a body, with the given limits and its `twistAxis` set to the bone's
+  length (so twist runs along the bone). Mass is spread by bone length.
   Tips get no body. It returns the number of bodies. Building again replaces the ragdoll.
 - `Ragdoll.setActive(root, on)` makes the bodies dynamic (limp; they keep the speed the animation gave them) or
   kinematic again. Switch the figure's `Animator` off first, or it keeps posing the bones. `isActive(root)` reads it.
 - `Ragdoll.restore(root)` puts every bone back where it was built, makes the bodies kinematic and clears their
   velocities. `Ragdoll.remove(root)` removes the bodies, colliders and joints.
-- Gaps: no blend from ragdoll back to animation (a get-up), and the joint frames are the bodies' own axes rather
-  than along the bone.
+- `Ragdoll.blendToAnimation(root, seconds = 0.5)` is the get-up. The bodies go kinematic where they lie and the bones
+  ease from there to the animated pose; `isGettingUp(root)` reads it. Switch the `Animator` back on first. `ragdoll::late_update`
+  runs after the animators and before IK.
 
 `examples/ragdoll` is a stick figure that waves by script. Space goes limp with a shove, R restores it.
 
