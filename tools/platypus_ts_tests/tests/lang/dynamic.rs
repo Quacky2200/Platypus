@@ -42,6 +42,11 @@ use std::path::Path;
 // word), one test per element before the inlined callback: sim (`runs.forEach`) and typed
 // (`xs.forEach`) moved; arcade did not. With that test off every hash is the one of before, so
 // nothing else in round 8 moved them.
+// ts-lang round 9: 92fcdd9 (`forEach` skips the hole of an array of objects too) moved sim only;
+// at its parent (424d79d) every hash is the one of before, and nothing after it up to the round's
+// end (f03862c) or c0dce88 moved them. The round's check, 0bd595c (holes skipped by every
+// callback: a number or `any[]` array's header read once before the loop, a pointer array's
+// element tested in a branch laid out cold), moved all six (each program has such loops).
 fn fnv(bytes: &[u8]) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {

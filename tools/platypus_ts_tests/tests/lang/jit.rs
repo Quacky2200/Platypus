@@ -64,13 +64,20 @@ fn fnv(bytes: &[u8]) -> u64 {
 // word), one test per element before the inlined callback: classes.ts's `history.forEach` is its
 // only use, 16454 to 16502 bytes. With that test off the three files compile to the pins of
 // before, so nothing else in round 8 moved them. sine.ts and strings.ts did not move.
+// ts-lang round 9: 92fcdd9 (`forEach` skips the hole of an array of objects too, a test per
+// element) moved sine.ts, 5883 to 5899 bytes; at 92fcdd9's parent (424d79d) the three files are
+// the pins of before, and nothing after 92fcdd9 up to the round's end (f03862c) or c0dce88 moved
+// them. The round's check, 0bd595c (holes skipped by every callback; a number array's tested
+// once before the loop, a pointer array's per element in a branch laid out cold), moved sine.ts
+// (same size, other bytes: the branch's layout) and classes.ts (16502 to 16844 bytes: its loops
+// over numbers); strings.ts did not move.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
-        ("sine.ts", 5883, 0xbc30_7158_a345_d0e5),
+        ("sine.ts", 5899, 0xbde5_97da_7974_95d2),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
         ("strings.ts", 29369, 0x7272_c139_535c_a4c5),
-        ("classes.ts", 16502, 0x289e_af07_f7fd_debd),
+        ("classes.ts", 16844, 0x4ac2_e801_0945_000c),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
