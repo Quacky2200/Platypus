@@ -90,6 +90,8 @@ pub struct CameraData {
     pub scene_grid: bool,
     /// Shows `RenderSettings.fog` (a minimap turns it off).
     pub fog: bool,
+    /// Leaves out what last frame's depth hides (`useOcclusionCulling`, `M11-GPU-07`).
+    pub occlusion_culling: bool,
     /// The EV100 it shows its view at, and how bright auto exposure metered it (NaN until the
     /// renderer has read them back).
     pub exposure: f64,
@@ -353,6 +355,7 @@ pub mod camera_api {
                     target_canvas: UiNodeRef(0),
                     scene_grid: false,
                     fog: true,
+                    occlusion_culling: false,
                     exposure: f64::NAN,
                     scene_brightness: f64::NAN,
                     aperture: 16.0,
@@ -636,6 +639,18 @@ pub mod camera_api {
             if v == "none" || v == "fxaa" {
                 with(self, |d| d.antialiasing = v.to_string());
             }
+        }
+
+        /// Leaves out the static meshes that last frame's picture hides (Hi-Z occlusion
+        /// culling on the GPU, for cameras drawing to the screen; off by default). Something
+        /// that stops being hidden may show a frame late, and a moving camera doesn't cull.
+        #[property]
+        pub fn use_occlusion_culling(self) -> bool {
+            with(self, |d| d.occlusion_culling).unwrap_or(false)
+        }
+
+        pub fn set_use_occlusion_culling(self, on: bool) {
+            with(self, |d| d.occlusion_culling = on);
         }
 
         /// Draws into this texture instead of the screen (none: the screen).

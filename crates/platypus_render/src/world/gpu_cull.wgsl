@@ -30,6 +30,10 @@ struct View {
     // z: 1 to keep only shadow casters; w: 1 to leave the near plane out (a shadow map's
     // casters between the light and its near plane still cast).
     extra: vec4<u32>,
+    // Occlusion culling (`hiz.rs`): the camera last frame's depth pyramid was made with, and
+    // the view's viewport in the target (0 to 1; a width of 0: no occlusion test).
+    occlusion_view_proj: mat4x4<f32>,
+    occlusion: vec4<f32>,
 };
 
 struct Slot {
@@ -52,6 +56,49 @@ struct Slot {
 @group(0) @binding(3) var<storage, read_write> slots: array<Slot>;
 @group(0) @binding(4) var<storage, read_write> out: array<u32>;
 @group(0) @binding(5) var<storage, read_write> args_out: array<u32>;
+@group(0) @binding(6) var hiz: texture_2d<f32>;
+
+// Whether all of the box `lo`..`hi` is behind what last frame drew (`hiz.rs`): its nearest
+// depth farther than the farthest depth of the pyramid texels it covers, at the level where it
+// covers a texel or two. A box reaching behind the camera is never hidden.
+fn occluded(lo: vec3<f32>, hi: vec3<f32>) -> bool {
+    let vp = view.occlusion;
+    if (vp.z <= 0.0) {
+        return false;
+    }
+    var nmin = vec3<f32>(1e30);
+    var nmax = vec2<f32>(-1e30);
+    for (var c = 0u; c < 8u; c++) {
+        let corner = select(lo, hi, vec3<bool>((c & 1u) != 0u, (c & 2u) != 0u, (c & 4u) != 0u));
+        let clip = view.occlusion_view_proj * vec4<f32>(corner, 1.0);
+        if (clip.w <= 1e-5) {
+            return false;
+        }
+        let ndc = clip.xyz / clip.w;
+        nmin = min(nmin, ndc);
+        nmax = max(nmax, ndc.xy);
+    }
+    let a = clamp(vec2<f32>(nmin.x, -nmax.y) * 0.5 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    let b = clamp(vec2<f32>(nmax.x, -nmin.y) * 0.5 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    let uv0 = vp.xy + a * vp.zw;
+    let uv1 = vp.xy + b * vp.zw;
+    let base = vec2<f32>(textureDimensions(hiz, 0));
+    let extent = (uv1 - uv0) * base;
+    let levels = textureNumLevels(hiz);
+    let level = min(u32(ceil(log2(max(max(extent.x, extent.y), 1.0)))), levels - 1u);
+    let dims = textureDimensions(hiz, level);
+    let size = vec2<f32>(dims);
+    let t0 = min(vec2<u32>(uv0 * size), dims - 1u);
+    let t1 = min(vec2<u32>(uv1 * size), dims - 1u);
+    var far = 0.0;
+    // At that level the box covers at most 2x2 texels (3 when it straddles a texel edge).
+    for (var y = t0.y; y <= min(t1.y, t0.y + 2u); y++) {
+        for (var x = t0.x; x <= min(t1.x, t0.x + 2u); x++) {
+            far = max(far, textureLoad(hiz, vec2<u32>(x, y), level).r);
+        }
+    }
+    return nmin.z > far;
+}
 
 @compute @workgroup_size(64)
 fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -102,6 +149,9 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 return;
             }
         }
+    }
+    if (occluded(lo, hi)) {
+        return;
     }
     var s = view.cand.w + batch;
     // The coarsest level whose error on screen stays under the allowed one.

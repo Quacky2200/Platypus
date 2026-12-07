@@ -422,6 +422,7 @@ fn same_camera(
         && a.target_canvas == b.target_canvas
         && a.scene_grid == b.scene_grid
         && a.fog == b.fog
+        && a.occlusion_culling == b.occlusion_culling
         && a.exposure_resets == b.exposure_resets
 }
 
@@ -575,6 +576,7 @@ fn components(
                                 Some(node) => n(f64::from(node)),
                                 None => Value::Null,
                             },
+                            Value::Bool(d.occlusion_culling),
                         ],
                     )?;
                     // `resetExposure()` calls since the last time.

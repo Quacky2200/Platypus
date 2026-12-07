@@ -54,6 +54,8 @@ struct Camera {
     cull_spherical: bool,
     /// FXAA over the screen (Unity's camera `antialiasing`).
     fxaa: bool,
+    /// Hi-Z occlusion culling of the shared meshes (`useOcclusionCulling`).
+    occlusion_culling: bool,
     /// Draws into this render texture instead of the screen (`targetTexture`).
     target: Option<u32>,
     /// Draws into this screen UI `<canvas>` node's texture instead (`targetCanvas`).
@@ -118,6 +120,10 @@ impl<T> Tagged<T> {
         })
     }
 }
+
+/// A camera's shown shared entries: the key they were worked out for, the places, and how many
+/// the frustum dropped.
+type ShownList = (u64, Vec<u32>, u32);
 
 /// An active renderer in the world this frame: where it is, before its `MeshInstance` exists.
 struct Body<'a> {
@@ -524,6 +530,8 @@ pub struct WorldViews {
     bake_serial: u64,
     /// Meshes' local boxes for `autoSize` LOD groups.
     mesh_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::MeshBox>>,
+    /// Per camera: the key its shown list was worked out for, the list and what it dropped.
+    shown_cache: std::cell::RefCell<rustc_hash::FxHashMap<u32, ShownList>>,
     /// `autoSize` LOD groups' last measurements, by group.
     group_boxes: std::cell::RefCell<rustc_hash::FxHashMap<u32, lod_bounds::GroupBox>>,
     /// Script meshes to upload (`None`: remove), applied by the app before drawing.
@@ -627,6 +635,7 @@ impl Default for WorldViews {
             bake_job: None,
             bake_serial: 0,
             mesh_boxes: Default::default(),
+            shown_cache: Default::default(),
             group_boxes: Default::default(),
             mesh_uploads: Vec::new(),
             vertex_animation_uploads: Vec::new(),
@@ -1391,7 +1400,7 @@ impl WorldViews {
             // `camera component object fov near far [r g b a] depth orthographic
             // orthographicSize [x y w h] clearFlags(skybox|color) cullingMask
             // [32 cull distances]|null cullSpherical antialiasing targetTexture|null grid
-            // fog targetCanvas(UI node)|null`
+            // fog targetCanvas(UI node)|null occlusionCulling`
             "camera" => {
                 let orthographic = matches!(args.get(7), Some(Value::Bool(true)));
                 let projection = if orthographic {
@@ -1426,6 +1435,7 @@ impl WorldViews {
                         Some(Value::Null) | None => None,
                         _ => Some(id_at(18)?),
                     },
+                    occlusion_culling: matches!(args.get(19), Some(Value::Bool(true))),
                     // Kept from before: gizmos come separately.
                     lines: self
                         .cameras
@@ -2268,10 +2278,21 @@ impl WorldViews {
         let key_of = |id: u32| culling.key(id);
         let mut store = self.shared.borrow_mut();
         let mut todo: Vec<u32> = store.take_changed().into_iter().collect();
+        // What `keepable` and `key_of` read: unchanged, the check walks only the moved objects.
+        let tag = |kind: u64, id: u32| (kind << 32) | u64::from(id);
+        let inputs = shared::digest(
+            skinned
+                .keys()
+                .map(|id| tag(1, *id))
+                .chain(lod_members.iter().map(|id| tag(2, *id)))
+                .chain(mirror_planes.keys().map(|o| tag(3, *o)))
+                .chain(culling.watched_ids().map(|id| tag(4, id))),
+        );
         let check = shared::Check {
             scene,
             keepable: &keepable,
             key: &key_of,
+            inputs,
         };
         for (id, verdict) in store.check(&check) {
             match verdict {
@@ -2482,6 +2503,22 @@ impl WorldViews {
             .map(|(&id, c)| (id, c))
             .collect();
         cameras.sort_by(|a, b| a.1.depth.total_cmp(&b.1.depth));
+        // Each mesh the shared entries draw, its box once (the cameras' frustum tests read these).
+        let boxes: rustc_hash::FxHashMap<u32, (Vec3, Vec3)> = store
+            .meshes()
+            .filter_map(|m| Some((m, self.mesh_box(m)?)))
+            .collect();
+        let boxes_digest = shared::digest(boxes.iter().flat_map(|(m, (lo, hi))| {
+            std::iter::once(u64::from(*m)).chain(
+                lo.to_array()
+                    .into_iter()
+                    .chain(hi.to_array())
+                    .map(|f| u64::from(f.to_bits())),
+            )
+        }));
+        self.shown_cache
+            .borrow_mut()
+            .retain(|id, _| cameras.iter().any(|(c, _)| c == id));
         cameras
             .into_iter()
             .filter_map(|(camera_id, camera)| {
@@ -2646,23 +2683,45 @@ impl WorldViews {
                         ..m.item
                     }
                 }));
-                // The shared entries this camera shows, by place in the list.
-                let mut shown: Vec<u32> = Vec::with_capacity(store.len());
-                for (i, e) in store.entries().iter().enumerate() {
-                    let m = &shared_list[i];
-                    if !e.active || !shows(e.layer, m.model.w_axis.truncate()) {
-                        continue;
+                // The shared entries this camera shows, by place in the list: kept from last
+                // frame while the camera and the entries are as they were, else worked out (on the
+                // worker pool when there are many) (`M11-GPU-05`).
+                let key = shared::digest(
+                    view_camera
+                        .view_proj
+                        .to_cols_array()
+                        .iter()
+                        .chain(position.to_array().iter())
+                        .chain(forward.to_array().iter())
+                        .chain(camera.cull_distances.iter())
+                        .map(|f| u64::from(f.to_bits()))
+                        .chain([
+                            store.version(),
+                            boxes_digest,
+                            u64::from(camera.culling_mask),
+                            u64::from(camera.cull_spherical) | (u64::from(precull) << 1),
+                        ]),
+                );
+                let cached = self
+                    .shown_cache
+                    .borrow()
+                    .get(&camera_id)
+                    .filter(|c| c.0 == key && shared::switched_on("PLATYPUS_SHOWN_CACHE"))
+                    .map(|c| (c.1.clone(), c.2));
+                let shown = match cached {
+                    Some((shown, d)) => {
+                        dropped += d;
+                        shown
                     }
-                    if let Some(f) = &frustum
-                        && self
-                            .mesh_box(m.mesh)
-                            .is_some_and(|bx| !f.transformed(bx, m.model))
-                    {
-                        dropped += 1;
-                        continue;
+                    None => {
+                        let (shown, d) = shared::shown(&store, &boxes, &shows, frustum.as_ref());
+                        self.shown_cache
+                            .borrow_mut()
+                            .insert(camera_id, (key, shown.clone(), d));
+                        dropped += d;
+                        shown
                     }
-                    shown.push(i as u32);
-                }
+                };
                 Some(WorldView {
                     meshes: kept,
                     shared: platypus_render::SharedMeshes {
@@ -2670,6 +2729,7 @@ impl WorldViews {
                         stamps: shared_stamps.clone(),
                         shown,
                     },
+                    occlusion_culling: camera.occlusion_culling && target.is_none(),
                     precull: dropped,
                     lights: lights.clone(),
                     ambient: self.ambient,

@@ -39,7 +39,10 @@ struct GpuCullView {
     cand: [u32; 4],
     batches: [u32; 4],
     extra: [u32; 4],
-    pad: [[f32; 4]; 5],
+    /// Occlusion culling (`hiz.rs`): the camera the pyramid was made with, and its viewport
+    /// (0 to 1 of the target; a width of 0 leaves the test out).
+    occlusion_view_proj: [[f32; 4]; 4],
+    occlusion: [f32; 4],
 }
 
 /// One culling: a camera's view, or a shadow map layer.
@@ -59,6 +62,9 @@ pub(super) struct CullJob<'a> {
     shadow: bool,
     /// [`LodPick::scale`] (the eye and projection are the camera's).
     lod_scale: f32,
+    /// Hi-Z occlusion: the view-projection last frame's pyramid was made with, and the view's
+    /// viewport (0 to 1 of the target).
+    occlusion: Option<(Mat4, [f32; 4])>,
 }
 
 impl<'a> CullJob<'a> {
@@ -78,7 +84,14 @@ impl<'a> CullJob<'a> {
             layers: u32::MAX,
             shadow: false,
             lod_scale: pick.scale,
+            occlusion: None,
         }
+    }
+
+    /// Also drops what last frame's depth pyramid hides, seen by `view_proj` in `viewport`.
+    pub fn with_occlusion(mut self, view_proj: Mat4, viewport: [f32; 4]) -> Self {
+        self.occlusion = Some((view_proj, viewport));
+        self
     }
 
     /// A shadow map layer: the casters among `view`'s shown entries on `layers` in the volume
@@ -95,6 +108,7 @@ impl<'a> CullJob<'a> {
             layers,
             shadow: true,
             lod_scale: pick.scale,
+            occlusion: None,
         }
     }
 }
@@ -208,6 +222,8 @@ pub(super) struct GpuCull {
     /// The indirect draw arguments, per view and batch.
     pub indirect: wgpu::Buffer,
     views: wgpu::Buffer,
+    /// How many slots' arguments the last encode wrote.
+    last_slots: u32,
 }
 
 fn entry(binding: u32, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -247,6 +263,43 @@ impl GpuCull {
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
     }
 
+    /// The instances the last encode's draws hold (the entries its jobs kept), read back from
+    /// the GPU: for tests.
+    pub fn drawn(&self, gpu: &Gpu) -> u64 {
+        let size = u64::from(self.last_slots) * ARGS_SIZE;
+        if size == 0 {
+            return 0;
+        }
+        let read = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gpu cull read-back"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&self.indirect, 0, &read, 0, size);
+        gpu.queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        read.map_async(wgpu::MapMode::Read, .., move |r| {
+            let _ = tx.send(r);
+        });
+        if gpu
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .is_err()
+            || !matches!(rx.recv(), Ok(Ok(())))
+        {
+            return 0;
+        }
+        let Ok(data) = read.get_mapped_range(..) else {
+            return 0;
+        };
+        let words: &[u32] = bytemuck::cast_slice(&data);
+        // Each slot's arguments: index count, instance count, first index, base vertex, first
+        // instance.
+        words.chunks(5).map(|a| u64::from(a[1])).sum()
+    }
+
     pub fn new(gpu: &Gpu) -> Self {
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::include_wgsl!("gpu_cull.wgsl"));
@@ -261,6 +314,16 @@ impl GpuCull {
                 entry(2, read, false),
                 entry(3, write, false),
                 entry(4, write, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let args_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -300,7 +363,7 @@ impl GpuCull {
                 gpu,
                 "gpu cull indirect",
                 0,
-                storage | wgpu::BufferUsages::INDIRECT,
+                storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC,
             ),
             views: buffer(
                 gpu,
@@ -308,6 +371,7 @@ impl GpuCull {
                 VIEW_STRIDE,
                 wgpu::BufferUsages::UNIFORM,
             ),
+            last_slots: 0,
         }
     }
 
@@ -374,6 +438,7 @@ impl GpuCull {
             layout,
             out,
             out_base,
+            hiz,
         } = frame;
         let batches = cache.batches.len() as u32;
         // The slots of one job: each batch's full mesh, then its further levels.
@@ -431,7 +496,11 @@ impl GpuCull {
                     u32::from(job.shadow),
                     u32::from(job.shadow),
                 ],
-                pad: Zeroable::zeroed(),
+                occlusion_view_proj: job
+                    .occlusion
+                    .map_or(Mat4::IDENTITY, |o| o.0)
+                    .to_cols_array_2d(),
+                occlusion: job.occlusion.map_or([0.0; 4], |o| o.1),
             });
             slots.extend_from_slice(&job_slots);
         }
@@ -459,7 +528,7 @@ impl GpuCull {
             &mut self.indirect,
             "gpu cull indirect",
             bytes(slots.len(), ARGS_SIZE as usize),
-            storage | wgpu::BufferUsages::INDIRECT,
+            storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC,
         );
         grow(
             gpu,
@@ -505,6 +574,10 @@ impl GpuCull {
                     binding: 4,
                     resource: out.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(hiz),
+                },
             ],
         });
         let args_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -547,6 +620,7 @@ impl GpuCull {
             pass.set_bind_group(0, &args_group, &[offset]);
             pass.dispatch_workgroups(layout.slots.div_ceil(64), 1, 1);
         }
+        self.last_slots = slots.len() as u32;
         Some(first_slots)
     }
 }
@@ -561,4 +635,6 @@ pub(super) struct CullFrame<'a> {
     pub out: &'a wgpu::Buffer,
     /// Where the first job's list starts in `out` (after the CPU's lists).
     pub out_base: u32,
+    /// Last frame's depth pyramid (`hiz.rs`), for jobs with occlusion culling.
+    pub hiz: &'a wgpu::TextureView,
 }

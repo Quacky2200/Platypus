@@ -18,7 +18,7 @@ const BLOCKS = arg("--blocks", 40000);
 const MOVERS = arg("--movers", 2000);
 const MATERIALS = 16;
 
-const hud = { frameMs: 0, fps: 0, paused: false };
+const hud = { frameMs: 0, fps: 0, paused: false, occlusion: arg("--occlusion", 0) > 0 };
 let refresh = () => {};
 
 class City extends Component {
@@ -29,10 +29,12 @@ class City extends Component {
   private time = 0;
   private frames = 0;
   private frameTime = 0;
+  private camera: Camera | null = null;
 
   override onStart() {
     const cam = new GameObject("Main Camera");
-    cam.addComponent(Camera, { fieldOfView: 55, farClipPlane: 600, backgroundColor: Color.hex("#9fb4c8") });
+    this.camera = cam.addComponent(Camera, { fieldOfView: 55, farClipPlane: 600, backgroundColor: Color.hex("#9fb4c8") });
+    this.camera.useOcclusionCulling = hud.occlusion;
     const sun = new GameObject("Sun", { rotation: Quaternion.euler(-50, 30, 0) });
     sun.addComponent(Light, { type: "directional", intensity: 1.1, shadows: "hard" });
     const ground = new GameObject("Ground", { scale: Vector3.one.scale(40) });
@@ -58,6 +60,9 @@ class City extends Component {
         scale: new Vector3(1.6, h, 1.6),
       });
       block.getComponent(MeshRenderer)!.material = materials[i % MATERIALS]!;
+      // Only for show: no collider (a primitive gets one, as in Unity), or physics would weigh
+      // in on what this measures.
+      block.getComponent(BoxCollider)?.destroy();
     }
     for (let i = 0; i < MOVERS; i++) {
       const a = (i / MOVERS) * Math.PI * 2;
@@ -65,6 +70,8 @@ class City extends Component {
       const home = new Vector3(Math.cos(a) * r, 8 + (i % 7), Math.sin(a) * r);
       const m = GameObject.createPrimitive(i % 2 === 0 ? "sphere" : "cube", { position: home, scale: Vector3.one.scale(0.8) });
       m.getComponent(MeshRenderer)!.material = materials[(i * 3) % MATERIALS]!;
+      m.getComponent(BoxCollider)?.destroy();
+      m.getComponent(SphereCollider)?.destroy();
       this.movers.push(m);
       this.homes.push(home);
     }
@@ -85,6 +92,10 @@ class City extends Component {
     if (input.getKey("KeyW")) this.distance = Math.max(20, this.distance - 60 * dt);
     if (input.getKey("KeyS")) this.distance = Math.min(400, this.distance + 60 * dt);
     if (input.getKeyDown("Space")) hud.paused = !hud.paused;
+    if (input.getKeyDown("KeyO") && this.camera) {
+      hud.occlusion = !hud.occlusion;
+      this.camera.useOcclusionCulling = hud.occlusion;
+    }
     // A slow orbit by itself, so a bench run sees the whole city turn.
     this.yaw += 4 * dt;
     this.placeCamera();
@@ -119,7 +130,7 @@ function Hud() {
       <text style={{ color: "#ffffff", fontSize: 18, fontWeight: 700 }}>Draw calls</text>
       <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`${hud.frameMs.toFixed(2)} ms a frame  ·  ${hud.fps.toFixed(0)} fps`}</text>
       <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`${BLOCKS} static blocks  ·  ${MOVERS} movers${hud.paused ? " (paused)" : ""}  ·  ${MATERIALS} materials`}</text>
-      <text style={{ color: "#8f9bb0", fontSize: 12 }}>A / D orbit · W / S zoom · Space pause movers</text>
+      <text style={{ color: "#8f9bb0", fontSize: 12 }}>{`A / D orbit · W / S zoom · Space pause movers · O occlusion culling ${hud.occlusion ? "on" : "off"}`}</text>
     </box>
   );
 }

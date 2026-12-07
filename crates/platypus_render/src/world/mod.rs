@@ -22,6 +22,7 @@ mod fill;
 pub mod frame_times;
 mod fxaa;
 mod gpu_cull;
+mod hiz;
 pub mod mesh;
 pub mod mesh_lod;
 pub mod pipeline;
@@ -113,6 +114,10 @@ pub fn in_mask(mask: u32, layer: u8) -> bool {
 }
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// How much a view-projection element may change between frames for occlusion culling to use
+/// last frame's pyramid (a camera nearly still: a moved one would test against an old view).
+const OCCLUSION_STILL: f32 = 0.02;
 
 /// Render textures hold finished (graded) colours, like the screen.
 pub const RENDER_TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -664,6 +669,9 @@ pub struct WorldView {
     /// Meshes the host keeps from frame to frame and shares between views (the ones it
     /// shows are listed by place), drawn as if they were at the end of [`Self::meshes`].
     pub shared: SharedMeshes,
+    /// Leave out the shared meshes last frame's depth hides (Hi-Z occlusion culling, with GPU
+    /// culling, screen views only; Unity's `Camera.useOcclusionCulling`).
+    pub occlusion_culling: bool,
 }
 
 /// Meshes kept across frames: the host changes only the entries whose renderer or object
@@ -1018,6 +1026,7 @@ impl WorldView {
             precull: 0,
             clouds: None,
             shared: SharedMeshes::default(),
+            occlusion_culling: false,
         }
     }
 }
@@ -1621,6 +1630,8 @@ pub struct WorldRenderer {
     /// Culls the shared meshes on the GPU and draws them indirectly (`None`: the device can't,
     /// or `PLATYPUS_GPU_CULL=0`; the CPU draws them).
     gpu_cull: Option<gpu_cull::GpuCull>,
+    /// Occlusion culling's depth pyramid (with GPU culling).
+    hiz: Option<hiz::HiZ>,
     /// What the last frame drew and culled.
     stats: WorldStats,
     /// The visibility keys of the meshes the last frame saw, sorted.
@@ -2058,6 +2069,7 @@ impl WorldRenderer {
             meshes: Default::default(),
             shared_cache: Default::default(),
             gpu_cull: gpu_cull_enabled(gpu).then(|| gpu_cull::GpuCull::new(gpu)),
+            hiz: gpu_cull_enabled(gpu).then(|| hiz::HiZ::new(gpu)),
             stats: WorldStats::default(),
             seen: Vec::new(),
             skin_boxes: Default::default(),
@@ -2505,6 +2517,41 @@ impl WorldRenderer {
     }
 
     /// How a view picks generated LODs.
+    /// The shared entries the last frame's GPU cull kept for its views (read back from the
+    /// GPU; `None` without GPU culling). For tests.
+    #[doc(hidden)]
+    pub fn gpu_culled_drawn(&self, gpu: &Gpu) -> Option<u64> {
+        self.gpu_cull.as_ref().map(|c| c.drawn(gpu))
+    }
+
+    /// What view `index` (`view`) culls occluded entries with: last frame's pyramid when it was
+    /// made from the same camera, viewport and target size and the camera has hardly moved since
+    /// (a moved camera would test against what it saw before) (`M11-GPU-07`).
+    fn occlusion_source(
+        &self,
+        index: usize,
+        view: &WorldView,
+        size: (u32, u32),
+        final_pass: bool,
+    ) -> Option<hiz::Source> {
+        if !view.occlusion_culling || !final_pass {
+            return None;
+        }
+        let now = hiz::Source {
+            key: view.exposure_key,
+            viewport: view.viewport,
+            view_proj: view.camera.view_proj,
+        };
+        let s = self.hiz.as_ref()?.source_for(index, &now, size)?;
+        let moved = s
+            .view_proj
+            .to_cols_array()
+            .iter()
+            .zip(now.view_proj.to_cols_array())
+            .any(|(a, b)| (a - b).abs() > OCCLUSION_STILL);
+        (!moved).then_some(s)
+    }
+
     fn lod_pick(&self, camera: &WorldCamera) -> mesh_lod::LodPick {
         mesh_lod::LodPick::new(camera, mesh_lod::MESH_LOD_ERROR, self.lod_bias)
     }
@@ -3411,8 +3458,8 @@ impl WorldRenderer {
         if (self.shadow_index.size() as usize) < need * 4 {
             self.shadow_index = Self::storage::<u32>(gpu, "shadow index", need.next_power_of_two());
         }
-        let job_slots = match &mut self.gpu_cull {
-            Some(c) if !jobs.is_empty() => c.encode(
+        let job_slots = match (&mut self.gpu_cull, &self.hiz) {
+            (Some(c), Some(h)) if !jobs.is_empty() => c.encode(
                 gpu,
                 &mut encoder,
                 gpu_cull::CullFrame {
@@ -3421,6 +3468,7 @@ impl WorldRenderer {
                     layout: &layout,
                     out: &self.shadow_index,
                     out_base: 0,
+                    hiz: h.view(),
                 },
             ),
             _ => None,
@@ -3538,7 +3586,8 @@ impl WorldRenderer {
                         pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
                     }
                 }
-                // The layer's GPU-culled shared casters.
+                // The layer's GPU-culled shared casters. (Recording these into render bundles and
+                // replaying them was tried and measured no faster, 2026-12-07.)
                 let job = layer_jobs.iter().position(|&(m, _)| m == matrix);
                 if let (Some(k), Some(slots), Some(shared_group), Some(c)) =
                     (job, &job_slots, &shared_group, &self.gpu_cull)
@@ -4439,9 +4488,13 @@ impl WorldRenderer {
         // Effects on the tonemapped picture, and effects on the HDR one before bloom.
         let chain = final_pass && views.iter().any(|v| v.post.iter().any(|e| !e.shader.hdr));
         let hdr_chain = final_pass && views.iter().any(|v| v.post.iter().any(|e| e.shader.hdr));
+        // Views with occlusion culling (screen views with GPU culling): their depth makes the next
+        // frame's pyramid.
+        let occluding =
+            final_pass && self.gpu_cull.is_some() && views.iter().any(|v| v.occlusion_culling);
         // Whether any pass reads depth, which the world pass then keeps.
-        let keep_depth =
-            (chain || hdr_chain) && views.iter().any(|v| v.post.iter().any(|e| e.shader.depth));
+        let keep_depth = occluding
+            || (chain || hdr_chain) && views.iter().any(|v| v.post.iter().any(|e| e.shader.depth));
         let post = final_pass
             && (bloom.is_some() || fxaa || fading || chain || hdr_chain || !grading.is_identity());
         let hdr = post.then(|| {
@@ -5413,10 +5466,16 @@ impl WorldRenderer {
         let culled_at: Vec<usize> = (0..views.len()).filter(|&v| gpu_culled[v]).collect();
         let jobs: Vec<gpu_cull::CullJob> = culled_at
             .iter()
-            .map(|&v| gpu_cull::CullJob::view(&views[v], self.lod_pick(&views[v].camera)))
+            .map(|&v| {
+                let job = gpu_cull::CullJob::view(&views[v], self.lod_pick(&views[v].camera));
+                match self.occlusion_source(v, &views[v], size, final_pass) {
+                    Some(s) => job.with_occlusion(s.view_proj, s.viewport),
+                    None => job,
+                }
+            })
             .collect();
-        let job_slots = match &mut self.gpu_cull {
-            Some(c) if !jobs.is_empty() => c.encode(
+        let job_slots = match (&mut self.gpu_cull, &self.hiz) {
+            (Some(c), Some(h)) if !jobs.is_empty() => c.encode(
                 gpu,
                 &mut encoder,
                 gpu_cull::CullFrame {
@@ -5425,6 +5484,7 @@ impl WorldRenderer {
                     layout: &layout,
                     out: &self.mesh_index,
                     out_base: cpu_index_len,
+                    hiz: h.view(),
                 },
             ),
             _ => None,
@@ -5780,6 +5840,20 @@ impl WorldRenderer {
                     },
                 );
             }
+        }
+        // The depth pyramid of the views with occlusion culling, for the next frame's cull.
+        if occluding && let Some(h) = self.hiz.as_mut() {
+            let sources = views
+                .iter()
+                .map(|v| {
+                    v.occlusion_culling.then_some(hiz::Source {
+                        key: v.exposure_key,
+                        viewport: v.viewport,
+                        view_proj: v.camera.view_proj,
+                    })
+                })
+                .collect();
+            h.build(gpu, &mut encoder, &depth, samples, size, sources);
         }
         frame_times::mark("encode");
         gpu.queue.submit([encoder.finish()]);

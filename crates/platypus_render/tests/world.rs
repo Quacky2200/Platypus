@@ -226,6 +226,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             precull: 0,
             clouds: None,
             shared: Default::default(),
+            occlusion_culling: false,
             camera: WorldCamera::new(
                 look(Vec3::new(0.0, 2.0, 4.0)),
                 Projection::Perspective {
@@ -262,6 +263,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             precull: 0,
             clouds: None,
             shared: Default::default(),
+            occlusion_culling: false,
             camera: WorldCamera::new(
                 Mat4::from_rotation_translation(flat, Vec3::new(0.0, 5.0, 0.0)),
                 Projection::Orthographic { half_height: 4.0 },
@@ -305,6 +307,7 @@ fn cameras_draw_into_their_viewports_by_depth() {
             precull: 0,
             clouds: None,
             shared: Default::default(),
+            occlusion_culling: false,
             camera: WorldCamera::new(
                 look(Vec3::new(3.0, 1.0, 0.0)),
                 Projection::Perspective {
@@ -5768,6 +5771,135 @@ fn shared_meshes_draw_the_same_picture_as_a_views_own_and_follow_their_stamps() 
     assert!(
         draw(&mut through_shared, shared(&meshes, &stamps)) == expect,
         "boxes out of view are culled the same way"
+    );
+}
+
+// M11-GPU-07
+#[test]
+fn occlusion_culling_leaves_out_what_last_frames_depth_hides_with_the_same_picture() {
+    use platypus_render::{Light, LightKind, MeshInstance, SharedMeshes, WorldView, primitive_id};
+    use std::sync::Arc;
+    let gpu = shared_gpu();
+    let size = (160, 100);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(0.0, 1.0, 6.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.02, 0.02, 0.03),
+    );
+    let cube = |at: Vec3, scale: Vec3, color: [f32; 4]| MeshInstance {
+        mesh: primitive_id("cube").unwrap(),
+        model: Mat4::from_scale_rotation_translation(scale, Quat::IDENTITY, at),
+        color,
+        tiling: [1.0, 1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    // A wall across the whole view, and forty boxes behind it.
+    let mut meshes = vec![cube(
+        Vec3::new(0.0, 1.0, 0.0),
+        Vec3::new(30.0, 20.0, 0.5),
+        [0.6, 0.6, 0.6, 1.0],
+    )];
+    for i in 0..40 {
+        let at = Vec3::new(
+            (i % 8) as f32 - 3.5,
+            (i / 8) as f32 * 0.5,
+            -3.0 - (i % 3) as f32,
+        );
+        meshes.push(cube(at, Vec3::splat(0.4), [0.9, 0.3, 0.2, 1.0]));
+    }
+    let mut v = WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    v.lights = vec![Light {
+        kind: LightKind::Directional,
+        color: [1.0, 0.95, 0.9],
+        position: Vec3::ZERO,
+        direction: Vec3::new(-0.5, -1.0, -0.6).normalize(),
+        range: 0.0,
+        shadows: None,
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+        cookie: None,
+    }];
+    v.shared = SharedMeshes {
+        list: Arc::new(meshes.clone()),
+        stamps: Arc::new((1..=meshes.len() as u64).collect()),
+        shown: (0..meshes.len() as u32).collect(),
+    };
+    let draw = |r: &mut WorldRenderer, v: &WorldView| {
+        r.render_views(&gpu, &rt, std::slice::from_ref(v), &[]);
+        target.read_pixels(&gpu).unwrap()
+    };
+    let mut plain = WorldRenderer::new(&gpu);
+    if !plain.gpu_culling() {
+        return;
+    }
+    let expect = draw(&mut plain, &v);
+    assert_eq!(
+        plain.gpu_culled_drawn(&gpu),
+        Some(41),
+        "without it: all of them"
+    );
+    v.occlusion_culling = true;
+    let mut occluding = WorldRenderer::new(&gpu);
+    // The first frame has no pyramid yet: everything is drawn, and its depth makes one.
+    assert!(draw(&mut occluding, &v) == expect);
+    assert_eq!(occluding.gpu_culled_drawn(&gpu), Some(41));
+    // The next frame drops the boxes the wall hid, with the same picture.
+    assert!(draw(&mut occluding, &v) == expect, "the same picture");
+    assert_eq!(occluding.gpu_culled_drawn(&gpu), Some(1), "only the wall");
+    // A box raised above the wall shows again (its own box is tested, not last frame's).
+    let mut moved = meshes.clone();
+    moved[1].model = Mat4::from_scale_rotation_translation(
+        Vec3::splat(0.4),
+        Quat::IDENTITY,
+        Vec3::new(0.0, 30.0, -3.0),
+    );
+    let mut v2 = v.clone();
+    v2.shared.list = Arc::new(moved);
+    let mut stamps: Vec<u64> = (1..=meshes.len() as u64).collect();
+    stamps[1] = 1000;
+    v2.shared.stamps = Arc::new(stamps);
+    draw(&mut occluding, &v2);
+    assert_eq!(
+        occluding.gpu_culled_drawn(&gpu),
+        Some(1),
+        "above the view: frustum culled"
+    );
+    // A camera that moved doesn't cull by last frame's view.
+    let mut v3 = v.clone();
+    v3.camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(4.0, 1.0, 6.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::Y,
+        )
+        .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.02, 0.02, 0.03),
+    );
+    draw(&mut occluding, &v3);
+    assert!(
+        occluding.gpu_culled_drawn(&gpu).is_some_and(|n| n > 1),
+        "moved: no occlusion test, the boxes in its frustum are kept"
     );
 }
 

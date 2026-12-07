@@ -122,6 +122,11 @@ impl platypus_animation::Visibility for Sight {
 
 impl Watch {
     /// The key a renderer's mesh is drawn with (0: not watched).
+    /// The renderers watched now (whose key isn't 0).
+    pub(crate) fn watched_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.watched.iter().copied()
+    }
+
     pub(crate) fn key(&self, renderer: u32) -> u32 {
         if self.watched.contains(&renderer) {
             renderer + 1

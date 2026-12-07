@@ -104,6 +104,7 @@ impl ScriptScene {
     pub fn clear_ids(&mut self) {
         self.ids.clear();
         self.scripts.clear();
+        self.scene.note_state_change();
     }
 
     /// Creates a root object for the engine's own use (the starting components'),

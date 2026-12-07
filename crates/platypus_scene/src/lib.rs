@@ -116,6 +116,40 @@ pub struct Scene {
     mark_stack: Vec<ObjectId>,
     /// Counts [`Scene::update_world`] calls: moves are stamped with it.
     epoch: u64,
+    /// Objects stamped as moved, with the epoch, for the last [`JOURNAL_EPOCHS`] epochs: what a
+    /// reader that keeps things per object checks instead of every object (`M11-GPU-04`).
+    journal: Vec<(u64, ObjectId)>,
+    /// The last epoch the journal dropped moves of (it grew past [`JOURNAL_CAP`]).
+    journal_lost: Option<u64>,
+    /// Bumped by anything but a move that changes what a kept copy of an object says: layer,
+    /// enabled, parent, an object destroyed.
+    state: StateVersion,
+}
+
+/// How many epochs of moves [`Scene::moved_in`] keeps.
+pub const JOURNAL_EPOCHS: u64 = 4;
+
+/// The most moves the journal holds before it starts over.
+const JOURNAL_CAP: usize = 1 << 21;
+
+/// [`Scene::state_version`]: each scene starts from its own high bits, so a reader that kept
+/// one scene's number never mistakes a new scene for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StateVersion(u64);
+
+impl Default for StateVersion {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32)
+    }
+}
+
+impl Scene {
+    /// Something outside the scene that copies of it depend on changed (a script id map
+    /// cleared): bumps [`Scene::state_version`].
+    pub fn note_state_change(&mut self) {
+        self.state.0 += 1;
+    }
 }
 
 impl Scene {
@@ -201,6 +235,7 @@ impl Scene {
         if !self.contains(id) {
             return Vec::new();
         }
+        self.state.0 += 1;
         if let Some(parent) = self.parent(id) {
             self.touch_tree(parent);
         }
@@ -304,6 +339,7 @@ impl Scene {
     pub fn set_layer(&mut self, id: ObjectId, layer: u8) {
         if let Some(o) = self.get_mut(id) {
             o.layer = layer.min(31);
+            self.state.0 += 1;
         }
     }
 
@@ -408,6 +444,7 @@ impl Scene {
     /// in the world; otherwise it keeps its local transform and moves with the new
     /// parent. Refuses (returns false) to parent an object under itself.
     pub fn set_parent(&mut self, id: ObjectId, parent: Option<ObjectId>, keep_world: bool) -> bool {
+        self.state.0 += 1;
         if !self.contains(id)
             || parent.is_some_and(|p| !self.contains(p) || self.is_descendant(p, id))
         {
@@ -441,6 +478,7 @@ impl Scene {
     pub fn set_enabled(&mut self, id: ObjectId, enabled: bool) {
         if let Some(o) = self.get_mut(id) {
             o.enabled = enabled;
+            self.state.0 += 1;
         }
     }
 
@@ -490,6 +528,12 @@ impl Scene {
             if new {
                 self.moved.push(id);
             }
+            if self.journal.len() >= JOURNAL_CAP {
+                // Moves without `update_world` for a long time: readers check everything.
+                self.journal.clear();
+                self.journal_lost = Some(epoch);
+            }
+            self.journal.push((epoch, id));
         }
         self.mark_stack = stack;
     }
@@ -541,6 +585,26 @@ impl Scene {
             stack.extend(o.children.iter().map(|c| (*c, world)));
         }
         self.epoch += 1;
+        let keep = self.epoch.saturating_sub(JOURNAL_EPOCHS);
+        if self.journal.first().is_some_and(|(e, _)| *e < keep) {
+            self.journal.retain(|(e, _)| *e >= keep);
+        }
+    }
+
+    /// The objects stamped as moved in or after `epoch` (each may come more than once), or
+    /// `None` when that is older than the journal keeps: then everything must be checked.
+    pub fn moved_in(&self, epoch: u64) -> Option<impl Iterator<Item = ObjectId> + '_> {
+        let oldest = self.epoch.saturating_sub(JOURNAL_EPOCHS);
+        let complete = self.journal_lost.is_none_or(|lost| epoch > lost);
+        (epoch >= oldest && complete).then(|| {
+            let from = self.journal.partition_point(|(e, _)| *e < epoch);
+            self.journal[from..].iter().map(|(_, id)| *id)
+        })
+    }
+
+    /// Changes with every layer, enabled, parent or destroy change (not with moves).
+    pub fn state_version(&self) -> u64 {
+        self.state.0
     }
 
     /// The number [`Scene::update_world`] moves on by one each call. Something worked out from

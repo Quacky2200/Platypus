@@ -535,6 +535,7 @@ declare class Camera :: static readonly allCameras: Camera[];
 declare class Camera :: static readonly main: Camera | undefined;
 declare class Camera :: targetCanvas: UiNode | undefined;
 declare class Camera :: targetTexture: Texture;
+declare class Camera :: useOcclusionCulling: boolean;
 declare class Camera :: worldToScreenPoint(p: Vector3Like): Vector3;
 declare class CameraBrain
 declare class CameraBrain :: activeCamera(): VirtualCamera;

@@ -4,6 +4,22 @@ Work plan by milestone. Each task lists the tests from [TESTS.md](TESTS.md) that
 
 Legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
+## Resume point (2026-12-07)
+
+- Target: tick every open M11 item (user: "iterate to tick all M11 off"), working in order on branch `engine-core`,
+  one commit per step, docs by a Sonnet subagent after each.
+- Done and committed today: M11.b scene parse on workers, world streaming (height, view, budget), texture streaming
+  (cooked levels, UV density, late streaming); M11.c data assets (GUID, in-place reload, hot reload, scene waits) and
+  save games (persist, play time, screenshots, cloud); M11.d input (flick, value interactions, chord rebinding).
+- Next, in order: M11.e (CPU leftovers at 100k, Hi-Z occlusion), M11.f (async `generateLods`, LOD cross-fades, LOD
+  bias / forced level), M11.g (custom lighting, other pipelines through the cache, shader graph), M11.h + M11.a
+  (compute skinning that pays, baked animation follow-ups, skinning prep on the pool, async physics, render thread),
+  then M11.i rest items.
+- Rules learned: never `cargo fmt --all` (it formats ../ts-lang, ../web-ui, ../ts-native; use `cargo fmt -p`);
+  one cargo run at a time (two at once locked the app test exe, link error 1104); `PLATYPUS_BLESS=1` re-blesses
+  `tools/platypus_build/tests/golden/api_surface.txt` when the script API grows; render tests are
+  `cargo test -p platypus_render --test integration <filter>`.
+
 ---
 
 ## Decisions needed before / during M1
@@ -2399,11 +2415,20 @@ per-object CPU work, not the draw count, is what grows. Steps:
   shared records and entry boxes now go up at the start of the frame, before the shadow maps. Same pictures
   (`M11-GPU-03`'s sun shadows). At 100k blocks 15.9 to 12.8 ms, shadow culling 3.6 to 0.1 ms (40k: 6.4 to 5.4,
   10k: 2.3 to 1.9). From the day's start (62.5 ms) about 5x
-- [ ] Left on the CPU per frame at 100k: the shared-entry change check (~1.6 ms), each camera's shown list in
-  `views()` (~1.3 ms; the GPU could do layer masks and cull distances too), the rest of the opaque pass over own
-  meshes (~1.3 ms), shadow-map encoding (~0.8 ms, one indirect draw per batch and layer: multi-draw-indirect would
-  batch them)
-- [ ] Builds on the planned Hi-Z occlusion culling (M5.c)
+- [x] Left on the CPU per frame at 100k: the shared-entry change check now walks only the objects the scene's move
+  journal names when nothing but moves changed (`Scene::moved_in`, `state_version`; `M11-GPU-04`): `v: meshes` 2.07
+  to 0.95 ms; each camera's shown list is built on the worker pool past 4096 entries from each mesh's box looked up
+  once, and kept while the camera and entries stay (`M11-GPU-05`): `views()` ~1.3 to ~0.55 ms. Shadow-map encoding:
+  multi-draw can't merge batches (each has its own buffers); render bundles replayed per layer were measured no
+  faster and taken out. Measured (2026-12-07, release, windowless `--bench`, 100k blocks, 2,000 movers, 300 frames,
+  RTX 4050): 12.8 to 13.3 ms a frame; with `PLATYPUS_MOVED_CHECK=0` 16.5 ms. Still on the CPU there: `pack: opaque
+  cull` ~1.3 ms, `shadows: before` ~1.1 ms, shadow encoding ~1.0 ms. Fixed on the way: `examples/draw-calls`'s
+  primitives had colliders (since `M11-PRIM-01`), 67 ms of physics a frame at 100k; they are removed
+- [x] Hi-Z occlusion culling (`world/hiz.rs`, `Camera.useOcclusionCulling`, off by default): after the world pass the
+  depth of the views asking for it becomes a pyramid (farthest depth per texel), and the next frame's GPU cull drops
+  the shared entries whose box is all behind it at the level where the box covers a texel or two; last frame's
+  camera is used, and a camera that moved more than a little skips the test (a hidden thing may show a frame late)
+  (`M11-GPU-07`). `examples/draw-calls` `-- --occlusion 1` / O; its top-down city hides little (13.2 ms against 13.3)
 
 ### M11.f Generated LODs
 - [x] Mesh simplification (meshoptimizer through the `meshopt` crate, `platypus_app/src/mesh_lods.rs`): up to 3 levels per mesh
