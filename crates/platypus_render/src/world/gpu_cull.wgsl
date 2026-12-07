@@ -154,21 +154,39 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     var s = view.cand.w + batch;
-    // The coarsest level whose error on screen stays under the allowed one.
+    // The coarsest level whose error on screen stays under the allowed one (times the
+    // renderer's LOD bias), or the level the renderer forces (`mesh_lod::flag_bits`).
     let levels = slots[s].levels;
     let scale = bitcast<f32>(view.extra.x);
-    if (levels > 1u && scale > 0.0) {
+    // A cross-fade into the next level: how much of this one shows (0: none going on).
+    var fade = 0u;
+    var next = 0u;
+    let forced = (flags >> 9u) & 7u;
+    if (levels > 1u && forced > 0u) {
+        let level = min(forced - 1u, levels - 1u);
+        if (level > 0u) {
+            s = view.cand.w + slots[s].more + level - 1u;
+        }
+    } else if (levels > 1u && scale > 0.0) {
+        let bias = exp2((f32((flags >> 12u) & 255u) - 128.0) / 16.0);
         let diag = length(hi - lo);
-        var size = diag * scale;
+        var size = diag * scale * bias;
         if (view.forward.w <= 0.5) {
             let d = length(clamp(view.eye.xyz, lo, hi) - view.eye.xyz);
-            size = diag * scale / max(d, 1e-6);
+            size = diag * scale * bias / max(d, 1e-6);
         }
         let more = view.cand.w + slots[s].more;
         var pick = s;
         for (var l = 1u; l < levels; l++) {
             let t = more + l - 1u;
-            if (slots[t].error * size > 1.0) {
+            let x = slots[t].error * size;
+            if (x > 1.0) {
+                // Close to this level's switch: both draw, dithered (`M11-LOD-06`); not in
+                // shadow maps.
+                if (x < 1.0 + FADE_BAND && view.extra.z == 0u) {
+                    fade = max(1u, u32(round(clamp((x - 1.0) / FADE_BAND, 0.0, 1.0) * 255.0)));
+                    next = t;
+                }
                 break;
             }
             pick = t;
@@ -176,8 +194,16 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         s = pick;
     }
     let k = atomicAdd(&slots[s].count, 1u);
-    out[view.cand.z + slots[s].base + k] = p;
+    out[view.cand.z + slots[s].base + k] = p | (fade << 23u);
+    if (fade > 0u) {
+        let n = atomicAdd(&slots[next].count, 1u);
+        out[view.cand.z + slots[next].base + n] = p | ((fade | 256u) << 23u);
+    }
 }
+
+// How far past a level's switch (in its error over the allowed one) the level before still
+// fades out: `mesh_lod::FADE_BAND`.
+const FADE_BAND: f32 = 0.25;
 
 // One slot's `draw_indexed_indirect` arguments: index count, instance count, first index,
 // base vertex, first instance (its part of the view's list).

@@ -480,6 +480,10 @@ pub struct MeshInstance {
     /// in sets `lod_fade_in` so the two levels' pixels never overlap or leave gaps.
     pub lod_fade: f32,
     pub lod_fade_in: bool,
+    /// Generated LODs: above 1 keeps finer levels farther away (`MeshRenderer.lodBias`, times
+    /// the quality's), and a level always drawn (`forceLodLevel`, -1: picked by size).
+    pub lod_bias: f32,
+    pub lod_level: i8,
     /// A material drawn with a custom shader ([`WorldRenderer::set_material`]); 0: the standard
     /// shader.
     pub material: u32,
@@ -514,6 +518,8 @@ impl Default for MeshInstance {
             visibility_key: 0,
             lod_fade: 1.0,
             lod_fade_in: false,
+            lod_bias: 1.0,
+            lod_level: -1,
             material: 0,
             vertex_animation: None,
         }
@@ -3203,7 +3209,10 @@ impl WorldRenderer {
                         None => self.world_box(view, m),
                     };
                     let lod = match (bounds, self.meshes.get(&m.mesh)) {
-                        (Some(b), Some(mesh)) => pick.level(&mesh.levels, b),
+                        (Some(b), Some(mesh)) => {
+                            let flags = mesh_lod::flag_bits(m.lod_bias, m.lod_level);
+                            pick.pick(&mesh.levels, b, flags, false).0
+                        }
                         _ => 0,
                     };
                     let key = (
@@ -4664,27 +4673,55 @@ impl WorldRenderer {
                 (Some(b), Some(m)) => pick.level(&m.levels, b),
                 _ => 0,
             };
-            let rigid = |(i, m): (usize, &MeshInstance)| -> Option<(OpaqueKey, u8, u32)> {
+            // (key, level, place in the view's list, cross-fade bits): a mesh near a generated
+            // level's switch comes twice, its level fading out and the next fading in, as the GPU
+            // cull does (`mesh_lod::LodPick::pick`, `M11-LOD-06`).
+            type Opaque = (OpaqueKey, u8, u32, u32);
+            let picked = |key: OpaqueKey, b: (Vec3, Vec3), mesh: u32, flags: u32, i: usize| {
+                let (level, fade) = match mesh_table.get(&mesh) {
+                    Some(m) => pick.pick(&m.levels, b, flags, true),
+                    None => (0, None),
+                };
+                match fade {
+                    Some((next, f)) => [
+                        Some((key, level, i as u32, f)),
+                        Some((key, next, i as u32, f | 256)),
+                    ],
+                    None => [Some((key, level, i as u32, 0)), None],
+                }
+            };
+            let rigid = |(i, m): (usize, &MeshInstance)| -> [Option<Opaque>; 2] {
                 if m.blended() || m.bones.is_some() || (gpu_view && i >= own) {
-                    return None;
+                    return [None, None];
                 }
                 if let Some(c) = cache.filter(|_| i >= own) {
                     let p = place(i);
-                    let b = c.boxes[p]?;
-                    return sees_box(b).then(|| (c.keys[p], lod_of(m.mesh, Some(b)), i as u32));
+                    return match c.boxes[p].filter(|b| sees_box(*b)) {
+                        Some(b) => picked(c.keys[p], b, m.mesh, c.flags[p], i),
+                        None => [None, None],
+                    };
                 }
-                let b = mesh_table.get(&m.mesh)?;
+                let Some(b) = mesh_table.get(&m.mesh) else {
+                    return [None, None];
+                };
                 let bounds = cull::transform_aabb(b.bounds.0, b.bounds.1, m.model);
-                sees_box(bounds).then(|| (key_of(m), pick.level(&b.levels, bounds), i as u32))
+                if !sees_box(bounds) {
+                    return [None, None];
+                }
+                let flags = mesh_lod::flag_bits(m.lod_bias, m.lod_level);
+                picked(key_of(m), bounds, m.mesh, flags, i)
             };
-            let mut opaque: Vec<(OpaqueKey, u8, u32)> = if view.mesh_count() >= PARALLEL_INSTANCES {
+            let mut opaque: Vec<Opaque> = if view.mesh_count() >= PARALLEL_INSTANCES {
                 use platypus_jobs::rayon::prelude::*;
                 (0..view.mesh_count())
                     .into_par_iter()
-                    .filter_map(|i| rigid((i, view.mesh_at(i))))
+                    .flat_map_iter(|i| rigid((i, view.mesh_at(i))).into_iter().flatten())
                     .collect()
             } else {
-                view.all_meshes().enumerate().filter_map(rigid).collect()
+                view.all_meshes()
+                    .enumerate()
+                    .flat_map(|x| rigid(x).into_iter().flatten())
+                    .collect()
             };
             // Skinned meshes, and where the ones skinned on the GPU this frame have their vertices.
             let mut gpu_skinned: HashMap<u32, u32> = HashMap::new();
@@ -4697,7 +4734,7 @@ impl WorldRenderer {
                 if let Some(v) = self.skinned_vertices(&view.bones, m) {
                     gpu_skinned.insert(i as u32, v);
                 }
-                opaque.push((key_of(m), lod, i as u32));
+                opaque.push((key_of(m), lod, i as u32, 0));
             }
             // A mesh skinned on the GPU is drawn as a rigid one where its vertices already are.
             let skinned_record = |m: &MeshInstance| {
@@ -4723,7 +4760,10 @@ impl WorldRenderer {
             // those cost more than the sort saved).
             let by_key = |&a: &u32, &b: &u32| {
                 let (x, y) = (&opaque[a as usize], &opaque[b as usize]);
-                x.0.cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2))
+                x.0.cmp(&y.0)
+                    .then(x.1.cmp(&y.1))
+                    .then(x.2.cmp(&y.2))
+                    .then(x.3.cmp(&y.3))
             };
             let mut order: Vec<u32> = (0..opaque.len() as u32).collect();
             if order.len() >= PARALLEL_INSTANCES {
@@ -4735,19 +4775,19 @@ impl WorldRenderer {
             frame_times::mark("pack: opaque sort");
             // Bone slots in draw order, then the records, written straight into the buffer (on
             // the pool when there are many).
-            let slotted: Vec<(usize, f32)> = order
+            let slotted: Vec<(usize, f32, u32)> = order
                 .iter()
                 .map(|&o| {
-                    let i = opaque[o as usize].2 as usize;
-                    (i, bone_slot(view.mesh_at(i)))
+                    let (_, _, i, fade) = opaque[o as usize];
+                    (i as usize, bone_slot(view.mesh_at(i as usize)), fade)
                 })
                 .collect();
             // Shared entries are drawn from their kept records; the rest get records now.
             let is_shared = |i: usize| cache.is_some() && i >= own;
             let fresh: Vec<(usize, f32)> = slotted
                 .iter()
-                .copied()
-                .filter(|&(i, _)| !is_shared(i))
+                .filter(|&&(i, ..)| !is_shared(i))
+                .map(|&(i, b, _)| (i, b))
                 .collect();
             let mut next = (shared_len + meshes.len()) as u32;
             if fresh.len() >= PARALLEL_INSTANCES {
@@ -4757,19 +4797,20 @@ impl WorldRenderer {
                 meshes.extend(fresh.iter().map(|&(i, b)| record_at(i, b)));
             }
             let first = mesh_index.len() as u32;
-            mesh_index.extend(slotted.iter().map(|&(i, _)| {
-                if is_shared(i) {
+            mesh_index.extend(slotted.iter().map(|&(i, _, fade)| {
+                let index = if is_shared(i) {
                     place(i) as u32
                 } else {
                     next += 1;
                     next - 1
-                }
+                };
+                mesh_lod::faded_index(index, fade & 255, fade & 256 != 0)
             }));
             frame_times::mark("pack: opaque records");
             let mut opaque_runs: Vec<Run> = Vec::new();
             for (n, &o) in order.iter().enumerate() {
                 let i = first + n as u32;
-                let ((mesh, material, double_sided, cutout, skinned, probe), lod, at) =
+                let ((mesh, material, double_sided, cutout, skinned, probe), lod, at, _) =
                     opaque[o as usize];
                 let vertices = gpu_skinned.get(&at).copied();
                 let skinned = skinned && vertices.is_none();

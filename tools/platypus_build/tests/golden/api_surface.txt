@@ -1302,8 +1302,10 @@ declare class MeshCollider :: static attach(object: GameObject): MeshCollider;
 declare class MeshCollider :: static findOn(object: GameObject): MeshCollider;
 declare class MeshRenderer
 declare class MeshRenderer :: contributeGi: boolean;
+declare class MeshRenderer :: forceLodLevel: number;
 declare class MeshRenderer :: get shadowCastingMode(): "on" | "off";
 declare class MeshRenderer :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class MeshRenderer :: lodBias: number;
 declare class MeshRenderer :: material: Material | null;
 declare class MeshRenderer :: mesh: Mesh | PrimitiveType;
 declare class MeshRenderer :: readonly gameObject: GameObject;

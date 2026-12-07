@@ -73,27 +73,81 @@ impl LodPick {
     };
 
     /// The level to draw of a mesh with `levels` (the full mesh first) whose world box is
-    /// `(lo, hi)`. Kept in step with `gpu_cull.wgsl`'s `cull`.
-    pub fn level(&self, levels: &[LodRange], (lo, hi): (Vec3, Vec3)) -> u8 {
-        if levels.len() < 2 || self.scale <= 0.0 {
-            return 0;
+    /// `(lo, hi)`, for a renderer without a bias or forced level.
+    pub fn level(&self, levels: &[LodRange], b: (Vec3, Vec3)) -> u8 {
+        self.pick(levels, b, flag_bits(1.0, -1), false).0
+    }
+
+    /// The level to draw, for a renderer whose LOD bias and forced level are in `flags`
+    /// ([`flag_bits`]), and with `fades`, the cross-fade into the next level when it is within
+    /// [`FADE_BAND`] of its switch: (that level, how much of this one shows, 1 to 255). Kept in
+    /// step with `gpu_cull.wgsl`'s `cull` (`M11-LOD-06`).
+    pub fn pick(
+        &self,
+        levels: &[LodRange],
+        (lo, hi): (Vec3, Vec3),
+        flags: u32,
+        fades: bool,
+    ) -> (u8, Option<(u8, u32)>) {
+        if levels.len() < 2 {
+            return (0, None);
         }
+        let forced = (flags >> 9) & 7;
+        if forced > 0 {
+            return ((forced as usize - 1).min(levels.len() - 1) as u8, None);
+        }
+        if self.scale <= 0.0 {
+            return (0, None);
+        }
+        let bias = (((flags >> 12) & 255) as f32 - 128.0) / 16.0;
+        let scale = self.scale * bias.exp2();
         let diag = (hi - lo).length();
         let size = if self.orthographic {
-            diag * self.scale
+            diag * scale
         } else {
             let d = (self.eye.clamp(lo, hi) - self.eye).length();
-            diag * self.scale / d.max(1e-6)
+            diag * scale / d.max(1e-6)
         };
         let mut level = 0;
         for (l, r) in levels.iter().enumerate().skip(1) {
-            if r.error * size > 1.0 {
-                break;
+            let x = r.error * size;
+            if x > 1.0 {
+                let fade = (fades && x < 1.0 + FADE_BAND).then(|| {
+                    let f = ((x - 1.0) / FADE_BAND).clamp(0.0, 1.0);
+                    (l as u8, ((f * 255.0).round() as u32).max(1))
+                });
+                return (level as u8, fade);
             }
             level = l;
         }
-        level as u8
+        (level as u8, None)
     }
+}
+
+/// How far past a level's switch (its error over the allowed one) the level before still fades
+/// out, dithered against the next: `gpu_cull.wgsl`'s `FADE_BAND`.
+pub const FADE_BAND: f32 = 0.25;
+
+/// A renderer's LOD bias (above 1 keeps detail longer, `MeshRenderer.lodBias`) and forced level
+/// (`forceLodLevel`, -1: none) as bits 9 to 19 of its cull flags: 3 bits of level plus one, then
+/// the bias's log2 in sixteenths, offset by 128.
+pub fn flag_bits(bias: f32, level: i8) -> u32 {
+    let forced = if level >= 0 {
+        u32::from(level.min(6) as u8) + 1
+    } else {
+        0
+    };
+    let q = ((bias.max(1e-3).log2() * 16.0).round() + 128.0).clamp(0.0, 255.0) as u32;
+    (forced << 9) | (q << 12)
+}
+
+/// A `mesh_index` entry: the record `index` with a cross-fade (`fade`: how much shows, 1 to
+/// 255, 0 for none; `coming`: the level coming in) in its top 9 bits (`world.wgsl` `index_at`).
+pub fn faded_index(index: u32, fade: u32, coming: bool) -> u32 {
+    if fade == 0 {
+        return index;
+    }
+    index | ((fade.min(255) | (u32::from(coming) << 8)) << 23)
 }
 
 /// A mesh's levels in one index buffer: the full mesh first, then each simpler level kept
@@ -155,6 +209,53 @@ mod tests {
             1.0,
         )
         .1
+    }
+
+    // M11-LOD-06
+    #[test]
+    fn a_renderers_bias_and_forced_level_and_the_cross_fade_band() {
+        let pick = LodPick {
+            eye: Vec3::ZERO,
+            orthographic: false,
+            scale: 100.0 / 3f32.sqrt(),
+        };
+        let at = |d: f32| (Vec3::new(-0.5, -0.5, d - 1.0), Vec3::new(0.5, 0.5, d));
+        let levels = levels();
+        let plain = flag_bits(1.0, -1);
+        // Level 1's switch is where its error on screen is the allowed one: 1 m from the box.
+        assert_eq!(pick.pick(&levels, at(2.5), plain, false), (1, None));
+        // A bias of 4 keeps the full mesh four times as far; a forced level is drawn anywhere.
+        assert_eq!(pick.pick(&levels, at(2.5), flag_bits(4.0, -1), false).0, 0);
+        assert_eq!(
+            pick.pick(&levels, at(1.5), flag_bits(1.0, 2), false),
+            (2, None)
+        );
+        assert_eq!(
+            pick.pick(&levels, at(50.0), flag_bits(1.0, 0), false),
+            (0, None)
+        );
+        // Just short of level 1's switch, the full mesh fades into it; far short, it doesn't.
+        let x_at = |d: f32| {
+            let (lo, hi) = at(d);
+            let diag = (hi - lo).length();
+            let dist = lo.max(Vec3::ZERO).min(hi).length().max(d - 1.0);
+            levels[1].error * diag * pick.scale / dist
+        };
+        let d = (1..400)
+            .map(|k| 1.0 + k as f32 * 0.005)
+            .find(|&d| x_at(d) < 1.0 + FADE_BAND * 0.5)
+            .unwrap();
+        let (level, fade) = pick.pick(&levels, at(d), plain, true);
+        assert_eq!(level, 0);
+        let (next, f) = fade.expect("in the band");
+        assert_eq!(next, 1);
+        assert!((1..255).contains(&f), "{f}");
+        assert_eq!(pick.pick(&levels, at(1.01), plain, true).1, None);
+        assert_eq!(pick.pick(&levels, at(d), plain, false).1, None, "fades off");
+        // Index entries carry the fade in their top bits.
+        assert_eq!(faded_index(7, 0, true), 7);
+        assert_eq!(faded_index(7, 128, true) & 0x7f_ffff, 7);
+        assert_eq!(faded_index(7, 128, true) >> 23, 128 | 256);
     }
 
     // M11-LOD-02

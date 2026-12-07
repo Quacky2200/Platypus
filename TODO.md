@@ -2440,10 +2440,15 @@ per-object CPU work, not the draw count, is what grows. Steps:
   shadow casters at the level the camera sees (`M11-LOD-01..04`). `examples/mesh-lods` (3000 rocks of ~25k triangles):
   28.6 to 2.6 ms a frame (12000 rocks: 98.2 to 6.7 ms), the same with GPU or CPU culling; making 4 levels of a 25k-triangle
   script mesh takes ~70 ms on the main thread (models' meshes are made on the loading workers)
-- [ ] `Mesh.generateLods` off the main thread (a background task, as model loading is)
+- [x] `Mesh.generateLods` off the main thread: the mesh goes up at once as it is, its levels are made on the worker pool
+  and replace it when made (dropped when a later op replaced the mesh); screenshot / bench runs make them in turn
+  (`M11-LOD-05`)
 - [x] Vertex cache and overdraw optimisation of imported meshes (the full mesh: cache then overdraw; each level: cache), vertices
   reordered by first use over every level
-- [ ] Cross-fades between levels (dithered, as `LODGroup`'s), and per-renderer LOD bias / forced level
+- [x] Cross-fades between levels (dithered, as `LODGroup`'s): within `FADE_BAND` of a level's switch both draw, the
+  GPU cull and the CPU pack putting the instance in both levels' lists with the fade in the top 9 bits of its
+  `mesh_index` entry (`world.wgsl` `index_at`; not in shadow maps); per-renderer `MeshRenderer.lodBias` /
+  `forceLodLevel` (in the place flags' bits 9 to 19 for the GPU cull) (`M11-LOD-06`)
 
 ### M11.g Materials and shaders
 - [x] Material assets: a shader plus parameter values saved as an asset (the editor's material inspector edits these):

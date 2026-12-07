@@ -154,6 +154,13 @@ struct Light {
 // Where each drawn instance's record is in `meshes`: the shared records stay put across frames,
 // so draws find them through this list (`shared_cache.rs`).
 @group(0) @binding(6) var<storage, read> mesh_index: array<u32>;
+
+// An instance's record: the low 23 bits of its `mesh_index` entry. The 9 bits above are a
+// generated-LOD cross-fade the GPU cull wrote (`gpu_cull.wgsl`): 0 for none, else how much shows
+// (1 to 255) and, at bit 8, whether it is the level coming in (`M11-LOD-06`).
+fn index_at(i: u32) -> u32 {
+    return mesh_index[i] & 0x7fffffu;
+}
 // Baked vertex animations (`vertex_animation.rs`): a header per bake in the first row (where its
 // frames start, vertex count, frame count, frames a second), then the frames, two texels a vertex.
 @group(0) @binding(7) var vat_atlas: texture_2d<f32>;
@@ -1536,9 +1543,11 @@ fn dropped(in: MeshOut) -> bool {
     // LOD cross-fade: a screen-space dither; the level coming in takes the pixels the
     // one going out leaves.
     let noise = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
-    let lod_share = f32(m.layer.w & 255u) / 255.0;
-    if (lod_share < 1.0 || (m.layer.w & 256u) != 0u) {
-        let coming = (m.layer.w & 256u) != 0u;
+    // A generated level's fade (from the cull) takes the place of a LOD group's.
+    let fade_bits = select(m.layer.w & 511u, in.fade, in.fade != 0u);
+    let lod_share = f32(fade_bits & 255u) / 255.0;
+    if (lod_share < 1.0 || (fade_bits & 256u) != 0u) {
+        let coming = (fade_bits & 256u) != 0u;
         if (select(noise >= lod_share, noise < 1.0 - lod_share, coming)) {
             return true;
         }
@@ -1572,6 +1581,8 @@ struct MeshOut {
     // xyz: along increasing u in the world; w: the bitangent's side.
     @location(4) tangent: vec4<f32>,
     @location(5) detail_uv: vec2<f32>,
+    // A generated-LOD cross-fade from the instance's index entry (`index_at`); 0 for none.
+    @location(6) @interpolate(flat) fade: u32,
 };
 
 // Tiling (scale xy, offset zw) in Unity's bottom-up UV space, for top-down mesh UVs.
@@ -1588,7 +1599,7 @@ fn vs_mesh(
     @builtin(instance_index) ii: u32,
     @builtin(vertex_index) vi: u32,
 ) -> MeshOut {
-    let slot = mesh_index[ii];
+    let slot = index_at(ii);
     let m = meshes[slot];
     // A baked animation moves the vertex first (its tangent stays the rest pose's).
     let v = animated(m, vi, position, normal);
@@ -1602,6 +1613,7 @@ fn vs_mesh(
     out.uv = tiled(uv, m.tiling);
     out.detail_uv = tiled(uv, m.detail);
     out.instance = slot;
+    out.fade = mesh_index[ii] >> 23u;
     return out;
 }
 
@@ -1624,7 +1636,7 @@ fn vs_mesh_skinned(
     @location(5) weights: vec4<f32>,
     @builtin(instance_index) ii: u32,
 ) -> MeshOut {
-    let slot = mesh_index[ii];
+    let slot = index_at(ii);
     let m = meshes[slot];
     // Bones are in world space: the object's own matrix doesn't apply.
     let skin = skin_matrix(m, joints, weights);
@@ -1637,6 +1649,7 @@ fn vs_mesh_skinned(
     out.uv = tiled(uv, m.tiling);
     out.detail_uv = tiled(uv, m.detail);
     out.instance = slot;
+    out.fade = mesh_index[ii] >> 23u;
     return out;
 }
 
@@ -1649,7 +1662,7 @@ fn vs_shadow_skinned(
     @location(5) weights: vec4<f32>,
     @builtin(instance_index) ii: u32,
 ) -> @builtin(position) vec4<f32> {
-    let slot = mesh_index[ii];
+    let slot = index_at(ii);
     let skin = skin_matrix(meshes[slot], joints, weights);
     if (CUSTOM_SHADER) {
         let n = (skin * vec4<f32>(normal, 0.0)).xyz;
@@ -1676,7 +1689,7 @@ fn vs_shadow_cutout(
     @builtin(instance_index) ii: u32,
     @builtin(vertex_index) vi: u32,
 ) -> CutoutOut {
-    let slot = mesh_index[ii];
+    let slot = index_at(ii);
     let m = meshes[slot];
     let v = animated(m, vi, position, normal);
     var out: CutoutOut;
@@ -1814,7 +1827,7 @@ fn vs_shadow(
     @builtin(instance_index) ii: u32,
     @builtin(vertex_index) vi: u32,
 ) -> @builtin(position) vec4<f32> {
-    let m = meshes[mesh_index[ii]];
+    let m = meshes[index_at(ii)];
     // The layer's matrix is the view in the shadow pass's globals.
     return g.view_proj * m.model * vec4<f32>(animated(m, vi, position, vec3<f32>(0.0)).position, 1.0);
 }

@@ -125,6 +125,9 @@ impl<T> Tagged<T> {
 /// the frustum dropped.
 type ShownList = (u64, Vec<u32>, u32);
 
+/// Scripts' meshes with their generated levels, as the worker pool gives them back.
+type MadeLods = Vec<(platypus_jobs::Ticket, Result<(u32, u64, MeshData), String>)>;
+
 /// An active renderer in the world this frame: where it is, before its `MeshInstance` exists.
 struct Body<'a> {
     id: u32,
@@ -250,6 +253,8 @@ pub(crate) struct MaterialExtras {
     pub(crate) material: u32,
     /// A baked vertex animation it plays (a renderer setting carried with these).
     pub(crate) vertex_animation: Option<platypus_render::VertexAnimationPlay>,
+    /// Its generated LODs' bias and forced level (`lodBias`, `forceLodLevel`; `None`: 1, -1).
+    pub(crate) lod: Option<(f32, i8)>,
 }
 
 /// A table of components (ids are per kind), for [`WorldViews::remove_component`].
@@ -335,6 +340,7 @@ fn material_extras(v: Option<&Value>) -> Result<MaterialExtras, String> {
         near_fade: 0.0,
         material: 0,
         vertex_animation: None,
+        lod: None,
     })
 }
 
@@ -544,6 +550,13 @@ pub struct WorldViews {
     model_ids: crate::models::EngineIds,
     /// Textures and models loading on the worker pool.
     loads: loads::Loads,
+    /// Scripts' meshes getting their generated LODs on the worker pool (`Mesh.generateLods`,
+    /// `M11-LOD-05`): (mesh, the op it came from, the mesh with its levels).
+    lod_jobs: platypus_jobs::Background<(u32, u64, MeshData)>,
+    /// Per script mesh: the number of its last op (a level made for an older one is dropped).
+    mesh_serials: rustc_hash::FxHashMap<u32, u64>,
+    /// Whether generated LODs are made in turn (`None`: as loads are, [`loads::blocking`]).
+    lods_in_turn: Option<bool>,
     /// Simple mesh renderers' instances, kept across frames (`world_view/shared.rs`).
     shared: std::cell::RefCell<shared::SharedStore>,
     /// Models by file (asset key): the path scripts gave and the engine ids they got.
@@ -642,6 +655,9 @@ impl Default for WorldViews {
             mesh_data: HashMap::new(),
             model_ids: crate::models::EngineIds::default(),
             loads: loads::Loads::default(),
+            lod_jobs: Default::default(),
+            mesh_serials: Default::default(),
+            lods_in_turn: None,
             shared: Default::default(),
             model_files: HashMap::new(),
             texture_files: HashMap::new(),
@@ -936,11 +952,27 @@ impl WorldViews {
         model.description
     }
 
+    /// Scripts' meshes whose generated levels are made: each goes up again with them, unless a
+    /// later op replaced it or it was removed.
+    fn take_made_lods(&mut self, made: MadeLods) {
+        for (_, made) in made {
+            let Ok((id, serial, data)) = made else {
+                continue;
+            };
+            if self.mesh_serials.get(&id) == Some(&serial) && self.mesh_data.contains_key(&id) {
+                self.mesh_data.insert(id, data.clone());
+                self.mesh_uploads.push((id, Some(data)));
+            }
+        }
+    }
+
     /// Applies the background loads that finished (within the frame's upload budget) and says
     /// what scripts should hear: each texture's size (`None`: it failed) and each model's
     /// description.
     pub fn finish_loads(&mut self) -> Vec<Finished> {
         let mut out = Vec::new();
+        let made = self.lod_jobs.take_finished();
+        self.take_made_lods(made);
         for done in self.loads.take() {
             match done {
                 loads::Done::Texture(id, Ok(texture)) => {
@@ -1063,6 +1095,7 @@ impl WorldViews {
             || !self.cooked_uploads.is_empty()
             || !self.render_texture_uploads.is_empty()
             || self.loads.pending() > 0
+            || self.lod_jobs.pending() > 0
     }
 
     pub fn camera_ids(&self) -> Vec<u32> {
@@ -1290,6 +1323,8 @@ impl WorldViews {
             lod_fade_in,
             material: r.extras.material,
             vertex_animation: r.extras.vertex_animation,
+            lod_bias: r.extras.lod.map_or(1.0, |l| l.0),
+            lod_level: r.extras.lod.map_or(-1, |l| l.1),
         }
     }
 
@@ -1513,16 +1548,26 @@ impl WorldViews {
                         "mesh {id}: indices out of range or not whole triangles"
                     ));
                 }
-                // `Mesh.generateLods`: its levels, and the order they draw best in.
+                // `Mesh.generateLods`: its levels, and the order they draw best in, made on the
+                // worker pool (`M11-LOD-05`): the mesh draws at once as it is, then with its
+                // levels when they are made (unless a later op replaced it). Screenshot, bench
+                // and headless runs make them in turn (the same frames every time).
+                let serial = self.mesh_serials.entry(id).or_default();
+                *serial += 1;
+                let serial = *serial;
                 let levels = args.get(7).and_then(Value::as_f64).unwrap_or(0.0);
-                if levels >= 1.0 {
-                    crate::mesh_lods::process(
-                        &mut data,
-                        crate::mesh_lods::MeshImport {
-                            optimize: true,
-                            lods: levels.min(6.0) as usize,
-                        },
-                    );
+                let import = crate::mesh_lods::MeshImport {
+                    optimize: true,
+                    lods: levels.min(6.0) as usize,
+                };
+                if levels >= 1.0 && self.lods_in_turn.unwrap_or_else(loads::blocking) {
+                    crate::mesh_lods::process(&mut data, import);
+                } else if levels >= 1.0 {
+                    let mut made = data.clone();
+                    self.lod_jobs.spawn(move || {
+                        crate::mesh_lods::process(&mut made, import);
+                        (id, serial, made)
+                    });
                 }
                 self.mesh_data.insert(id, data.clone());
                 self.mesh_uploads.push((id, Some(data)));
@@ -2778,6 +2823,67 @@ impl WorldViews {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mesh op's arguments for an `n` x `n` grid of quads (2n² triangles).
+    fn grid_mesh(id: u32, n: u32, levels: f64) -> Vec<Value> {
+        let (mut p, mut nrm, mut uv, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for z in 0..=n {
+            for x in 0..=n {
+                let h = ((x * 7 + z * 13) % 5) as f64 * 0.05;
+                p.extend([f64::from(x), h, f64::from(z)]);
+                nrm.extend([0.0, 1.0, 0.0]);
+                uv.extend([f64::from(x) / f64::from(n), f64::from(z) / f64::from(n)]);
+            }
+        }
+        for z in 0..n {
+            for x in 0..n {
+                let i = z * (n + 1) + x;
+                idx.extend([i, i + n + 1, i + 1, i + 1, i + n + 1, i + n + 2].map(f64::from));
+            }
+        }
+        let list = |v: Vec<f64>| Value::Array(v.into_iter().map(Value::Number).collect());
+        vec![
+            Value::Number(f64::from(id)),
+            list(p),
+            list(nrm),
+            list(uv),
+            list(idx),
+            Value::Null,
+            Value::Null,
+            Value::Number(levels),
+        ]
+    }
+
+    // M11-LOD-05
+    #[test]
+    fn a_scripts_mesh_draws_at_once_and_gets_its_levels_from_the_pool() {
+        let mut views = WorldViews {
+            lods_in_turn: Some(false),
+            ..Default::default()
+        };
+        views.apply("mesh", &grid_mesh(5, 40, 3.0)).unwrap();
+        let first = std::mem::take(&mut views.mesh_uploads);
+        assert_eq!(first.len(), 1);
+        assert!(
+            first[0].1.as_ref().is_some_and(|d| d.lods.is_empty()),
+            "up at once, without levels"
+        );
+        // A second op replaces it before its levels are made: only the second's come up.
+        views.apply("mesh", &grid_mesh(5, 40, 2.0)).unwrap();
+        views.mesh_uploads.clear();
+        let done = views.lod_jobs.wait_all();
+        views.take_made_lods(done);
+        views.finish_loads();
+        let made = std::mem::take(&mut views.mesh_uploads);
+        assert_eq!(made.len(), 1, "the first op's levels were dropped");
+        let data = made[0].1.as_ref().unwrap();
+        assert!(
+            !data.lods.is_empty() && data.lods.len() <= 2,
+            "{}",
+            data.lods.len()
+        );
+        assert_eq!(views.mesh_data[&5].lods.len(), data.lods.len());
+    }
 
     // M9-API-913
     #[test]

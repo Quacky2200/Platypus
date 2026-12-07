@@ -285,6 +285,7 @@ fn renderer(
             near_fade: fin(m.near_fade_distance, 0.0).max(0.0),
             material,
             vertex_animation: None,
+            lod: None,
         },
     })
 }
@@ -725,6 +726,10 @@ fn components(
                                 offset: fin(d.vertex_animation_offset, 0.0),
                             }
                         });
+                        // Its generated LODs' bias and forced level (`M11-LOD-06`).
+                        let bias = fin(d.lod_bias, 1.0).max(0.01);
+                        let level = d.force_lod_level.clamp(-1.0, 6.0) as i8;
+                        renderer.extras.lod = (bias != 1.0 || level >= 0).then_some((bias, level));
                         views.set_renderer(r.0, renderer, None);
                         Ok(())
                     },

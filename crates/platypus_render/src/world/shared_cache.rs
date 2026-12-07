@@ -88,7 +88,9 @@ fn work_out(m: &MeshInstance, meshes: &rustc_hash::FxHashMap<u32, MeshBuffers>) 
         key,
         record: gpu_mesh_record(m, None, 0.0),
         blended: m.blended(),
-        flags: u32::from(m.layer & 31) | if m.cast_shadows { CASTER } else { 0 },
+        flags: u32::from(m.layer & 31)
+            | if m.cast_shadows { CASTER } else { 0 }
+            | super::mesh_lod::flag_bits(m.lod_bias, m.lod_level),
     }
 }
 
