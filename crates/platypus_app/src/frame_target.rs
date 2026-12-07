@@ -110,7 +110,7 @@ impl Gfx {
                 let s = w.inner_size();
                 (s.width, s.height)
             }
-            None => self.surface.size(),
+            None => self.size,
         }
     }
 }

@@ -633,7 +633,7 @@ pub(crate) fn run(mut app: App, args: &BenchArgs, size: (u32, u32), title: &str)
         }
     }
     if let Some(gfx) = p.app().gfx.as_mut() {
-        gfx.surface.finish(&gfx.gpu);
+        gfx.parts.get().surface.finish(&gfx.gpu);
     }
     let report = json!({
         "game": game,

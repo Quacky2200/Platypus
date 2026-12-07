@@ -2261,7 +2261,13 @@ and tests only, one build job (`-j 1`), no window runs unless asked.
   `M11-JOB-07`)
 - [x] `Time.timeScale` scales physics (fixed ticks follow scaled time, `M11-JOB-06`)
 - [x] Particles stepped and their quads built on the pool past 4096 live particles
-- [ ] Render commands built on a render thread (later: needs the registries split from the game thread)
+- [x] Render commands built on a render thread (later: needs the registries split from the game thread) (2026-12-07:
+  no split needed: the game thread still syncs the registries and builds the frame as owned data (views, panel
+  textures, draw list), then hands it with the surface and renderers to one long-lived thread that encodes, submits and
+  presents it while the next frame's scripts run; the renderers come back at the first use (uploads, panels, resizes,
+  screenshots, secondary windows), so nothing sees one mid-frame. On by default, `PLATYPUS_RENDER_THREAD=0` turns it
+  off. Animation culling hears what a frame saw one frame later. Crowd 40–54 to 31–32 ms, threads 10.9 to 9.1 ms,
+  draw-calls 17.5 to 14.5 ms a frame, `M11-JOB-09`)
 - [x] `examples/threads`: 1,440 crates in 48 piles and 32 fountains (~20k particles), frame time on screen; compare runs with
   `PLATYPUS_JOBS=1`. Still to do: bench numbers in `docs/benchmarks.md` (needs a window-free `--bench` run)
 

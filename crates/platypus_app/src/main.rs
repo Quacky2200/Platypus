@@ -64,6 +64,7 @@ mod prefs;
 mod profile;
 pub(crate) mod reload;
 mod render_sync;
+mod render_thread;
 mod scene_files;
 mod steam_host;
 mod stop_signal;
@@ -887,11 +888,12 @@ fn resolve_bundle(path: &Path) -> Result<(PathBuf, PathBuf)> {
 
 struct Gfx {
     gpu: Gpu,
-    surface: frame_target::FrameTarget,
     /// The OS window; `None` for a windowless `--bench` run.
     window: Option<Arc<Window>>,
-    renderer: UiRenderer,
-    world: lazy_world::LazyWorld,
+    /// The size the last frame was drawn at (the surface's, readable while it is away).
+    size: (u32, u32),
+    /// The surface and renderers, here or drawing a frame on the render thread.
+    parts: render_thread::RenderSlot,
 }
 
 /// Hands the world renderer what scripts changed (meshes, textures, quality, sky, ...).
@@ -1418,7 +1420,7 @@ impl App {
         px: f32,
         py: f32,
     ) -> Option<(platypus_core::glam::Vec3, platypus_core::glam::Vec3)> {
-        let size = self.gfx.as_ref()?.surface.size();
+        let size = self.gfx.as_ref()?.size;
         // Cameras drawing into textures aren't on the screen.
         let mut views = self.world_view.views(&self.scene, size, &[]);
         views.retain(|v| v.target_texture.is_none());
@@ -2162,12 +2164,21 @@ impl App {
         {
             w.set_title(&title);
         }
+        let threaded = render_thread::wanted();
+        let parts = render_thread::RenderSlot::new(
+            render_thread::Drawn {
+                surface,
+                renderer,
+                world,
+            },
+            &gpu,
+            threaded,
+        );
         self.gfx = Some(Gfx {
             gpu,
-            surface,
             window,
-            renderer,
-            world,
+            size,
+            parts,
         });
     }
 
@@ -2179,56 +2190,53 @@ impl App {
             return self.save_screenshot_cpu(path);
         }
         let gfx = self.gfx.as_mut().context("no renderer")?;
-        let (w, h) = gfx.surface.size();
-        let target =
-            OffscreenTarget::with_format(&gfx.gpu, w, h, wgpu::TextureFormat::Rgba8UnormSrgb);
+        let scale = ui_factor(gfx);
+        let fps_scale = gfx.dpi() as f32;
+        let gpu = &gfx.gpu;
+        let drawn = gfx.parts.get();
+        let (w, h) = drawn.surface.size();
+        let target = OffscreenTarget::with_format(gpu, w, h, wgpu::TextureFormat::Rgba8UnormSrgb);
         let view = target.view().context("window has no size")?;
-        load_images(&mut self.ui, &mut gfx.renderer, &gfx.gpu);
+        load_images(&mut self.ui, &mut drawn.renderer, gpu);
         let cmds = self.ui.draw_list();
         self.scene.scene.update_world();
         // Screenshot runs never wait for the display (as before vsync was on by default).
-        gfx.surface
-            .set_vsync(&gfx.gpu, self.world_view.quality.vsync && !self.offline);
-        let scale = ui_factor(gfx);
+        drawn
+            .surface
+            .set_vsync(gpu, self.world_view.quality.vsync && !self.offline);
         let canvases = canvas_cameras::sync(&mut self.world_view, &self.ui, scale);
-        if let Some(world) = gfx.world.ensure(&gfx.gpu, self.world_view.needs_world()) {
-            apply_world_view(
-                world,
-                &gfx.gpu,
-                &mut self.world_view,
-                &mut self.pipeline_warned,
-            );
-            gfx.world.frame_drawn(&gfx.gpu);
+        if let Some(world) = drawn.world.ensure(gpu, self.world_view.needs_world()) {
+            apply_world_view(world, gpu, &mut self.world_view, &mut self.pipeline_warned);
+            drawn.world.frame_drawn(gpu);
         }
         canvas_cameras::show(
             &canvases,
             &mut self.world_view,
-            &mut gfx.world,
-            &mut gfx.renderer,
-            &gfx.gpu,
+            &mut drawn.world,
+            &mut drawn.renderer,
+            gpu,
         );
         let now = self.started.elapsed().as_secs_f64() * 1000.0;
         let (quads, textures) = self.panels.render(
-            &gfx.gpu,
-            &mut gfx.renderer,
+            gpu,
+            &mut drawn.renderer,
             &self.scene,
             now,
-            |tree, renderer| load_images(tree, renderer, &gfx.gpu),
+            |tree, renderer| load_images(tree, renderer, gpu),
         );
         let views = self.world_view.views(&self.scene, (w, h), &quads);
         let textures: Vec<&wgpu::TextureView> = textures.iter().collect();
         let mut cmds = cmds;
         if self.fps_on {
             let now = self.started.elapsed().as_secs_f64();
-            let fps_scale = gfx.dpi() as f32;
             let text = self.fps.text(now);
             let fps_cmds = self.fps_overlay.draw_list(&text, w, h, fps_scale);
             ui_frame::append_scaled(&mut cmds, fps_cmds, fps_scale / scale);
         }
         draw_frame(
-            &gfx.gpu,
-            &mut gfx.renderer,
-            &mut gfx.world,
+            gpu,
+            &mut drawn.renderer,
+            &mut drawn.world,
             &RenderTarget {
                 view: &view,
                 format: target.format(),
@@ -2239,7 +2247,7 @@ impl App {
             &textures,
             &cmds,
         );
-        let pixels = target.read_pixels(&gfx.gpu)?;
+        let pixels = target.read_pixels(gpu)?;
         platypus_render::testing::write_png(path, w, h, &pixels)?;
         self.save_window_screenshots(path)
     }
@@ -2482,7 +2490,8 @@ impl PlatformApp for App {
         let input = match event {
             InputEvent::Resized { width, height } => {
                 if let Some(gfx) = &mut self.gfx {
-                    gfx.surface.resize(&gfx.gpu, width, height);
+                    gfx.parts.get().surface.resize(&gfx.gpu, width, height);
+                    gfx.size = gfx.parts.get().surface.size();
                 }
                 return;
             }
@@ -2661,8 +2670,20 @@ impl PlatformApp for App {
             return;
         };
         let scale = ui_factor(gfx);
+        let gfx_window_scale = gfx.dpi() as f32;
+        let dark = self.manifest.dark(gfx.window.as_deref());
+        // The last frame is drawn (on the render thread): the renderers are back.
+        let gpu = &gfx.gpu;
+        let drawn = gfx.parts.get();
+        // What it saw of the renderers animation culling watches (nothing if no view drew).
+        let seen = drawn
+            .world
+            .built()
+            .map(|w| w.take_seen())
+            .unwrap_or_default();
+        self.world_view.culling.note_seen(&seen);
         // Scripts' `RenderStats`: what the last frame drew and culled, when it changes.
-        let stats = gfx.world.built().map(|w| w.stats()).unwrap_or_default();
+        let stats = drawn.world.built().map(|w| w.stats()).unwrap_or_default();
         if self.render_stats != stats {
             self.render_stats = stats;
             // A compiled game reads `RenderStats` from the registry.
@@ -2683,7 +2704,7 @@ impl PlatformApp for App {
         }
         // Each camera's exposure (EV100 in use, and how bright it metered), when it changes.
         for id in self.world_view.camera_ids() {
-            let Some(r) = gfx.world.built().and_then(|w| w.exposure(id)) else {
+            let Some(r) = drawn.world.built().and_then(|w| w.exposure(id)) else {
                 continue;
             };
             let now = (r.ev, r.scene_ev);
@@ -2704,40 +2725,36 @@ impl PlatformApp for App {
         }
         // `@media (resolution)` follows the window, `(prefers-color-scheme)` the system (or the
         // game's `theme`).
-        let dark = self.manifest.dark(gfx.window.as_deref());
         self.ui.set_media_env(web_ui_dom::media::MediaEnv {
             resolution: scale,
             dark,
             ..self.ui.media_env()
         });
-        load_images(&mut self.ui, &mut gfx.renderer, &gfx.gpu);
+        load_images(&mut self.ui, &mut drawn.renderer, gpu);
         let t_draw = Instant::now();
         let cmds = self.ui.draw_list();
         let d_draw = t_draw.elapsed();
         self.scene.scene.update_world();
         // Screenshot runs never wait for the display (as before vsync was on by default).
-        gfx.surface
-            .set_vsync(&gfx.gpu, self.world_view.quality.vsync && !self.offline);
+        drawn
+            .surface
+            .set_vsync(gpu, self.world_view.quality.vsync && !self.offline);
         let canvases = canvas_cameras::sync(&mut self.world_view, &self.ui, scale);
-        if let Some(world) = gfx.world.ensure(&gfx.gpu, self.world_view.needs_world()) {
-            apply_world_view(
-                world,
-                &gfx.gpu,
-                &mut self.world_view,
-                &mut self.pipeline_warned,
-            );
-            gfx.world.frame_drawn(&gfx.gpu);
+        if let Some(world) = drawn.world.ensure(gpu, self.world_view.needs_world()) {
+            apply_world_view(world, gpu, &mut self.world_view, &mut self.pipeline_warned);
+            drawn.world.frame_drawn(gpu);
         }
         // The window's format at the game's MSAA, built before a frame needs them (`M11-PSO-02`).
-        let format = gfx.surface.format();
-        gfx.world
-            .warm_for(&gfx.gpu, format, self.world_view.quality.msaa);
+        let format = drawn.surface.format();
+        drawn
+            .world
+            .warm_for(gpu, format, self.world_view.quality.msaa);
         canvas_cameras::show(
             &canvases,
             &mut self.world_view,
-            &mut gfx.world,
-            &mut gfx.renderer,
-            &gfx.gpu,
+            &mut drawn.world,
+            &mut drawn.renderer,
+            gpu,
         );
         let now = self
             .fake_now
@@ -2745,59 +2762,61 @@ impl PlatformApp for App {
             .duration_since(self.started)
             .as_secs_f64()
             * 1000.0;
-        let gfx_window_scale = gfx.dpi() as f32;
-        let (scene, world_view) = (&self.scene, &self.world_view);
-        let Gfx {
-            gpu,
-            surface,
-            renderer,
-            world,
-            ..
-        } = gfx;
         // World panels draw into their textures first.
-        let (quads, textures) = self
-            .panels
-            .render(gpu, renderer, scene, now, |tree, renderer| {
-                load_images(tree, renderer, gpu)
-            });
-        let textures: Vec<&wgpu::TextureView> = textures.iter().collect();
+        let (quads, textures) = self.panels.render(
+            gpu,
+            &mut drawn.renderer,
+            &self.scene,
+            now,
+            |tree, renderer| load_images(tree, renderer, gpu),
+        );
+        // The frame as owned data (`render_thread.rs`): views, panel textures and the draw list.
+        let size = drawn.surface.size();
+        gfx.size = size;
+        let views = self.world_view.views(&self.scene, size, &quads);
         // The FPS counter: at window resolution and scale, over the world and the UI.
-        let window_scale = gfx_window_scale;
-        let fps_text = self
-            .fps_on
-            .then(|| self.fps.text(self.started.elapsed().as_secs_f64()));
-        let fps_overlay = &mut self.fps_overlay;
         let mut cmds = cmds;
+        if self.fps_on {
+            let text = self.fps.text(self.started.elapsed().as_secs_f64());
+            let fps_cmds = self
+                .fps_overlay
+                .draw_list(&text, size.0, size.1, gfx_window_scale);
+            ui_frame::append_scaled(&mut cmds, fps_cmds, gfx_window_scale / scale);
+        }
+        let commands = cmds.len();
         let t_render = Instant::now();
-        surface.present_with(gpu, |view, format, size| {
-            let target = RenderTarget {
-                view,
-                format,
-                size,
-                scale,
-            };
-            if let Some(text) = &fps_text {
-                let fps_cmds = fps_overlay.draw_list(text, size.0, size.1, window_scale);
-                ui_frame::append_scaled(&mut cmds, fps_cmds, window_scale / scale);
-            }
-            draw_frame(
-                gpu,
+        let job: render_thread::Job = Box::new(move |gpu, drawn| {
+            let render_thread::Drawn {
+                surface,
                 renderer,
                 world,
-                &target,
-                &world_view.views(scene, size, &quads),
-                &textures,
-                &cmds,
-            );
+            } = drawn;
+            let textures: Vec<&wgpu::TextureView> = textures.iter().collect();
+            surface.present_with(gpu, |view, format, size| {
+                let target = RenderTarget {
+                    view,
+                    format,
+                    size,
+                    scale,
+                };
+                draw_frame(gpu, renderer, world, &target, &views, &textures, &cmds);
+            });
         });
+        gfx.parts.run(&gfx.gpu, job);
         if profile::enabled() {
             self.profile
-                .record(d_tick, d_draw, t_render.elapsed(), cmds.len());
+                .record(d_tick, d_draw, t_render.elapsed(), commands);
         }
         self.world_view.probes_rendered();
-        // What it saw of the renderers animation culling watches (nothing if no view drew).
-        if let Some(gfx) = &mut self.gfx {
-            let seen = gfx.world.built().map(|w| w.take_seen()).unwrap_or_default();
+        // Drawn here (no render thread): what it saw goes to animation culling now.
+        if let Some(gfx) = &mut self.gfx
+            && let Some(drawn) = gfx.parts.here()
+        {
+            let seen = drawn
+                .world
+                .built()
+                .map(|w| w.take_seen())
+                .unwrap_or_default();
             self.world_view.culling.note_seen(&seen);
         }
         self.draw_windows();

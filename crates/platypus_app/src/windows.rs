@@ -725,9 +725,14 @@ impl App {
     /// Draws every open secondary window after the main one. A window's first frame lists it for
     /// the platform to show (windows are made hidden, so none flashes its empty background).
     pub(super) fn draw_windows(&mut self) {
+        // Without windows the main window's frame stays on the render thread.
+        if self.windows.map.is_empty() {
+            return;
+        }
         let Some(gfx) = &mut self.gfx else {
             return;
         };
+        let renderer = &mut gfx.parts.get().renderer;
         let now_ms = self.started.elapsed().as_secs_f64() * 1000.0;
         let manifest = &self.manifest;
         for (key, w) in self.windows.map.iter_mut() {
@@ -742,7 +747,7 @@ impl App {
                 WindowHost::Virtual { .. } => manifest.theme.is_dark(|| false),
             };
             let first = !w.drawn;
-            if draw_window(&gfx.gpu, &mut gfx.renderer, w, now_ms, dark) {
+            if draw_window(&gfx.gpu, renderer, w, now_ms, dark) {
                 w.drawn = true;
                 if first && st.is_none_or(|s| s.flags.visible) {
                     self.windows_to_show.push(*key);
@@ -768,7 +773,7 @@ impl App {
             let title = win::state(WindowRef(key.0)).map_or_else(String::new, |s| s.title);
             let name = slug(&title, key.0, &mut used);
             let (width, height, pixels) =
-                window_pixels(&gfx.gpu, &mut gfx.renderer, w, now_ms, false)?;
+                window_pixels(&gfx.gpu, &mut gfx.parts.get().renderer, w, now_ms, false)?;
             let file = path.with_file_name(format!("{stem}-{name}.png"));
             platypus_render::testing::write_png(&file, width, height, &pixels)?;
             tracing::info!("saved window screenshot to {}", file.display());
