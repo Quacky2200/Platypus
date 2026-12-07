@@ -361,8 +361,9 @@ In compiled games `loadSceneAsync(path, mode)` and `Prefab.load(path)` are promi
 builds the scene or prefab on the game thread (`finish_load` / `finish_prefab`): its `path` is set before
 `onSceneLoaded` runs and the promise resolves. Scenes finish in the order they were asked for (two `single` loads
 end on the later one); prefabs finish as they are read. A request is read once. A promise settles by its request id,
-not by the file path (after the load's listeners have run), so two loads of one file each get their own scene or prefab. The JSON parse and the building of
-objects still run on the game thread. Any failure (missing file, bad JSON, path outside the folder) rejects with an
+not by the file path (after the load's listeners have run), so two loads of one file each get their own scene or prefab. The worker that reads
+the file also parses its JSON (`finish_load_data` / `finish_prefab_data`); the game thread only takes the objects out of the parsed
+data. A scene file that names data assets (`{ "$data": path }`) waits for them to load first. Any failure (missing file, bad JSON, path outside the folder) rejects with an
 `Error` (`onSceneLoadFailed` natively). In a window the `await` may therefore settle a frame or more later. In
 screenshot, bench and headless runs every read is waited for (`world_view::loads::blocking()`), so code after the
 `await` runs in the tick that asked. The `startScene` of `project.json` goes through the same request.
@@ -472,15 +473,19 @@ scene file) means the loaded data asset at that path: its first component, or it
 
 - `DataAssets.load` of a file that names others loads those first (each is read once, through the normal load), then places it.
   A reference back to a file that is still loading (a cycle) is not waited for and stays `null`.
-- A scene file resolves `$data` from the data assets already loaded. One that is not loaded gives `null` and a warning;
-  scenes do not wait yet.
+- A scene file loaded with `loadSceneAsync` waits for the data assets it names, then resolves `$data` from them. With
+  `loadScene` (synchronous) only those already loaded resolve; one that is not loaded gives `null` and a warning.
 - Saving a scene or prefab writes a reference to a loaded data asset's component or object back as `{ "$data": path }`.
 - In `examples/data-assets`, `EnemyKind` has `@property weakTo: Weapon | null`; the golem and slime files name the hammer and
   sword by file, and a hit with that weapon does double damage (checked by identity: it is the same shared object).
 
-Limits: no loading by GUID; a changed data file is not hot reloaded; a script hot reload brings the objects back but not the
-path cache; `DataAssets.toJSON` of a loaded data asset gives `""` (its object is `HideAndDontSave`). Tests `M11-DAT-01`,
-`M11-DAT-02`; `examples/data-assets` (weapons and enemies in `data/*.json`) is the manual check.
+- `load("guid:<guid>")` loads a data asset by the GUID of its `.meta` file.
+- A changed data asset file sets the new values on the same object and components (references to them stay valid), so a
+  running game sees the edit.
+- A script hot reload keeps the data assets: they are saved and restored with the scenes.
+- `DataAssets.toJSON` works on a loaded data asset.
+
+Tests `M11-DAT-01`, `M11-DAT-02`, `M11-DAT-04`, `M11-DAT-05`; `examples/data-assets` (weapons and enemies in `data/*.json`) is the manual check.
 
 ## Pools
 
@@ -498,7 +503,10 @@ Tests `M11-POL-01`; `examples/fountain` (a prefab ball, 40 prewarmed).
 
 `SaveGame` writes the loaded scenes (as `Scene.toJSON` gives them) and a data string of the game's into a slot file, and loads
 them back. Loading a save with scenes is like a single-mode scene load: the saved scenes replace the loaded ones, and objects
-kept with `dontDestroyOnLoad` stay. `SaveGame.saveData` keeps only the data and leaves scenes alone when loaded. See
+kept with `dontDestroyOnLoad` stay. `SaveGame.saveData` keeps only the data and leaves scenes alone when loaded.
+`persist(object)` with `saveObjects(slot, data?)` saves only the marked objects. Every save's header holds the play time
+(`playTime`, `playTimeOf`). `screenshots` keeps a picture of the screen beside a slot (`screenshotOf`), and `cloud` keeps
+slots in Steam Remote Storage too (`cloudAvailable`), the newer copy winning. See
 [platypus-api.md](platypus-api.md#save-games-savegame).
 
 ## Limits

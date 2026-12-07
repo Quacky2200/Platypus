@@ -105,7 +105,7 @@ passes it (`GameObject.setParent(parent, keepWorld = true)` is declared this way
 (`name`, `path`, `isLoaded`, `rootCount` / `rootAt(i)`, `serialize()`) and `Prefab` (`fromObject`, `fromData`, `instantiate`,
 `toJSON`). The file format is `scenes.ts`'s `platypus.scene` version 1, read and written with `serde_json`.
 `DataAssets` (`load`, `get`, `fromJSON`, `isLoaded`, `unload`, `loaded`, `toJSON`) keeps typed data in prefab files; files can name
-each other as `{ "$data": path }`, loaded first. See [scene-and-objects.md](scene-and-objects.md#data-assets).
+each other as `{ "$data": path }`, loaded first; `load` also takes `guid:<guid>`. See [scene-and-objects.md](scene-and-objects.md#data-assets).
 
 ### World streaming (`SceneStreaming`)
 
@@ -176,6 +176,17 @@ A file is written to a temporary name and renamed, so a crash leaves the old sav
 - `loadText(text)` loads a save's text instead of a slot. `read(slot)` gives a slot's text ("" for none).
 - `versionOf(slot)` and `savedAt(slot)` (0 for none), `exists(slot)`, `slots()` and `delete(slot)` (whether there was one).
 - `version` (and its setter) is the version written into new saves. `data` is the data of the save last loaded ("" before any).
+- `persist(object, keep?)` marks an object and what is under it as saved by `saveObjects` (`keep = false` unmarks it);
+  `isPersistent(object)` says whether it is marked. `saveObjects(slot, data?)` saves `data` and only the marked objects (in
+  `objects`, with their `assets`), not whole scenes. Loading it replaces the marked objects in the active scene with the saved ones.
+- `playTime` (a property) is the seconds played, in real time: carried on from the save last loaded, written into every save's
+  header, settable (a new game sets 0). `playTimeOf(slot)` is the play time a slot was saved with (0 for none).
+- `screenshots` (a property) makes every save also keep a picture of the screen. The host captures the frame after the save as
+  `saves/<slot>.png`, 320 px wide (not in screenshot or bench runs). `screenshotOf(slot)` gives it as a data URL for an
+  `<image src>`, or "" when there is none. `delete` removes the picture too.
+- `cloud` (a property) keeps slots in a cloud store as well: saves write both, `read` and `load` take the copy saved last, and
+  `slots` lists both. `cloudAvailable()` says whether a store exists (Steam Remote Storage, when Steam is running and the game
+  has Cloud on, or one the host sets).
 
 `load` does not migrate: a save older than `SaveGame.version` loads as it is. To migrate, read the text, check
 `versionOf(slot)`, change the document in the game, and pass the result to `loadText`.
