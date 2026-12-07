@@ -119,7 +119,9 @@ impl App {
             platypus_engine_api::spline::update(dt);
             // Ragdolls getting up blend from where they lay to that pose.
             platypus_physics_api::ragdoll::late_update(dt);
-            // IK components adjust the pose the animators left.
+            // IK components adjust the pose the animators left (`FootPlacement` finds the ground
+            // with physics rays).
+            platypus_render_api::set_ground_ray(Some(platypus_physics_api::ground_ray));
             platypus_render_api::late_update_ik();
             // `SpriteAnimator` flipbooks show their frame.
             platypus_render_api::update_sprite_animators(dt);

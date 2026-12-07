@@ -2559,9 +2559,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
   point along its own y) and a `CharacterJoint` to the bone body above, mass spread by bone length; limp makes them
   dynamic, restore puts the bones back; `CharacterJoint.swingLimit` / `twistLimit` (rapier ball-joint limits);
   `examples/ragdoll` (`M11-RAG-01`)
-- [ ] Animation, rest: blending from a ragdoll back to animation (get-up), joint frames along the bone for the limits,
+- [x] Animation, rest: blending from a ragdoll back to animation (get-up), joint frames along the bone for the limits,
   humanoid retargeting, foot placement on uneven ground (IK targets from ground rays), joint limits for `ChainIK`, named
-  flipbook clips and frame events
+  flipbook clips and frame events (2026-12-07: `Ragdoll.blendToAnimation`, `CharacterJoint.twistAxis` set to each
+  bone's length, `AnimationClip.retarget(source, target)` by humanoid names with world-space rest deltas and scaled
+  hips, `FootPlacement` on a `TwoBoneIK` target over physics ground rays keeping the step's lift, `ChainIK.maxBend`,
+  `SpriteAnimator.addClip` / `playClip` / `onFrame` / `onClipFrame`; `M11-IK-05..06`, `M11-SPR-02`, `M11-RAG-02..03`,
+  `M11-RTG-01..02`. Not done: lowering the hips when a foot reaches down)
 - [x] Rendering: screen-space ambient occlusion, the built-in `PostProcess.create("ambientOcclusion")` (`radius`, `intensity`,
   `bias`, `power`; three passes: twelve golden-angle samples per pixel from positions rebuilt from depth (`view_pos`, the
   post uniform's new `proj`), then a depth-aware blur along x and y; on the HDR picture by default, so before tonemapping);

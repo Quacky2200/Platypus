@@ -43,6 +43,7 @@ pub mod objects;
 pub mod plurals;
 pub mod prefs;
 pub mod random;
+pub mod retarget;
 pub mod screen;
 pub mod spline;
 pub mod steam;

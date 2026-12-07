@@ -3100,6 +3100,20 @@ pub fn late_update_ik() {
         };
         let joints = [root, mid, tip];
         ik_begin(&joints);
+        // A `FootPlacement` on this target puts it on the ground under the animated foot.
+        for (_, f) in foot_placements() {
+            if f.target != Some(target) {
+                continue;
+            }
+            let ground_y = live(f.ground).map(|g| scene::position(g).y);
+            if let Some((at, q)) = foot_target(&f, scene::position(tip), scene::rotation(tip), ground_y) {
+                scene::set_position(target, at);
+                scene::set_rotation(target, q);
+            } else {
+                scene::set_position(target, scene::position(tip));
+                scene::set_rotation(target, scene::rotation(tip));
+            }
+        }
         if d.weight <= 0.0 {
             ik_end(&joints);
             continue;
@@ -3158,6 +3172,114 @@ pub fn late_update_ik() {
         }
         ik_end(&joints);
     }
+}
+"#,
+        ),
+        api: None,
+        remove_hook: None,
+        awake_hook: None,
+        attach_hook: None,
+        kind_on_filter: None,
+    },
+    Component {
+        name: r#"FootPlacement"#,
+        low: r#"foot_placement"#,
+        reference: r#"FootPlacementRef"#,
+        store: r#"FOOT_PLACEMENTS"#,
+        data: r#"FootPlacementData"#,
+        asset: false,
+        shared: false,
+        create_name: None,
+        fields: &[
+            Field {
+                ts: r#"target"#,
+                rs: r#"target"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The `TwoBoneIK` target it places (that IK's `tip` is the foot)."#,
+            },
+            Field {
+                ts: r#"ground"#,
+                rs: r#"ground"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"The figure's own object on the ground: how high the animation lifts the foot is measured from it (none: the foot is placed on the ground)."#,
+            },
+            Field {
+                ts: r#"footHeight"#,
+                rs: r#"foot_height"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.08),
+                doc: r#"The foot bone's height over the ground when standing, in metres."#,
+            },
+            Field {
+                ts: r#"rayHeight"#,
+                rs: r#"ray_height"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.5),
+                doc: r#"How far above the foot the ground ray starts (steps up to this high are found)."#,
+            },
+            Field {
+                ts: r#"rayLength"#,
+                rs: r#"ray_length"#,
+                ty: r#"f64"#,
+                default: Dv::Float(1.0),
+                doc: r#"How far below the foot it looks for ground."#,
+            },
+            Field {
+                ts: r#"layerMask"#,
+                rs: r#"layer_mask"#,
+                ty: r#"f64"#,
+                default: Dv::Float(4294967295.0),
+                doc: r#"The layers that are ground (a bit per layer)."#,
+            },
+            Field {
+                ts: r#"alignToNormal"#,
+                rs: r#"align_to_normal"#,
+                ty: r#"bool"#,
+                default: Dv::Bool(true),
+                doc: r#"Turns the target with the ground's slope (the IK's `matchTargetRotation` takes it to the foot)."#,
+            },
+        ],
+        skip_save: &[],
+        save_if_changed: &[],
+        set_hook: &[],
+        extra_fields: &[],
+        extra_defaults: &[],
+        extra_save: None,
+        extra_load: None,
+        extra_handles: &[],
+        extra_records: &[],
+        extra_value_types: &[],
+        items: Some(
+            r#"
+/// Casts a ray for foot placement: origin, unit direction, length, layer mask; the hit point and
+/// the surface's normal. The host installs one over its physics world.
+pub type GroundRay = fn(V3, V3, f64, u32) -> Option<(V3, V3)>;
+
+thread_local! {
+    static GROUND_RAY: std::cell::Cell<Option<GroundRay>> = const { std::cell::Cell::new(None) };
+}
+
+/// Installs the ground ray `FootPlacement` casts (`M11-IK-06`).
+pub fn set_ground_ray(f: Option<GroundRay>) {
+    GROUND_RAY.with(|g| g.set(f));
+}
+
+/// Where a `FootPlacement` puts its IK target for a foot animated at `foot` (world position and
+/// rotation): on the ground under it, lifted as high above it as the animation lifts the foot
+/// above `ground_y` (the figure's ground), and turned with the slope. `None`: no ground found
+/// (the target follows the animated foot).
+pub fn foot_target(d: &FootPlacementData, foot: V3, rotation: platypus_math::Q, ground_y: Option<f64>) -> Option<(V3, platypus_math::Q)> {
+    let ray = GROUND_RAY.with(|g| g.get())?;
+    let up = V3::UP;
+    let origin = foot.add(up.scale(d.ray_height.max(0.0)));
+    let (point, normal) = ray(origin, up.scale(-1.0), d.ray_height.max(0.0) + d.ray_length.max(0.0), d.layer_mask as u32)?;
+    // How far the animation lifts the foot off its own ground (a step in the air stays one).
+    let lift = ground_y.map_or(0.0, |g| (foot.y - g - d.foot_height).max(0.0));
+    let at = point.add(normal.scale(d.foot_height)).add(up.scale(lift));
+    let turn = if d.align_to_normal { platypus_math::Q::from_to_rotation(up, normal) } else { platypus_math::Q::IDENTITY };
+    Some((at, turn.mul(rotation)))
 }
 "#,
         ),

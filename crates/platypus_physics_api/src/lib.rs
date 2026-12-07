@@ -278,6 +278,28 @@ pub fn segment_objects(from: V3, to: V3, layer_mask: u32) -> Vec<ObjectId> {
     })
 }
 
+/// A ray's first hit on the layers of `layer_mask`: the point and the surface's normal (for
+/// `FootPlacement`'s ground ray, which the host installs).
+pub fn ground_ray(
+    origin: V3,
+    direction: V3,
+    max_distance: f64,
+    layer_mask: u32,
+) -> Option<(V3, V3)> {
+    st(|s| {
+        let accept = |collider: u32| on_layers(s, collider, layer_mask);
+        let (_, distance, normal) = s.physics.raycast_now(
+            [origin.x as f32, origin.y as f32, origin.z as f32],
+            [direction.x as f32, direction.y as f32, direction.z as f32],
+            max_distance.min(f64::from(f32::MAX)) as f32,
+            &accept,
+        )?;
+        // The distance is in metres along the ray (as `push_hit` reads it).
+        let along = direction.normalized().scale(f64::from(distance));
+        Some((origin.add(along), from3(normal)))
+    })
+}
+
 /// The colliders a sphere touches whose GameObject's layer is in `layer_mask`.
 pub(crate) fn do_overlap_sphere(center: V3, radius: f64, layer_mask: u32) -> Vec<u32> {
     st(|s| {

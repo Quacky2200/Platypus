@@ -369,6 +369,29 @@ pub mod animation_clip_api {
             });
         }
 
+        /// A copy of the clip for another skeleton (humanoid retargeting): `source` is the top
+        /// object of the skeleton the clip animates, `target` another's; both must stand in the same
+        /// rest pose now (a T-pose). Bones are matched by humanoid names whatever the rig calls them
+        /// (`mixamorig:LeftUpLeg`, `thigh.L`); each target bone turns as its source bone turns from
+        /// rest, and the hips move scaled by the hips' heights. Sampled at `fps` (30). Play the new
+        /// clip on `target`. A zero handle when no bones match.
+        #[optional(fps = 30)]
+        pub fn retarget(self, source: ObjectId, target: ObjectId, fps: f64) -> ClipRef {
+            let made = with_world(|w| {
+                platypus_scene::api::with_scene(|scene| {
+                    crate::retarget::retarget(w, scene, self.id(), source, target, fps)
+                })
+            });
+            match made {
+                Some(Ok(id)) => ClipRef(u64::from(id.0)),
+                Some(Err(e)) => {
+                    crate::log::log_api::warning(&format!("AnimationClip.retarget: {e}"));
+                    ClipRef(0)
+                }
+                None => ClipRef(0),
+            }
+        }
+
         /// The clip as JSON text (for files and scenes).
         pub fn to_json(self) -> String {
             with_world(|w| w.clip_to_json(self.id()).to_string())

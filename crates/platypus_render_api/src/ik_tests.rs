@@ -123,6 +123,77 @@ fn ik_components_move_their_joints_to_reach_and_aim() {
     );
 }
 
+/// Ground for the foot tests: flat at 0 for x < 1, a 0.3 m step up for x >= 1 whose top slopes
+/// (its normal leaning towards -x).
+fn stepped_ground(origin: V3, dir: V3, max: f64, _mask: u32) -> Option<(V3, V3)> {
+    let (y, normal) = if origin.x < 1.0 {
+        (0.0, V3::UP)
+    } else {
+        (0.3, v3(-0.2, 1.0, 0.0).normalized())
+    };
+    let d = origin.y - y;
+    (dir.y < 0.0 && d >= 0.0 && d <= max).then(|| (v3(origin.x, y, origin.z), normal))
+}
+
+// M11-IK-06
+#[test]
+fn foot_placement_puts_the_foot_on_the_ground_under_it_keeping_the_steps_lift() {
+    let mut s = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut s);
+    crate::reset();
+    set_ground_ray(Some(stepped_ground));
+    // A leg hanging from a hip 1 m up, the knee a little forward: hip, knee, ankle 0.08 m over
+    // the figure's ground (y 0).
+    let leg = chain(3);
+    for (j, (x, y)) in leg.iter().zip([(1.5, 1.0), (1.55, 0.55), (1.5, 0.08)]) {
+        scene::set_position(*j, v3(x, y, 0.0));
+    }
+    let figure = scene::create();
+    let target = scene::create();
+    let rig = scene::create();
+    let ik = attach_two_bone_ik(rig);
+    with_two_bone_ik(ik, |d| {
+        (d.root, d.mid, d.tip, d.target, d.hint) =
+            (Some(leg[0]), Some(leg[1]), Some(leg[2]), Some(target), None);
+        d.match_target_rotation = true;
+    });
+    let feet = attach_foot_placement(rig);
+    with_foot_placement(feet, |d| {
+        (d.target, d.ground) = (Some(target), Some(figure));
+    });
+    late_update_ik();
+    // On the step: the ankle 0.08 m over the sloped top (along its normal), the foot turned.
+    let n = v3(-0.2, 1.0, 0.0).normalized();
+    let want = v3(1.5, 0.3, 0.0).add(n.scale(0.08));
+    assert!(
+        near(scene::position(target), want),
+        "target {:?}",
+        scene::position(target)
+    );
+    assert!(
+        near(scene::position(leg[2]), want),
+        "{:?}",
+        scene::position(leg[2])
+    );
+    let up = scene::rotation(leg[2]).rotate(V3::UP);
+    assert!(near(up, n), "turned with the slope: {up:?}");
+    // The animation lifts the foot 0.2 m (a step in the air): it stays 0.2 m above the step.
+    with_two_bone_ik(ik, |d| d.weight = 0.0);
+    late_update_ik();
+    scene::set_position(leg[2], v3(1.5, 0.28, 0.0));
+    with_two_bone_ik(ik, |d| d.weight = 1.0);
+    late_update_ik();
+    assert!(
+        (scene::position(leg[2]).y - (want.y + 0.2)).abs() < 1e-3,
+        "{:?}",
+        scene::position(leg[2])
+    );
+    // No ground in reach: the target follows the animated foot.
+    set_ground_ray(None);
+    late_update_ik();
+    assert!(near(scene::position(target), scene::position(leg[2])));
+}
+
 // M11-SPR-01
 #[test]
 fn a_sprite_animator_steps_through_its_sheet_and_stops_at_the_end_when_not_looping() {

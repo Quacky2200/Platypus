@@ -91,6 +91,8 @@ declare class AnimationClip :: readonly curveCount: number;
 declare class AnimationClip :: readonly eventCount: number;
 declare class AnimationClip :: readonly length: number;
 declare class AnimationClip :: removeCurve(path: string, typeName: string, property: string): void;
+declare class AnimationClip :: retarget(source: GameObject, target: GameObject, fps?: number): AnimationClip;
+declare class AnimationClip :: retarget(source: GameObject, target: GameObject, options?: { fps?: number }): AnimationClip;
 declare class AnimationClip :: sampleAnimation(go: GameObject, time: number): void;
 declare class AnimationClip :: setCurve(path: string, typeName: string, property: string, curve: AnimationCurve): void;
 declare class AnimationClip :: static create(name?: string): AnimationClip;
@@ -932,6 +934,19 @@ declare class FogVolume :: set shape(v: string);
 declare class FogVolume :: size: Vector3;
 declare class FogVolume :: static attach(object: GameObject): FogVolume;
 declare class FogVolume :: static findOn(object: GameObject): FogVolume;
+declare class FootPlacement
+declare class FootPlacement :: alignToNormal: boolean;
+declare class FootPlacement :: footHeight: number;
+declare class FootPlacement :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class FootPlacement :: ground: GameObject | null;
+declare class FootPlacement :: layerMask: number;
+declare class FootPlacement :: rayHeight: number;
+declare class FootPlacement :: rayLength: number;
+declare class FootPlacement :: readonly gameObject: GameObject;
+declare class FootPlacement :: readonly transform: Transform;
+declare class FootPlacement :: static attach(object: GameObject): FootPlacement;
+declare class FootPlacement :: static findOn(object: GameObject): FootPlacement;
+declare class FootPlacement :: target: GameObject | null;
 declare class FormData
 declare class FormData :: append(name: string, value: string | Blob, filename?: string): void;
 declare class FormData :: delete(name: string): void;
@@ -3049,6 +3064,7 @@ declare module "@platypus/engine" :: export import FlowField = globalThis.FlowFi
 declare module "@platypus/engine" :: export import FogMode = globalThis.FogMode;
 declare module "@platypus/engine" :: export import FogVolume = globalThis.FogVolume;
 declare module "@platypus/engine" :: export import FontFace = globalThis.FontFace;
+declare module "@platypus/engine" :: export import FootPlacement = globalThis.FootPlacement;
 declare module "@platypus/engine" :: export import ForceMode = globalThis.ForceMode;
 declare module "@platypus/engine" :: export import ForceMode2D = globalThis.ForceMode2D;
 declare module "@platypus/engine" :: export import FormData = globalThis.FormData;
