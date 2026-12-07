@@ -115,6 +115,17 @@ class Showcase extends Component {
     toon.setFloat("rim", 0.25);
     const fox = new GameObject("Toon", { position: new Vector3(0, 0.8, 4.5), scale: Vector3.one.scale(1.4) });
     fox.addComponent(MeshRenderer, { mesh: "sphere", material: toon });
+
+    // A flag from a shader graph (`flag.shadergraph`, made of nodes: the editor's File > New
+    // Shader Graph edits these): it waves along its length, shaded by drifting noise.
+    const flag = material("#c8302a", "assets/shaders/flag.shadergraph");
+    flag.setColorProperty("tint", Color.hex("#c8302a"));
+    flag.setFloat("speed", 0.8);
+    flag.doubleSided = true;
+    const pole = new GameObject("Pole", { position: new Vector3(-4.5, 1.5, 4), scale: new Vector3(0.08, 1.5, 0.08) });
+    pole.addComponent(MeshRenderer, { mesh: "cylinder", material: new Material(Color.hex("#8a8a8a"), Color.black, 0.5) });
+    const cloth = new GameObject("Flag", { position: new Vector3(-3.5, 2.4, 4), rotation: Quaternion.euler(90, 0, 0), scale: new Vector3(0.2, 1, 0.12) });
+    cloth.addComponent(MeshRenderer, { mesh: grid(24, 10), material: flag });
     this.placeCamera();
   }
 

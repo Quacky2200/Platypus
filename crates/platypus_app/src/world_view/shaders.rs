@@ -65,6 +65,16 @@ impl Shaders {
             None => platypus_core::read_asset(root, path),
         };
         let mut texture_names = [None, None];
+        // A shader graph (`.shadergraph`) is made into the WGSL a game would write.
+        let read = read.and_then(|bytes| {
+            if !platypus_render::world::shader_graph::is_graph(path) {
+                return Ok(bytes);
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            platypus_render::world::shader_graph::compile(&text, path)
+                .map(String::into_bytes)
+                .map_err(std::io::Error::other)
+        });
         let properties = match read {
             Ok(bytes) => {
                 let source = String::from_utf8_lossy(&bytes).into_owned();

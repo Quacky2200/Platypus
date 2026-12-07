@@ -29,6 +29,7 @@ pub mod pipeline;
 pub mod pipeline_cache;
 mod post;
 pub mod shader;
+pub mod shader_graph;
 mod shadows;
 mod shared_cache;
 mod skinning;

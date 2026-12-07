@@ -390,11 +390,17 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         let mut n = 0;
         for entry in std::fs::read_dir(&dir).expect("examples/shaders") {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "wgsl") {
-                continue;
-            }
-            let source = std::fs::read_to_string(&path).unwrap();
             let name = path.display().to_string();
+            let source = match path.extension().and_then(|e| e.to_str()) {
+                Some("wgsl") => std::fs::read_to_string(&path).unwrap(),
+                // Shader graphs are compiled to WGSL first (M11-SHD-06).
+                Some("shadergraph") => {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    super::super::shader_graph::compile(&text, &name)
+                        .unwrap_or_else(|e| panic!("{e}"))
+                }
+                _ => continue,
+            };
             if let Err(e) = shader_info(&source, &name) {
                 panic!("{e}");
             }

@@ -15,7 +15,8 @@ pub fn kind(ext: &str) -> Option<&'static str> {
         "wav" | "ogg" | "mp3" | "flac" => "audio",
         "ttf" | "otf" | "woff" | "woff2" => "font",
         "json" => "data",
-        "wgsl" => "shader",
+        // A shader graph is a shader too (compiled to WGSL when a material loads it).
+        "wgsl" | "shadergraph" => "shader",
         "mat" => "material",
         _ => return None,
     })

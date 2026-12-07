@@ -1,0 +1,27 @@
+{
+  "format": "platypus.shadergraph",
+  "version": 1,
+  "properties": [
+    { "name": "tint", "type": "color" },
+    { "name": "speed", "type": "float" }
+  ],
+  "textures": [],
+  "nodes": [
+    { "id": "t", "type": "multiply", "a": "time", "b": "speed" },
+    { "id": "across", "type": "swizzle", "x": "uv", "channels": "x" },
+    { "id": "phase", "type": "add", "a": "t", "b": "across" },
+    { "id": "phase6", "type": "multiply", "a": "phase", "b": 6 },
+    { "id": "wave", "type": "sin", "x": "phase6" },
+    { "id": "amount", "type": "multiply", "a": "wave", "b": "across" },
+    { "id": "lift", "type": "multiply", "a": "amount", "b": 0.12 },
+    { "id": "offset", "type": "combine", "x": 0, "y": 0, "z": "lift", "w": 0 },
+    { "id": "drift", "type": "add", "a": "uv", "b": "t" },
+    { "id": "grain", "type": "multiply", "a": "drift", "b": 5 },
+    { "id": "n", "type": "noise", "uv": "grain" },
+    { "id": "shade", "type": "mix", "a": 0.75, "b": 1, "t": "n" },
+    { "id": "lit", "type": "multiply", "a": "wave", "b": 0.15 },
+    { "id": "light", "type": "add", "a": "shade", "b": "lit" },
+    { "id": "colour", "type": "multiply", "a": "tint", "b": "light" }
+  ],
+  "outputs": { "albedo": "colour", "smoothness": 0.3, "vertexOffset": "offset" }
+}

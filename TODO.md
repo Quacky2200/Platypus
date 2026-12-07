@@ -2485,7 +2485,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] The other pipelines (bloom, post, volume, cull, Hi-Z, skinning, decals, environment, FXAA, upscale) through the
   cache too (`pipeline_cache::share` / `for_device`, per device); warm-up of the window's format and the game's MSAA
   (`LazyWorld::warm_for`, once per pair, the HDR target's at those samples too) (`M11-PSO-02`)
-- [ ] Shader graph (later, with the editor)
+- [x] Shader graph: `.shadergraph` files (JSON: properties, up to two textures, nodes of 26 types, outputs albedo /
+  emission / alpha / smoothness / metallic / occlusion / vertex offset) compiled to a custom shader's WGSL
+  (`world/shader_graph.rs`; a shader asset kind; a material's `shader` names one) (`M11-SHD-06`); the editor's
+  Shader Graph panel (File > New Shader Graph, or opening one in the Project browser; `ShaderGraph.tsx`,
+  `shader-graph.ts`) edits them as a form (`M11-SHD-07`); `examples/shaders` has a waving flag made from one. A node
+  canvas with wires is later
 
 ### M11.h Skinning at scale
 - [x] Compute skinning (once per frame, shared by shadow passes): `world/skinning.rs` + `skin.wgsl`. A skinned mesh is placed

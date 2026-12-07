@@ -11,6 +11,7 @@ import "./editor.css";
 import { Console } from "./Console.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { projectSettings } from "./ProjectSettings.tsx";
+import { newShaderGraphFile, shaderGraph } from "./ShaderGraph.tsx";
 import { Dock, type DockPanel } from "./Dock.tsx";
 import {
   type DockNode,
@@ -385,6 +386,7 @@ function App() {
     const kind = assetKind(path);
     if (kind === "scene") guardUnsaved(() => openPath(path));
     else if (kind === "model" || kind === "prefab") placeFile(path, null, null);
+    else if (path.endsWith(".shadergraph")) shaderGraph(path);
     else Editor.openFile(joinPath(Editor.project, path), 1, 1);
   };
   /** A new object at the root, made by `make` (and again on redo), selected. */
@@ -504,6 +506,16 @@ function App() {
       label: "File",
       items: [
         { label: "New Scene", accelerator: "Ctrl+N", action: () => guardUnsaved(startNewScene) },
+        {
+          label: "New Shader Graph",
+          action: () => {
+            // In `shaders/`, opened in the Shader Graph panel.
+            if (!Editor.exists("shaders")) Editor.createDir("shaders");
+            const path = newShaderGraphFile("shaders");
+            if (path) shaderGraph(path);
+            else console.error(`New Shader Graph: ${Editor.lastError}`);
+          },
+        },
         {
           label: "Open Scene...",
           accelerator: "Ctrl+O",

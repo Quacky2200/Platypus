@@ -145,3 +145,10 @@ fn the_editor_file_dialog_passes() {
     let failures = run_editor_test("file-dialog.test.ts", "edf_", 966_000);
     assert!(failures.is_empty(), "\n{failures}");
 }
+
+// M11-SHD-07
+#[test]
+fn the_editor_shader_graph_model_passes() {
+    let failures = run_editor_test("shader-graph.test.ts", "edsg_", 971_000);
+    assert!(failures.is_empty(), "\n{failures}");
+}
