@@ -1399,6 +1399,49 @@ struct Surface {
     specular: vec4<f32>,
 };
 
+// What `lighting` gets for one light at a pixel (`M11-SHD-04`): the surface, its diffuse colour
+// and head-on reflectance (after the metallic or specular workflow) and roughness, the shading
+// normal, the direction to the eye and to the light (unit), `ndl` the cosine between the normal
+// and the light (not clamped: a toon ramp or wrap lighting reads the dark side too), the light's
+// colour times its falloff, shadow and cookie, and the pixel's place and instance.
+struct LightIn {
+    surface: Surface,
+    albedo: vec3<f32>,
+    f0: vec3<f32>,
+    roughness: f32,
+    normal: vec3<f32>,
+    view: vec3<f32>,
+    light: vec3<f32>,
+    ndl: f32,
+    color: vec3<f32>,
+    world: vec3<f32>,
+    instance: u32,
+};
+
+// What one light adds: diffuse and specular (the engine adds the ambient light, reflections
+// and emission, then fog).
+struct LightOut {
+    diffuse: vec3<f32>,
+    specular: vec3<f32>,
+};
+
+// The standard model: Cook-Torrance (GGX, Smith, Schlick) for the specular, Lambert for the
+// diffuse; what `lighting` does unless a custom shader gives its own.
+fn standard_lighting(li: LightIn) -> LightOut {
+    let ndl = max(li.ndl, 0.0);
+    if (ndl <= 0.0) {
+        return LightOut(vec3<f32>(0.0), vec3<f32>(0.0));
+    }
+    let ndv = max(dot(li.normal, li.view), 1e-4);
+    let h = normalize(li.light + li.view);
+    let f = fresnel(li.f0, max(dot(li.view, h), 0.0));
+    let spec = ggx(max(dot(li.normal, h), 0.0), li.roughness) * smith(ndv, ndl, li.roughness) * f / (4.0 * ndv * ndl + 1e-4);
+    // Diffuse isn't divided by pi (lights' intensities are as Unity's); specular is scaled up to
+    // match.
+    let kd = (vec3<f32>(1.0) - f) * li.albedo;
+    return LightOut(kd * li.color * ndl, spec * PI * li.color * ndl);
+}
+
 // <custom-shader>
 const CUSTOM_SHADER: bool = false;
 struct Properties {
@@ -1409,6 +1452,9 @@ fn surface(in: SurfaceIn, s: Surface) -> Surface {
 }
 fn vertex(v: VertexIn) -> vec3<f32> {
     return v.world;
+}
+fn lighting(li: LightIn) -> LightOut {
+    return standard_lighting(li);
 }
 // </custom-shader>
 
@@ -2040,18 +2086,22 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
                 strength *= local_shadow(light, in.world, n, r);
             }
         }
-        let ndl = max(dot(n, l), 0.0);
-        if (ndl <= 0.0) {
-            continue;
-        }
-        let h = normalize(l + v);
-        let f = fresnel(f0, max(dot(v, h), 0.0));
-        let spec = ggx(max(dot(n, h), 0.0), roughness) * smith(ndv, ndl, roughness) * f / (4.0 * ndv * ndl + 1e-4);
-        // Diffuse isn't divided by pi (lights' intensities are as Unity's); specular is
-        // scaled up to match.
-        let kd = (vec3<f32>(1.0) - f) * albedo;
-        diffuse += kd * light.color.rgb * tint * ndl * strength;
-        specular += spec * PI * light.color.rgb * tint * ndl * strength;
+        // The light's share: the standard model, or a custom shader's `lighting`.
+        let o = lighting(LightIn(
+            s,
+            albedo,
+            f0,
+            roughness,
+            n,
+            v,
+            l,
+            dot(n, l),
+            light.color.rgb * tint * strength,
+            in.world,
+            in.instance,
+        ));
+        diffuse += o.diffuse;
+        specular += o.specular;
     }
     // Light from all around: sky light (or the ambient colour) in the diffuse, and the
     // reflection (a mirror's render, a probe, the sky, or the ambient colour) in the

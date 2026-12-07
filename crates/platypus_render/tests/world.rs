@@ -6033,6 +6033,135 @@ fn far_meshes_draw_their_coarser_level_on_the_cpu_and_the_gpu_alike() {
     assert!(draw(&mut detailed, own(spheres(3, 3))) == all_full);
 }
 
+// M11-SHD-04, M11-SHD-05
+#[test]
+fn a_custom_shader_lights_with_its_own_function_and_samples_its_own_texture() {
+    use platypus_render::world::shader;
+    use platypus_render::{Light, LightKind, MeshInstance, WorldView, primitive_id};
+    let gpu = shared_gpu();
+    let size = (120, 90);
+    let target =
+        OffscreenTarget::with_format(&gpu, size.0, size.1, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let view = target.view().unwrap();
+    let rt = RenderTarget {
+        view: &view,
+        format: target.format(),
+        size,
+        scale: 1.0,
+    };
+    let camera = WorldCamera::perspective(
+        platypus_core::glam::camera::rh::view::look_at_mat4(
+            Vec3::new(1.5, 2.0, 3.0),
+            Vec3::ZERO,
+            Vec3::Y,
+        )
+        .inverse(),
+        50.0,
+        0.1,
+        50.0,
+        size,
+        Color::rgb(0.0, 0.0, 0.0),
+    );
+    let mut v = WorldView::new(camera, [0.0, 0.0, 1.0, 1.0]);
+    v.ambient = [0.0, 0.0, 0.0];
+    v.lights = vec![Light {
+        kind: LightKind::Directional,
+        color: [1.0, 1.0, 1.0],
+        position: Vec3::ZERO,
+        direction: Vec3::new(-0.3, -1.0, -0.6).normalize(),
+        range: 0.0,
+        shadows: None,
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+        cookie: None,
+    }];
+    v.meshes = vec![MeshInstance {
+        mesh: primitive_id("sphere").unwrap(),
+        color: [0.8, 0.8, 0.8, 1.0],
+        smoothness: 0.0,
+        material: 7,
+        ..Default::default()
+    }];
+    let colours = |pixels: &[u8]| {
+        let mut set: Vec<[u8; 3]> = pixels
+            .chunks(4)
+            .map(|p| [p[0], p[1], p[2]])
+            .filter(|p| p != &[0, 0, 0])
+            .collect();
+        set.sort_unstable();
+        set.dedup();
+        set.len()
+    };
+    let mut r = WorldRenderer::new(&gpu);
+    // The standard model shades a sphere smoothly: many colours.
+    r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    let standard = target.read_pixels(&gpu).unwrap();
+    assert!(colours(&standard) > 20);
+    // A toon `lighting`: two bands, lit or not, no highlight.
+    const TOON: &str = "
+fn lighting(li: LightIn) -> LightOut {
+    let band = select(0.25, 1.0, li.ndl > 0.4);
+    return LightOut(li.albedo * li.color * band, vec3<f32>(0.0));
+}
+";
+    let props = r.set_shader(&gpu, 1, TOON, "toon.wgsl").expect("compiles");
+    r.set_material(&gpu, 7, 1, &shader::pack(&props, &[]), [None, None]);
+    r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    let toon = target.read_pixels(&gpu).unwrap();
+    assert!(colours(&toon) <= 2, "{} colours", colours(&toon));
+    // Its own texture: the shader names it `ramp` at binding 10 and takes its colour from it.
+    const RAMPED: &str = "
+@group(1) @binding(10) var ramp: texture_2d<f32>;
+
+fn surface(in: SurfaceIn, s: Surface) -> Surface {
+    var o = s;
+    o.albedo = vec3<f32>(0.0);
+    o.emission = textureSample(ramp, samp, vec2<f32>(0.5, 0.5)).rgb;
+    return o;
+}
+";
+    assert_eq!(
+        shader::texture_names(RAMPED),
+        [Some("ramp".to_string()), None]
+    );
+    assert_eq!(shader::texture_names(TOON), [None, None]);
+    let props = r
+        .set_shader(&gpu, 2, RAMPED, "ramped.wgsl")
+        .expect("compiles");
+    assert!(r.set_texture(
+        &gpu,
+        3,
+        &TextureData {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 255, 255],
+            filter: TextureFilter::Bilinear,
+            wrap: TextureWrap::Clamp,
+            mipmaps: false,
+            anisotropy: 1,
+            srgb: true,
+        }
+    ));
+    let centre = |p: &[u8]| {
+        let i = ((size.1 / 2 * size.0 + size.0 / 2) * 4) as usize;
+        [p[i], p[i + 1], p[i + 2]]
+    };
+    r.set_material(&gpu, 7, 2, &shader::pack(&props, &[]), [None, None]);
+    r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    let white = centre(&target.read_pixels(&gpu).unwrap());
+    assert!(
+        white[0] > 200 && white[2] > 200,
+        "no texture: white {white:?}"
+    );
+    r.set_material(&gpu, 7, 2, &shader::pack(&props, &[]), [Some(3), None]);
+    r.render_views(&gpu, &rt, std::slice::from_ref(&v), &[]);
+    let blue = centre(&target.read_pixels(&gpu).unwrap());
+    assert!(
+        blue[0] < 60 && blue[2] > 200,
+        "its texture (plus a little reflection): blue {blue:?}"
+    );
+}
+
 // M11-SHD-02
 #[test]
 fn a_custom_shader_colours_and_moves_its_meshes_and_their_shadows() {
@@ -6132,7 +6261,7 @@ fn vertex(v: VertexIn) -> vec3<f32> {
             ("shift".into(), [1.5, 0.0, 0.0, 0.0]),
         ],
     );
-    r.set_material(&gpu, 7, 1, &values);
+    r.set_material(&gpu, 7, 1, &values, [None, None]);
     let got = draw(
         &mut r,
         own(vec![ground, cube(Vec3::new(-1.0, 0.5, 0.0), red, 7)]),

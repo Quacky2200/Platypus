@@ -1323,6 +1323,8 @@ struct CustomShader {
 struct CustomMaterial {
     shader: u32,
     buffer: wgpu::Buffer,
+    /// Its shader's own textures, by slot (`shader::TEXTURE_BINDINGS`; `None`: white).
+    textures: [Option<u32>; 2],
 }
 
 impl MeshBuffers {
@@ -1865,6 +1867,16 @@ impl WorldRenderer {
                         min_binding_size: None,
                     },
                     count: None,
+                },
+                // A custom shader's own two textures (`shader::TEXTURE_BINDINGS`), for `vertex`
+                // (a height map) and `surface` alike.
+                wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ..texture_entry(shader::TEXTURE_BINDINGS[0])
+                },
+                wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ..texture_entry(shader::TEXTURE_BINDINGS[1])
                 },
             ],
         });
@@ -2466,7 +2478,14 @@ impl WorldRenderer {
 
     /// Sets custom material `id` (above 0): drawn with `shader` and its values (packed by
     /// [`shader::pack`]); meshes use it through [`MeshInstance::material`].
-    pub fn set_material(&mut self, gpu: &Gpu, id: u32, shader: u32, values: &[u8]) {
+    pub fn set_material(
+        &mut self,
+        gpu: &Gpu,
+        id: u32,
+        shader: u32,
+        values: &[u8],
+        textures: [Option<u32>; 2],
+    ) {
         if id == 0 {
             return;
         }
@@ -2477,6 +2496,11 @@ impl WorldRenderer {
             Some(m) => {
                 m.shader = shader;
                 gpu.queue.write_buffer(&m.buffer, 0, &bytes);
+                if m.textures != textures {
+                    m.textures = textures;
+                    // Kept bind groups of this key bound the old textures.
+                    self.material_groups.retain(|k, _| k.custom != id);
+                }
             }
             None => {
                 let buffer = Self::buffer(
@@ -2486,8 +2510,14 @@ impl WorldRenderer {
                     wgpu::BufferUsages::UNIFORM,
                 );
                 gpu.queue.write_buffer(&buffer, 0, &bytes);
-                self.custom_materials
-                    .insert(id, CustomMaterial { shader, buffer });
+                self.custom_materials.insert(
+                    id,
+                    CustomMaterial {
+                        shader,
+                        buffer,
+                        textures,
+                    },
+                );
                 // Kept bind groups of this key bound the empty values.
                 self.material_groups.retain(|k, _| k.custom != id);
             }
@@ -4396,14 +4426,22 @@ impl WorldRenderer {
             binding: 1,
             resource: wgpu::BindingResource::Sampler(&sampler),
         });
-        let properties = self
-            .custom_materials
-            .get(&key.custom)
-            .map_or(&self.no_properties, |c| &c.buffer);
+        let custom = self.custom_materials.get(&key.custom);
+        let properties = custom.map_or(&self.no_properties, |c| &c.buffer);
         entries.push(wgpu::BindGroupEntry {
             binding: 8,
             resource: properties.as_entire_binding(),
         });
+        // The custom shader's own textures (white where none is set).
+        for (slot, binding) in shader::TEXTURE_BINDINGS.iter().enumerate() {
+            let t = custom
+                .and_then(|c| c.textures[slot])
+                .map(WorldTexture::Asset);
+            entries.push(wgpu::BindGroupEntry {
+                binding: *binding,
+                resource: wgpu::BindingResource::TextureView(view(t, false)),
+            });
+        }
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("world material"),
             layout: &self.texture_layout,

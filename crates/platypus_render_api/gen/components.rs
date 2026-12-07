@@ -2495,8 +2495,10 @@ pub struct ClothBox {
             r#"/// A custom shader's values by name: up to four numbers, and whether they are a colour"#,
             r#"/// (sRGB, made linear as the material's colours are)."#,
             r#"pub properties: Vec<(String, [f64; 4], bool)>,"#,
+            r#"/// A custom shader's own textures by the names it declares them under (`setTexture`)."#,
+            r#"pub textures: Vec<(String, u32)>,"#,
         ],
-        extra_defaults: &[r#"properties: Vec::new(),"#],
+        extra_defaults: &[r#"properties: Vec::new(),"#, r#"textures: Vec::new(),"#],
         extra_save: Some(
             r#"if d.has_specular_color { m.insert("specularColor".into(), json!({ "$type": "Color", "value": [d.specular_color.r, d.specular_color.g, d.specular_color.b, d.specular_color.a] })); }
         if !d.properties.is_empty() { m.insert("properties".into(), Value::Object(d.properties.iter().map(|(k, v, c)| (k.clone(), if *c { json!({ "$type": "Color", "value": v }) } else { json!(v) })).collect())); }"#,
@@ -2580,6 +2582,26 @@ pub struct ClothBox {
         /// material's own colours reach the shader).
         pub fn set_color_property(self, name: &str, color: Rgba) {
             with_material(self, |d| set_property(d, name, [color.r, color.g, color.b, color.a], true));
+        }
+
+        /// Sets one of a custom shader's own textures: the one its WGSL declares as
+        /// `@group(1) @binding(10) var name: texture_2d<f32>;` (or binding 11), sampled with
+        /// `samp` (a toon ramp, a noise, a height map for `vertex`). Null clears it (white).
+        /// Not saved with scenes.
+        #[ts_param(texture = "Texture | null")]
+        pub fn set_texture(self, name: &str, texture: TextureRef) {
+            with_material(self, |d| {
+                d.textures.retain(|t| t.0 != name);
+                if texture.0 != 0 {
+                    d.textures.push((name.to_owned(), texture.0));
+                }
+            });
+        }
+
+        /// The texture `setTexture` gave `name` (null for none).
+        pub fn get_texture(self, name: &str) -> TextureRef {
+            read_material(self, |d| d.textures.iter().find(|t| t.0 == name).map_or(0, |t| t.1))
+                .map_or(TextureRef(0), TextureRef)
         }
 
         /// A property's first number (0 when it isn't set).

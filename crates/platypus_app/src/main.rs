@@ -922,8 +922,13 @@ fn apply_world_view(
                     tracing::warn!("shader `{path}`:\n{e}");
                 }
             }
-            world_view::shaders::ShaderUpload::Material { id, shader, values } => {
-                world.set_material(gpu, id, shader, &values);
+            world_view::shaders::ShaderUpload::Material {
+                id,
+                shader,
+                values,
+                textures,
+            } => {
+                world.set_material(gpu, id, shader, &values, textures);
             }
         }
     }

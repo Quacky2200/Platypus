@@ -24,20 +24,25 @@ pub(crate) enum ShaderUpload {
         id: u32,
         shader: u32,
         values: Vec<u8>,
+        /// The shader's own textures by slot (`Material.setTexture`).
+        textures: [Option<u32>; 2],
     },
 }
 
-/// A shader file: its id, and its properties (`None`: it failed to load or compile).
+/// A shader file: its id, its properties (`None`: it failed to load or compile), and the names
+/// it gives its two textures.
 struct Loaded {
     id: u32,
     properties: Option<Vec<ShaderProperty>>,
+    texture_names: [Option<String>; 2],
 }
 
-/// A material sent: its shader, values and their packed bytes.
+/// A material sent: its shader, values and their packed bytes, and its textures.
 struct Sent {
     path: String,
     values: Vec<(String, [f32; 4])>,
     bytes: Vec<u8>,
+    textures: [Option<u32>; 2],
 }
 
 #[derive(Default)]
@@ -59,9 +64,11 @@ impl Shaders {
             Some(source) => Ok(source.as_bytes().to_vec()),
             None => platypus_core::read_asset(root, path),
         };
+        let mut texture_names = [None, None];
         let properties = match read {
             Ok(bytes) => {
                 let source = String::from_utf8_lossy(&bytes).into_owned();
+                texture_names = shader::texture_names(&source);
                 match shader::shader_info(&source, path) {
                     Ok(p) => {
                         self.uploads.push(ShaderUpload::Shader {
@@ -82,8 +89,14 @@ impl Shaders {
                 None
             }
         };
-        self.files
-            .insert(path.to_owned(), Loaded { id, properties });
+        self.files.insert(
+            path.to_owned(),
+            Loaded {
+                id,
+                properties,
+                texture_names,
+            },
+        );
     }
 
     /// Material `id` drawn with the shader in file `path` with `values`: what the renderer has of
@@ -95,6 +108,7 @@ impl Shaders {
         id: u32,
         path: &str,
         values: Vec<(String, [f32; 4])>,
+        textures: &[(String, u32)],
     ) -> u32 {
         if !self.files.contains_key(path) {
             self.load(root, path);
@@ -104,15 +118,21 @@ impl Shaders {
             return 0;
         };
         let bytes = shader::pack(properties, &values);
+        // Each texture the material set goes to the slot its shader names it in.
+        let slots = file.texture_names.clone().map(|name| {
+            let name = name?;
+            textures.iter().find(|(n, _)| *n == name).map(|(_, t)| *t)
+        });
         let fresh = self
             .materials
             .get(&id)
-            .is_none_or(|s| s.path != path || s.bytes != bytes);
+            .is_none_or(|s| s.path != path || s.bytes != bytes || s.textures != slots);
         if fresh {
             self.uploads.push(ShaderUpload::Material {
                 id,
                 shader: file.id,
                 values: bytes.clone(),
+                textures: slots,
             });
             self.materials.insert(
                 id,
@@ -120,6 +140,7 @@ impl Shaders {
                     path: path.to_owned(),
                     values,
                     bytes,
+                    textures: slots,
                 },
             );
         }
@@ -141,6 +162,7 @@ impl Shaders {
                     id,
                     shader: file.id,
                     values: sent.bytes.clone(),
+                    textures: sent.textures,
                 });
             }
         }
@@ -165,8 +187,14 @@ mod tests {
         .unwrap();
         let mut s = Shaders::default();
         let red = vec![("tint".to_owned(), [1.0, 0.0, 0.0, 1.0])];
-        assert_eq!(s.material(&dir, 5, "shaders/tint.wgsl", red.clone()), 5);
-        assert_eq!(s.material(&dir, 6, "shaders/tint.wgsl", red.clone()), 6);
+        assert_eq!(
+            s.material(&dir, 5, "shaders/tint.wgsl", red.clone(), &[]),
+            5
+        );
+        assert_eq!(
+            s.material(&dir, 6, "shaders/tint.wgsl", red.clone(), &[]),
+            6
+        );
         let shaders = s
             .uploads
             .iter()
@@ -175,7 +203,7 @@ mod tests {
         assert_eq!(shaders, 1, "one load for both materials");
         assert_eq!(s.uploads.len(), 3);
         s.uploads.clear();
-        s.material(&dir, 5, "shaders/tint.wgsl", red);
+        s.material(&dir, 5, "shaders/tint.wgsl", red, &[]);
         assert!(s.uploads.is_empty(), "the same values aren't sent again");
         // The file changes: the shader and both its materials go again, the values moved.
         std::fs::write(
@@ -198,7 +226,7 @@ mod tests {
             "fn surface() -> f32 { return 1.0 }",
         )
         .unwrap();
-        assert_eq!(s.material(&dir, 7, "shaders/bad.wgsl", Vec::new()), 0);
+        assert_eq!(s.material(&dir, 7, "shaders/bad.wgsl", Vec::new(), &[]), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

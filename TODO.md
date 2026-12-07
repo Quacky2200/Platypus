@@ -2465,7 +2465,10 @@ per-object CPU work, not the draw count, is what grows. Steps:
   (group 1, binding 8); `g.time.x` is game time. Pipelines per shader on first use; casters go through `vertex` and the
   surface's alpha (cut-outs), shared meshes too (GPU cull). `.wgsl` files are assets (`.meta` type `shader`), reloaded
   when they change. `examples/shaders` (dissolve, wind, hologram, waves, stripes); `M11-SHD-01..03`
-- [ ] Custom lighting functions (toon ramps) and custom textures for shaders beyond the material's maps
+- [x] Custom lighting functions: a game shader's `fn lighting(li: LightIn) -> LightOut` takes each light's share in
+  place of `standard_lighting` (`ndl` not clamped, for wrap lighting and ramps) (`M11-SHD-04`); custom textures: two
+  material bindings (10, 11) a shader declares under its own names, set with `Material.setTexture(name, texture)`
+  (white unset; vertex and fragment) (`M11-SHD-05`); `examples/shaders` has a toon sphere lit through a ramp
 - [x] Post effects in HDR (before tonemapping) as an option: `PostProcess.hdr` (`PostShader::hdr`) runs a pass on the HDR
   picture before bloom, exposure and tonemapping (`PostChain::encode_hdr`: a copy into the chain's textures, the passes,
   the last back into the HDR texture); depth and normals resolved once a frame for both stages. `examples/postfx`: H moves

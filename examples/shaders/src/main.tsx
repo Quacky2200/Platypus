@@ -6,7 +6,8 @@
 // (where each vertex goes) and its `Properties`, any of them left out; the engine lights the
 // result, with shadows, fog and reflections. Here: a dissolving statue whose shadow dissolves
 // too, grass in the wind, a hologram, waves on a grid made by the script, and stripes in world
-// space (a `.mat` material asset). Keys: Up / Down change the wind, Space pauses the camera.
+// space (a `.mat` material asset), and a toon sphere lit by its own `lighting` through a ramp
+// texture (`setTexture`). Keys: Up / Down change the wind, Space pauses the camera.
 
 const hud = { wind: 0.12, paused: false };
 let refresh = () => {};
@@ -106,6 +107,14 @@ class Showcase extends Component {
       });
       box.addComponent(MeshRenderer, { mesh: "cube", material: stripes });
     }
+
+    // Toon: its own `lighting` looks each light up in a ramp texture the material gives it.
+    const ramp = Texture.create(4, 1, [Color.hex("#2a2f4a"), Color.hex("#5a6488"), Color.hex("#c2c8e0"), Color.white], { filterMode: "point", wrapMode: "clamp" });
+    const toon = material("#ff9a5a", "assets/shaders/toon.wgsl");
+    toon.setTexture("ramp", ramp);
+    toon.setFloat("rim", 0.25);
+    const fox = new GameObject("Toon", { position: new Vector3(0, 0.8, 4.5), scale: Vector3.one.scale(1.4) });
+    fox.addComponent(MeshRenderer, { mesh: "sphere", material: toon });
     this.placeCamera();
   }
 

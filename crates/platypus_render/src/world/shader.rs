@@ -72,11 +72,52 @@ pub fn compose(user: &str) -> String {
     if !defines(user, "fn", "vertex") {
         defaults.push_str("fn vertex(v: VertexIn) -> vec3<f32> {\n    return v.world;\n}\n");
     }
+    if !defines(user, "fn", "lighting") {
+        defaults.push_str(
+            "fn lighting(li: LightIn) -> LightOut {\n    return standard_lighting(li);\n}\n",
+        );
+    }
+    // The material's two textures for the shader (`Material.setTexture`): declared under the
+    // names the game gives them, or these.
+    for (slot, binding) in TEXTURE_BINDINGS.iter().enumerate() {
+        if !declares_binding(user, *binding) {
+            defaults.push_str(&format!(
+                "@group(1) @binding({binding}) var shader_tex{slot}: texture_2d<f32>;\n"
+            ));
+        }
+    }
     format!(
         "{user}\n{}{defaults}{}",
         &world[..begin],
         &world[end + END.len()..]
     )
+}
+
+/// The material group's bindings of a custom shader's own textures (`M11-SHD-05`): a game's WGSL
+/// declares them as `@group(1) @binding(10) var ramp: texture_2d<f32>;` (and 11), sampled with
+/// `samp`, and a material sets them by that name (`Material.setTexture("ramp", texture)`).
+pub const TEXTURE_BINDINGS: [u32; 2] = [10, 11];
+
+/// Whether `source` declares a variable at `@group(1) @binding(binding)`.
+fn declares_binding(source: &str, binding: u32) -> bool {
+    let needle = format!("@binding({binding})");
+    source
+        .lines()
+        .any(|l| l.contains(&needle) && l.contains("@group(1)"))
+}
+
+/// The names a game's shader gives its two material textures (by slot; `None`: not used).
+pub fn texture_names(user: &str) -> [Option<String>; 2] {
+    TEXTURE_BINDINGS.map(|binding| {
+        let needle = format!("@binding({binding})");
+        let line = user
+            .lines()
+            .find(|l| l.contains(&needle) && l.contains("@group(1)"))?;
+        // `... var name: texture_2d<f32>;`
+        let after = line.split("var").nth(1)?;
+        let name = after.split(':').next()?.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    })
 }
 
 /// Whether `source` declares `keyword name` (a struct or function) at the start of a line.

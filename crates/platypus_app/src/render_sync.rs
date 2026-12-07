@@ -211,7 +211,9 @@ fn custom_material(
             (name.clone(), v.map(|x| x as f32))
         })
         .collect();
-    views.shaders.material(root, id, &m.shader, values)
+    views
+        .shaders
+        .material(root, id, &m.shader, values, &m.textures)
 }
 
 /// A mesh renderer as the renderer keeps it: its object, mesh and material (what the
