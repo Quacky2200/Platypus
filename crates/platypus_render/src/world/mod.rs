@@ -12,6 +12,7 @@
 //! they blend over what's behind them. Textures are either the frame's (UI panels,
 //! passed to each render) or kept by the renderer ([`WorldRenderer::set_texture`]).
 
+mod ambient;
 pub mod baked;
 pub mod bloom;
 mod bone_pack;
@@ -1621,6 +1622,9 @@ pub struct WorldRenderer {
     /// frame's grab texture when one is made.
     scene_grab: scene_grab::SceneGrab,
     scene_view: Option<wgpu::TextureView>,
+    /// Ambient occlusion on the ambient light only (`ambient.rs`), and this frame's texture of it.
+    ambient: ambient::Ambient,
+    ao_view: Option<wgpu::TextureView>,
     /// The frame's decals and the atlas of their images (`decals.rs`).
     decals: decals::DecalAtlas,
     /// The sun's cascades and the spot / point lights' maps.
@@ -1881,16 +1885,17 @@ impl WorldRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 9,
-                    // Cookies tint the fog volume's light too (`M11-COOKIE-03`).
+                    // Cookies tint the fog volume's light too (`M11-COOKIE-03`). Two layers: the
+                    // colour atlas and the decals' normal maps (`M11-DCL-04`).
                     visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                     count: None,
                 },
-                // The decals' normal maps (`M11-DCL-04`).
+                // The view's ambient occlusion (`ambient.rs`, `M11-AO-02`; white without it).
                 wgpu::BindGroupLayoutEntry {
                     binding: 10,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -2108,6 +2113,8 @@ impl WorldRenderer {
             vat_meshes: HashMap::new(),
             scene_grab: scene_grab::SceneGrab::new(gpu),
             scene_view: None,
+            ambient: ambient::Ambient::new(gpu),
+            ao_view: None,
             decals: decals::DecalAtlas::new(gpu),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
             local_shadows: ShadowArray::new(gpu, "light shadows", 1, 1),
@@ -3612,7 +3619,7 @@ impl WorldRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 10,
-                    resource: wgpu::BindingResource::TextureView(&self.decals.normal_view),
+                    resource: wgpu::BindingResource::TextureView(&self.white),
                 },
             ],
         });
@@ -3723,7 +3730,7 @@ impl WorldRenderer {
                     },
                     wgpu::BindGroupEntry {
                         binding: 10,
-                        resource: wgpu::BindingResource::TextureView(&self.decals.normal_view),
+                        resource: wgpu::BindingResource::TextureView(&self.white),
                     },
                 ],
             })
@@ -4777,15 +4784,37 @@ impl WorldRenderer {
         // Auto exposure fading out keeps the pass going until it has.
         let fading = self.bloom_pass.as_ref().is_some_and(|b| b.fading());
         // Effects on the tonemapped picture, and effects on the HDR one before bloom.
-        let chain = final_pass && views.iter().any(|v| v.post.iter().any(|e| !e.shader.hdr));
-        let hdr_chain = final_pass && views.iter().any(|v| v.post.iter().any(|e| e.shader.hdr));
+        // (Ambient-only occlusion isn't a pass over the picture: the world pass does it.)
+        let chain = final_pass
+            && views
+                .iter()
+                .any(|v| v.post.iter().any(|e| e.on_screen() && !e.shader.hdr));
+        let hdr_chain = final_pass
+            && views
+                .iter()
+                .any(|v| v.post.iter().any(|e| e.on_screen() && e.shader.hdr));
+        // Each view's ambient-only occlusion (`ambient.rs`): radius, intensity, bias, power.
+        let ao_params: Vec<Option<[f32; 4]>> = views
+            .iter()
+            .map(|v| {
+                final_pass
+                    .then(|| v.post.iter().find_map(|e| e.ambient_only()))
+                    .flatten()
+            })
+            .collect();
+        let ao_on = ao_params.iter().any(Option::is_some);
+        self.ao_view = ao_on.then(|| self.ambient.target(gpu, size));
         // Views with occlusion culling (screen views with GPU culling): their depth makes the next
         // frame's pyramid.
         let occluding =
             final_pass && self.gpu_cull.is_some() && views.iter().any(|v| v.occlusion_culling);
         // Whether any pass reads depth, which the world pass then keeps.
         let keep_depth = occluding
-            || (chain || hdr_chain) && views.iter().any(|v| v.post.iter().any(|e| e.shader.depth));
+            || ao_on
+            || (chain || hdr_chain)
+                && views
+                    .iter()
+                    .any(|v| v.post.iter().any(|e| e.on_screen() && e.shader.depth));
         // See-through materials reading the scene behind them: the world pass stops after the
         // opaque things for a grab of it (`scene_grab.rs`), drawn from the HDR picture.
         let wants_scene = final_pass
@@ -5692,7 +5721,10 @@ impl WorldRenderer {
                         },
                         wgpu::BindGroupEntry {
                             binding: 10,
-                            resource: wgpu::BindingResource::TextureView(&self.decals.normal_view),
+                            // The views' ambient occlusion, white where they have none.
+                            resource: wgpu::BindingResource::TextureView(
+                                self.ao_view.as_ref().unwrap_or(&self.white),
+                            ),
                         },
                     ],
                 })
@@ -5901,7 +5933,32 @@ impl WorldRenderer {
             .collect();
         // With a grab of the scene behind (`scene_grab.rs`) the world pass is two: the opaque
         // things, then (after the grab) the see-through ones and the gizmo lines.
-        let phases = if self.scene_view.is_some() { 2 } else { 1 };
+        // With ambient-only occlusion the depth pre-pass is a pass of its own, the occlusion worked
+        // out from it before the lit pass (`ambient.rs`).
+        #[derive(Clone, Copy, PartialEq)]
+        enum Phase {
+            Depth,
+            Main,
+            Blend,
+        }
+        let mut phases = Vec::with_capacity(3);
+        if ao_on {
+            phases.push(Phase::Depth);
+        }
+        phases.push(Phase::Main);
+        if self.scene_view.is_some() {
+            phases.push(Phase::Blend);
+        }
+        let ambient_views: Vec<ambient::AmbientView> = views
+            .iter()
+            .zip(&ao_params)
+            .map(|(v, &params)| ambient::AmbientView {
+                view_proj: v.camera.view_proj,
+                camera: v.camera.position,
+                viewport: viewport_px(v.viewport, size).unwrap_or([0; 4]),
+                params,
+            })
+            .collect();
         let grab_views: Vec<scene_grab::GrabView> = views
             .iter()
             .map(|v| scene_grab::GrabView {
@@ -5910,9 +5967,17 @@ impl WorldRenderer {
                 viewport: viewport_px(v.viewport, size).unwrap_or([0; 4]),
             })
             .collect();
-        for phase in 0..phases {
-            let (first, last) = (phase == 0, phase + 1 == phases);
-            if !first && let Some(into) = &self.scene_view {
+        for (k, &phase) in phases.iter().enumerate() {
+            let (first, last) = (k == 0, k + 1 == phases.len());
+            // The depth pre-pass here (on its own, or ahead of the lit draws).
+            let depth_here = phase == Phase::Depth || (phase == Phase::Main && !ao_on);
+            if phase == Phase::Main && ao_on {
+                self.ambient
+                    .encode(gpu, &mut encoder, &depth, samples, size, &ambient_views);
+            }
+            if phase == Phase::Blend
+                && let Some(into) = &self.scene_view
+            {
                 self.scene_grab.encode(
                     gpu,
                     &mut encoder,
@@ -5985,12 +6050,13 @@ impl WorldRenderer {
                     volume_groups[i].as_ref().unwrap_or(self.volume.empty()),
                     &[],
                 );
+                // The background (it clears this camera's depth too: before any depth is drawn).
                 if first {
                     pass.set_pipeline(&pipelines.fill);
                     pass.draw(0..3, 0..1);
                 }
 
-                let prepass = self.depth_prepass;
+                let prepass = self.depth_prepass || ao_on;
                 let draw = |pass: &mut wgpu::RenderPass<'_>, run: &Run, blend: bool| {
                     let pipelines = pipelines_for(&run.material);
                     pass.set_bind_group(1, group_for(&run.material), &[]);
@@ -6056,8 +6122,8 @@ impl WorldRenderer {
                         None => {}
                     }
                 };
-                if first {
-                    if prepass {
+                if phase != Phase::Blend {
+                    if prepass && depth_here {
                         for run in opaque.iter().filter(|r| !r.skinned && !r.glow) {
                             let Some(mesh) = run.mesh.and_then(|m| self.meshes.get(&m)) else {
                                 continue;
@@ -6106,7 +6172,7 @@ impl WorldRenderer {
                         u64::from(first_slots[i].unwrap_or(0) + layout.slot(b, l))
                             * gpu_cull::ARGS_SIZE
                     };
-                    if let (Some(indirect), true) = (indirect, prepass) {
+                    if let (Some(indirect), true) = (indirect, prepass && depth_here) {
                         for &(b, batch, mesh) in &batches {
                             let double = batch.key.2;
                             pass.set_bind_group(1, group_for(&batch.key.1), &[]);
@@ -6122,6 +6188,10 @@ impl WorldRenderer {
                                 pass.draw_indexed_indirect(indirect, args_at(b, l));
                             }
                         }
+                    }
+                    // The depth pass draws nothing more (a lit pass always follows it).
+                    if phase == Phase::Depth {
+                        continue;
                     }
                     for run in opaque {
                         draw(&mut pass, run, false);

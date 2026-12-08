@@ -532,11 +532,12 @@ fn ambient_occlusion_darkens_contacts_and_leaves_the_open_alone() {
         v
     };
     let plain = rig.render(&gpu, &[with_crate(Vec::new())]);
+    // The pass over the whole picture (`ambient_only` 0; `M11-AO-02` has the default).
     let ao = rig.render(
         &gpu,
         &[with_crate(vec![builtin(
             "ambientOcclusion",
-            &[("radius", [0.6, 0.0, 0.0, 0.0])],
+            &[("radius", [0.6, 0.0, 0.0, 0.0]), ("ambient_only", [0.0; 4])],
         )])],
     );
     let pairs = || {
@@ -557,4 +558,83 @@ fn ambient_occlusion_darkens_contacts_and_leaves_the_open_alone() {
     }
     let (w, h, pixels) = sheet(&[&plain, &ao], 2);
     assert_golden("M11-AO-01", w, h, &pixels, 3);
+}
+
+// M11-AO-02
+#[test]
+fn ambient_only_occlusion_darkens_the_ambient_light_in_contacts_and_not_the_sunlit_or_open() {
+    let gpu = shared_gpu();
+    let mut rig = Rig::new(&gpu);
+    // The crate scene lit only by ambient light, then by a strong sun as well.
+    let with_crate = |post: Vec<PostEffect>, sun: bool| {
+        let mut v = scene([0.0, 0.0, 1.0, 1.0]);
+        v.meshes.push(MeshInstance {
+            mesh: primitive_id("cube").unwrap(),
+            model: Mat4::from_translation(Vec3::new(1.2, 0.4, 1.5))
+                * Mat4::from_scale(Vec3::splat(0.8)),
+            color: [0.7, 0.6, 0.45, 1.0],
+            ..Default::default()
+        });
+        if !sun {
+            v.lights.clear();
+        }
+        v.ambient = [0.8, 0.8, 0.8];
+        v.post = post;
+        v
+    };
+    let ao = || builtin("ambientOcclusion", &[("radius", [0.6, 0.0, 0.0, 0.0])]);
+    let plain = rig.render(&gpu, &[with_crate(Vec::new(), false)]);
+    let shaded = rig.render(&gpu, &[with_crate(vec![ao()], false)]);
+    if let Ok(dir) = std::env::var("PLATYPUS_AO_SHOTS") {
+        let (w, h, pixels) = sheet(&[&plain, &shaded], 2);
+        let path = std::path::Path::new(&dir).join("ao.png");
+        platypus_render::testing::write_png(&path, w, h, &pixels).unwrap();
+    }
+    let pairs = |a: &[u8], b: &[u8]| -> Vec<(f32, f32)> {
+        a.chunks(4)
+            .zip(b.chunks(4))
+            .map(|(p, q)| (luma([p[0], p[1], p[2], 255]), luma([q[0], q[1], q[2], 255])))
+            .collect()
+    };
+    // Ambient light alone: contacts go darker, nothing brighter, the open floor and sky as they
+    // were.
+    let ambient = pairs(&plain, &shaded);
+    assert_eq!(
+        ambient.iter().filter(|(p, a)| *a > *p + 3.0).count(),
+        0,
+        "brighter"
+    );
+    // (At half resolution and blurred it is softer than the pass over the picture.)
+    let darker = ambient.iter().filter(|(p, a)| *a < *p * 0.93).count();
+    let least = ambient
+        .iter()
+        .map(|(p, a)| a / p.max(1.0))
+        .fold(1.0f32, f32::min);
+    assert!(darker > 20, "only {darker} pixels darker (least {least})");
+    for (x, y) in [(80, 1), (150, 116)] {
+        let (p, a) = (luma(at(&plain, x, y)), luma(at(&shaded, x, y)));
+        assert!((p - a).abs() < 4.0, "({x}, {y}): {p} became {a}");
+    }
+    // With the sun: the occlusion takes away only the ambient share, so it darkens less than the
+    // pass over the whole picture does.
+    let sunlit = rig.render(&gpu, &[with_crate(Vec::new(), true)]);
+    let sunlit_ao = rig.render(&gpu, &[with_crate(vec![ao()], true)]);
+    let screen = rig.render(
+        &gpu,
+        &[with_crate(
+            vec![builtin(
+                "ambientOcclusion",
+                &[("radius", [0.6, 0.0, 0.0, 0.0]), ("ambient_only", [0.0; 4])],
+            )],
+            true,
+        )],
+    );
+    let lost =
+        |a: &[u8], b: &[u8]| -> f32 { pairs(a, b).iter().map(|(p, q)| (p - q).max(0.0)).sum() };
+    let (ambient_loss, screen_loss) = (lost(&sunlit, &sunlit_ao), lost(&sunlit, &screen));
+    assert!(ambient_loss > 0.0, "it still darkens something");
+    assert!(
+        ambient_loss < screen_loss * 0.8,
+        "less than darkening the whole picture: {ambient_loss} vs {screen_loss}"
+    );
 }

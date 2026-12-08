@@ -237,6 +237,9 @@ pub const EFFECTS: &[EffectDef] = &[
             float("intensity", 1.0),
             float("bias", 0.1),
             float("power", 1.5),
+            // 1: it darkens only the ambient light, worked out before lighting at half
+            // resolution (`M11-AO-02`); 0: a pass darkening the whole picture.
+            float("ambient_only", 1.0),
         ],
         passes: 3,
         depth: true,

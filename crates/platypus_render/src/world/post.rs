@@ -129,6 +129,32 @@ impl PostEffect {
             params: [[0.0; 4]; POST_PARAMS],
         }
     }
+
+    /// The value of parameter `name` (its first lane), if the shader has one.
+    pub fn param(&self, name: &str) -> Option<f32> {
+        let i = self.shader.params.iter().position(|(n, _)| n == name)?;
+        self.params.get(i).map(|p| p[0])
+    }
+
+    /// The built-in ambient occlusion with `ambientOnly` on (`M11-AO-02`): its radius, intensity,
+    /// bias and power. It isn't a pass over the picture then: the world pass works it out from
+    /// the depth before lighting and darkens only the ambient light with it (`ambient.rs`).
+    pub fn ambient_only(&self) -> Option<[f32; 4]> {
+        if self.shader.name != "ambientOcclusion" || self.param("ambient_only")? < 0.5 {
+            return None;
+        }
+        Some([
+            self.param("radius").unwrap_or(0.5),
+            self.param("intensity").unwrap_or(1.0),
+            self.param("bias").unwrap_or(0.1),
+            self.param("power").unwrap_or(1.5),
+        ])
+    }
+
+    /// Whether it runs as a pass over the picture (not ambient-only occlusion).
+    pub fn on_screen(&self) -> bool {
+        self.ambient_only().is_none()
+    }
 }
 
 /// What every post shader sees: the bindings and helpers (WGSL).
@@ -727,7 +753,7 @@ impl PostChain {
         let wanted: Vec<(usize, [u32; 4])> = views
             .iter()
             .enumerate()
-            .filter(|(_, v)| v.post.iter().any(|e| e.shader.depth))
+            .filter(|(_, v)| v.post.iter().any(|e| e.on_screen() && e.shader.depth))
             .filter_map(|(i, v)| Some((i, viewport_px(v.viewport, size)?)))
             .collect();
         if (self.geo_uniforms.size() / STRIDE) < wanted.len() as u64 {
@@ -867,7 +893,11 @@ impl PostChain {
                 continue;
             };
             let proj = view_extent(&view.camera);
-            for effect in view.post.iter().filter(|e| e.shader.hdr == hdr) {
+            for effect in view
+                .post
+                .iter()
+                .filter(|e| e.shader.hdr == hdr && e.on_screen())
+            {
                 if self.pipeline(gpu, &effect.shader, format).is_none() {
                     continue;
                 }

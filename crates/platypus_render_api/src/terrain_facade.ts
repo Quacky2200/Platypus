@@ -342,6 +342,19 @@ class Terrain {
     return this.splat[(b * s + a) * 4 + layer];
   }
 
+  /** A `keep` for `Grass.create` and `Grass.scatter` (`M11-GRS-02`): grass only where layer
+   * `layer` is painted at least `threshold` (0 to 1) strongly, thinning out over a ragged edge
+   * where the paint fades: `Grass.create(w, l, 30, (x, z) => land.heightAt(x, z), land.grassMask(1, 0.5))`.
+   * Everywhere before `useLayers`. */
+  grassMask(layer: number, threshold: number): (x: number, z: number, y: number) => boolean {
+    return (x: number, z: number, y: number) => {
+      if (this.splatSize == 0) return true;
+      // Noise scatters the edge so it isn't a hard line.
+      const jitter = (Terrain.noise(x * 3.7 + y * 0.01, z * 3.7) - 0.5) * 0.3;
+      return this.layerAt(x, z, layer) >= threshold + jitter;
+    };
+  }
+
   private uploadSplat(): void {
     const s = this.splatSize;
     const colors: Color[] = [];

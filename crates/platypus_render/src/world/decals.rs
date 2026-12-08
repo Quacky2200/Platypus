@@ -32,9 +32,11 @@ const PER_ROW: u32 = ATLAS / SLOT;
 const SLOTS: usize = (PER_ROW * PER_ROW) as usize;
 /// Mips per atlas: a slot goes down to 16 x 16 (smaller would bleed into its neighbours).
 pub(crate) const MIPS: u32 = 5;
-/// The colour atlas: decal images are colour (sRGB).
+/// The atlases' texture: two layers, colour (layer 0, its bytes sRGB) and normal maps (layer 1,
+/// linear), in one binding (`M11-AO-02` needed the other). The colour layer is drawn through sRGB
+/// views (mips averaged in linear light); the mesh shader decodes it.
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// The normal maps' atlas (linear).
 const NORMALS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// One decal: a box in the world and what it puts on the surfaces inside it.
@@ -140,10 +142,9 @@ fn down(in: Out) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// One atlas: a view of its texture's mips, a view per mip and which texture is in each slot
-/// (the views keep the texture).
+/// One atlas: a layer of the shared texture, a view of it per mip (in `format`) and which texture
+/// is in each slot (the views keep the texture).
 struct Atlas {
-    view: wgpu::TextureView,
     levels: Vec<wgpu::TextureView>,
     slots: [Option<u32>; SLOTS],
     blit: wgpu::RenderPipeline,
@@ -153,32 +154,23 @@ struct Atlas {
 impl Atlas {
     fn new(
         gpu: &Gpu,
-        label: &str,
+        texture: &wgpu::Texture,
+        layer: u32,
         format: wgpu::TextureFormat,
         module: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
     ) -> Atlas {
         let device = &gpu.device;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: ATLAS,
-                height: ATLAS,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: MIPS,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
+        let label = "decal atlas";
         let levels = (0..MIPS)
             .map(|level| {
                 texture.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(format),
+                    dimension: Some(wgpu::TextureViewDimension::D2),
                     base_mip_level: level,
                     mip_level_count: Some(1),
+                    base_array_layer: layer,
+                    array_layer_count: Some(1),
                     ..Default::default()
                 })
             })
@@ -211,7 +203,6 @@ impl Atlas {
             })
         };
         Atlas {
-            view,
             levels,
             slots: [None; SLOTS],
             blit: pipeline("fs"),
@@ -222,10 +213,8 @@ impl Atlas {
 
 /// The atlases of decal images and the views' decals as the mesh shader reads them.
 pub(crate) struct DecalAtlas {
-    /// The colour atlas (every mip), which light cookies share.
+    /// Both atlases (every mip; layer 0 colour, which light cookies share, layer 1 normal maps).
     pub view: wgpu::TextureView,
-    /// The normal maps' atlas.
-    pub normal_view: wgpu::TextureView,
     /// The first view's decals, for passes that don't draw them (their layouts bind a list).
     pub buffer: wgpu::Buffer,
     color: Atlas,
@@ -309,14 +298,26 @@ impl DecalAtlas {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let color = Atlas::new(gpu, "decal atlas", COLOR, &module, &pipeline_layout);
-        let normals = Atlas::new(
-            gpu,
-            "decal normal atlas",
-            NORMALS,
-            &module,
-            &pipeline_layout,
-        );
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("decal atlas"),
+            size: wgpu::Extent3d {
+                width: ATLAS,
+                height: ATLAS,
+                depth_or_array_layers: 2,
+            },
+            mip_level_count: MIPS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[COLOR],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let color = Atlas::new(gpu, &texture, 0, COLOR, &module, &pipeline_layout);
+        let normals = Atlas::new(gpu, &texture, 1, NORMALS, &module, &pipeline_layout);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("decal blit"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -325,8 +326,7 @@ impl DecalAtlas {
             ..Default::default()
         });
         Self {
-            view: color.view.clone(),
-            normal_view: normals.view.clone(),
+            view,
             buffer,
             color,
             normals,

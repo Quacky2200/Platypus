@@ -2148,6 +2148,7 @@ declare class Swarm :: step(dt: number): void;
 declare class Swarm :: velocity(index: number): Vector3;
 declare class Terrain
 declare class Terrain :: constructor(width: number, length: number, resolution: number);
+declare class Terrain :: grassMask(layer: number, threshold: number): (x: number, z: number, y: number) => boolean;
 declare class Terrain :: gridAt(x: number, z: number): number[];
 declare class Terrain :: heightAt(x: number, z: number): number;
 declare class Terrain :: heightOf(i: number, j: number): number;

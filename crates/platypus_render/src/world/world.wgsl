@@ -183,8 +183,20 @@ struct Decals {
     items: array<Decal, 64>,
 };
 @group(0) @binding(8) var<uniform> decals: Decals;
-@group(0) @binding(9) var decal_atlas: texture_2d<f32>;
-@group(0) @binding(10) var decal_normals: texture_2d<f32>;
+// Layer 0: the decals' and cookies' images (their bytes sRGB: `atlas_colour` decodes them);
+// layer 1: the decals' normal maps.
+@group(0) @binding(9) var decal_atlas: texture_2d_array<f32>;
+// The view's ambient occlusion at half resolution (`ambient.rs`; white without it): it darkens
+// only the ambient light.
+@group(0) @binding(10) var ao_tex: texture_2d<f32>;
+
+// An atlas image's colour at `uv` (linear, from its sRGB bytes).
+fn atlas_colour(uv: vec2<f32>, lod: f32) -> vec4<f32> {
+    let c = textureSampleLevel(decal_atlas, env_samp, uv, 0, lod);
+    let lo = c.rgb / 12.92;
+    let hi = pow((c.rgb + 0.055) / 1.055, vec3<f32>(2.4));
+    return vec4<f32>(select(hi, lo, c.rgb <= vec3<f32>(0.04045)), c.a);
+}
 // The atlases' last mip (`decals.rs` MIPS - 1).
 const DECAL_MIPS: f32 = 4.0;
 
@@ -578,7 +590,7 @@ fn light_cookie(light: Light, p: vec3<f32>, travel: vec3<f32>) -> vec3<f32> {
     } else {
         return vec3<f32>(1.0);
     }
-    let t = textureSampleLevel(decal_atlas, env_samp, light.cookie.xy + uv * light.cookie.zw, 0.0);
+    let t = atlas_colour(light.cookie.xy + uv * light.cookie.zw, 0.0);
     return t.rgb * t.a;
 }
 
@@ -1637,7 +1649,7 @@ fn apply_decal(s0: Surface, d: Decal, world: vec3<f32>, n: vec3<f32>, px: f32) -
     let lod = clamp(log2(max(px / max(d.params.y, 1e-6), 1.0)), 0.0, DECAL_MIPS);
     var c = d.color;
     if (d.rect.z > 0.0) {
-        c *= textureSampleLevel(decal_atlas, env_samp, d.rect.xy + local * d.rect.zw, lod);
+        c *= atlas_colour(d.rect.xy + local * d.rect.zw, lod);
     }
     let a = clamp(c.a * turned * ends, 0.0, 1.0);
     if (d.params.z > 0.5) {
@@ -1646,7 +1658,7 @@ fn apply_decal(s0: Surface, d: Decal, world: vec3<f32>, n: vec3<f32>, px: f32) -
         s.metallic = mix(s.metallic, 0.0, a);
     }
     if (d.normal_rect.z > 0.0) {
-        let t = textureSampleLevel(decal_normals, env_samp, d.normal_rect.xy + local * d.normal_rect.zw, lod).xyz * 2.0 - 1.0;
+        let t = textureSampleLevel(decal_atlas, env_samp, d.normal_rect.xy + local * d.normal_rect.zw, 1, lod).xyz * 2.0 - 1.0;
         // The image's axes on the surface: x along the box's x, y up the image.
         let nn = s.normal;
         let tx = normalize(d.axis.xyz - nn * dot(d.axis.xyz, nn) + vec3<f32>(1e-6, 0.0, 0.0));
@@ -2141,7 +2153,9 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let n = s.normal;
     let v = normalize(g.camera.xyz - in.world);
     let smoothness = s.smoothness;
-    let occlusion = s.occlusion;
+    // The surface's own occlusion, times the view's screen-space occlusion (`ambient.rs`; white
+    // without it): both darken only the ambient light and reflections below.
+    let occlusion = s.occlusion * textureSampleLevel(ao_tex, env_samp, in.pos.xy / g.flags.yz, 0.0).r;
     var f0: vec3<f32>;
     var albedo: vec3<f32>;
     if (s.specular.w > 0.5) {

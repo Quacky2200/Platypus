@@ -2401,6 +2401,8 @@ mod tests {
                   if (t.layerAt(0, 0, 2) < 0.9 || t.layerAt(20, 20, 2) != 0) fail(\"paint\");
                   const sum = t.layerAt(1, 1, 0) + t.layerAt(1, 1, 1) + t.layerAt(1, 1, 2) + t.layerAt(1, 1, 3);
                   if (Math.abs(sum - 1) > 1e-6) fail(\"weights \" + sum);
+                  const keep = t.grassMask(2, 0.5);
+                  if (!keep(0, 0, 0) || keep(20, 20, 0)) fail(\"grass mask\");
                   const copy = Terrain.fromJson(t.toJson());
                   if (Math.abs(copy.heightAt(0, 0) - t.heightAt(0, 0)) > 1e-9) fail(\"json heights\");
                   if (!copy.isHole(10, 10)) fail(\"json hole\");
