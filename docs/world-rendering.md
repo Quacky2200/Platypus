@@ -349,7 +349,7 @@ for maps, chosen per binding. A texture's `srgb` flag (false for `linear` textur
 mip chain average in linear space. Samplers are keyed by filter, wrap and anisotropy (`SamplerKey`).
 
 **Lights from scripts.** `Light` sends `render.light component object type [r g b] intensity range
-spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked cookie cookieSize [areaWidth areaHeight]` (`type`: directional, point, spot or area; the area size is argument 20, default 1 x 1). `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. `cookie` (argument 18, a texture id, 0 or null for none) and `cookieSize` (19, metres, default 10) are the light's cookie (see "Light cookies"). Colour is
+spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked cookie cookieSize [areaWidth areaHeight]` (`type`: directional, point, spot or area; the area size is argument 20, default 1 x 1). `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. `cookie` (argument 18, a texture id, 0 or null for none) and `cookieSize` (19, metres, default 10) are the light's cookie, with `cookieScrollX` / `cookieScrollY` (21, 22) sliding a directional one (see "Light cookies"). Colour is
 multiplied by intensity before it reaches `Light`. A light shines along its object's -z, like
 Unity's. `RenderSettings.ambientLight` sends `render.ambient` (the default is a dim blue-grey).
 
@@ -761,20 +761,28 @@ culling drew 45-50 meshes against 65-73 (16-20 hidden by fog), about 2.2 against
 Forward decals (`world/decals.rs`, `world.wgsl`): an image projected onto the meshes inside a box, lit with the surface.
 
 - **Shader.** The mesh shader's `with_decals` loops over the frame's decals after the surface (and any custom `surface`)
-  and before lighting. A pixel inside a decal's box (a unit cube through its `model`) mixes the decal's colour, times
-  its atlas image, into the base colour by the coverage, and zeroes `metallic` by the same amount. The cover fades
+  and before lighting (`apply_decal` does one). A pixel inside a decal's box (a unit cube through its `model`) mixes the
+  decal's colour, times its atlas image, into the base colour by the coverage (unless `paintColor` is off), and zeroes
+  `metallic` by the same amount. `smoothness` (not -1) sets the surface's smoothness by the coverage. The cover fades
   by `angleFade` (the cosine sits in `dir.w`) on surfaces turned away from the decal, and near the box's two ends
   along its projection axis (-z). Glowing meshes and beams get no decals.
+- **Normals.** `normalMap` (tangent space, `normalStrength`) is applied in the decal's frame (x along the box's x, y
+  up the image) on the shading normal, by the coverage.
 - **Data.** A uniform at group 0 binding 8 (16 bytes plus 112 a decal, up to `MAX_DECALS` = 64; the fragment stage's
-  storage buffers are spent). The atlas is binding 9: 2048 square, in 256-pixel slots. A slot is drawn from the
-  renderer's own texture by a blit on first use, from the mip nearest the slot's size. When the atlas is full, a
-  slot no current decal uses is reused. It is sampled at level 0 with `env_samp`.
-- **Views.** `WorldView.decals`. A render uses the first view's non-empty list, so every camera draws the same decals.
-  A decal whose image hasn't loaded is skipped until it has. `WorldRenderer::decal_count()` is how many the last render drew.
-- **App.** The `decal` op (`decal component object texture [r g b a] opacity [sx sy sz] angleFade`) keeps each
-  component's settings; `world_view/decals.rs` builds the boxes each frame from the active objects (the object's
-  matrix times `size`, opacity in the colour's alpha), one list for every camera.
-- **Limits.** Albedo only (no normal or smoothness decals yet), no per-camera layers, no tiled culling, no atlas mips.
+  storage buffers are spent). Two atlases: the sRGB colour atlas is binding 9 (also visible to compute, for cookies in
+  fog), the linear normals atlas binding 10. Both are 2048 square, in 256 slots (256 pixels each) with 5 mips
+  (down to 16 pixels a slot). A slot is drawn from the renderer's own texture by a blit on first use, from the mip
+  nearest the slot's size. When an atlas is full, a slot no current decal uses is reused. The shader picks the mip from the
+  pixel's world size (`fwidth` of the world position) over the decal's texel size.
+- **Views.** `WorldView.decals`. Each view gets its own decal uniform, made from its camera's layers (the app filters
+  by `camera.shows`): the 64 of highest `priority`, drawn lowest first. A decal whose image hasn't loaded is skipped
+  until it has. `WorldRenderer::decal_count()` is how many the last render drew (the first view's).
+- **Tiles.** A view with tiled lights or 8 or more decals gets two mask words per screen tile (`tiles.rs`
+  `add_decals`), after the light indices (base = `clusters + 1 + tile_data[clusters]`). The shader loops over the set
+  bits, so a pixel tests only the decals its tile names.
+- **App.** The `decal` op (`decal component object texture [r g b a] opacity [sx sy sz] angleFade ..`) keeps each
+  component's settings; `world_view/decals.rs` builds a `FrameDecal` per decal each frame from the active objects (the
+  object's matrix times `size`, opacity in the colour's alpha, plus its layer), and `world_view.rs` filters them per camera.
 
 `examples/decals` is a room with an arrow, a tag, a hazard band that stays off the wall (angle fade) and paint
 sprayed where rays land, each decal placed with `Quaternion.lookRotation(-normal, up)`. Tests: `M11-DCL-01` (atlas
@@ -785,7 +793,7 @@ slots and uniform size), `M11-DCL-02` (golden: colour and textured decals, none 
 
 A light shines through an image (Unity's cookie): a window's frame, a torch's pattern, stained glass. The cookie shares the decal atlas.
 
-- **Data.** The renderer's `Light.cookie` is `Option<LightCookie { texture, size }>`. The GPU light's `cookie` is a
+- **Data.** The renderer's `Light.cookie` is `Option<LightCookie { texture, size, scroll }>` (derives `Default`). The GPU light's `cookie` is a
   rectangle in the decal atlas (width 0: none). The Light struct grew a vec4 (112 bytes). The atlas draws cookie
   images as well as decal images: `DecalAtlas::update(gpu, decals, cookies, source)`, and `rect_of` finds a slot.
 - **Shader.** The mesh shader's `light_cookie(light, p, travel)` multiplies each light's colour (diffuse and
@@ -793,10 +801,13 @@ A light shines through an image (Unity's cookie): a window's frame, a torch's pa
 - **Spot lights.** The image fills the cone (or pyramid) along the light's own axes, from `spot_axes` and `spot.w`,
   with the image's up along the light's up.
 - **Directional lights.** The image repeats every `size` metres square onto the light. The size travels in `spot.x`,
-  which directional lights don't use.
-- **Point lights** ignore it.
-- **Limits.** Cookies light surfaces only, not the fog's light shafts.
-- **App.** The `light` op's arguments 18 (`cookie`) and 19 (`cookieSize`) become `LightCookie` in `world_view.rs`.
+  which directional lights don't use. `scroll` (metres a second along the light's right and up) slides it, using the frame time.
+- **Point lights.** The cookie is a cube: six faces in one image, 3 across and 2 down (+right, -right, +up, -up,
+  +forward, -forward), each seen looking out from the light; the up and down faces have the light's forward as up.
+  `cube_cookie_uv` picks the face; the cube follows the light's facing, not its roll.
+- **Fog.** Cookies tint the fog's light shafts too: `scattered()` (the volume and the local shafts) and the
+  sharp-sun march (`sharp_sun`) multiply by the cookie, which is why the colour atlas is visible to compute.
+- **App.** The `light` op's arguments 18 (`cookie`), 19 (`cookieSize`) and 21, 22 (`cookieScroll`) become `LightCookie` in `world_view.rs`.
 
 `examples/decals` has a spot light through a stained-glass window image. Test: `M11-COOKIE-01` (golden).
 Area lights ignore cookies.

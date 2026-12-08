@@ -811,7 +811,7 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   unions in the declarations). The per-field natives (`heightFogDensity`, `skyZenith`, ...) are still there.
 - **`Camera`**: `fog` (show the fog, on), `exposure` / `sceneBrightness` (EV100, read back from the GPU a frame or two late, NaN
   before: the app calls `camera::set_exposure`), `resetExposure()`, `aperture` / `shutterSpeed` / `iso` and `physicalExposure`.
-- **`Light`**: `type` takes `area` (a rectangle light) and `areaSize` (width along the object's x, then height; `docs/world-rendering.md`, "Meshes and lights"), `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`, `cookie` (a Texture the light shines through: a spot light's fills its cone, a directional light's repeats every `cookieSize` metres, default 10; not for point lights; `docs/world-rendering.md`, "Light cookies"); `Light.illuminanceAt(point, normal?)` and
+- **`Light`**: `type` takes `area` (a rectangle light) and `areaSize` (width along the object's x, then height; `docs/world-rendering.md`, "Meshes and lights"), `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`, `cookie` (a Texture the light shines through: a spot light's fills its cone, a directional light's repeats every `cookieSize` metres, default 10, and slides by `cookieScroll` (a v2, metres a second along the light's right and up); a point light's is a cube, six faces in one image, 3 across and 2 down; cookies tint the fog's light shafts too; `docs/world-rendering.md`, "Light cookies"); `Light.illuminanceAt(point, normal?)` and
   `Light.measureIlluminance(point, normal?)` (native, `crates/platypus_render_api/src/light_meter.rs`: the sum over every light, the
   shadowed form casting a physics ray to each, so `platypus_render_api` depends on `platypus_physics_api`; `measureIlluminance` is a
   `#[promise]` that resolves after the next physics step, through `Physics.afterNextStep`, as the TypeScript tier does;
@@ -820,7 +820,9 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   (`docs/world-rendering.md`, "Decals"): `texture`, `color` (multiplies the image, linear), `opacity` (0 to 1, how strongly
   it covers), `size` (width, height, depth in metres, before the object's scale) and `angleFade` (degrees, 70: how far a
   surface may turn from facing it before it fades). It projects along the object's forward (-z), so put one on a
-  surface with `Quaternion.lookRotation(-normal, up)`, as `examples/decals` does. Albedo only for now.
+  surface with `Quaternion.lookRotation(-normal, up)`, as `examples/decals` does. Also `normalMap` (a tangent-space
+  texture, by the alpha) with `normalStrength` (1), `smoothness` (-1 leaves the surface's), `paintColor` (true; off, it only
+  presses its normal and smoothness) and `priority` (higher draws over lower, and is kept past 64 decals a camera). A camera draws the decals on its own layers.
 - **`QualitySettings`** also has `autoExposure`, `volumetricFog`, `hdr`, `additionalLights`, `additionalLightShadows` (per level in
   `project.json`'s `quality.levels`; Low has no light shafts) and `softShadowQuality` `medium`. Texture streaming
   (off by default; `docs/rendering.md`, "Texture streaming") has `streamingMipmapsActive`, `streamingMipmapsMemoryBudget` (MB, 512)
