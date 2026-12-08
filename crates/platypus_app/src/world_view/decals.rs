@@ -12,7 +12,8 @@ use platypus_render::Decal;
 
 use platypus_scene::{ScriptObject, ScriptScene};
 
-/// A decal's settings: its object, image, colour (opacity in alpha) and box.
+/// A decal's settings: its object, image, colour (opacity in alpha), box, and its normal map,
+/// strength, smoothness (< 0: none), whether it paints its colour and its priority.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct DecalSpec {
     pub object: ScriptObject,
@@ -20,10 +21,16 @@ pub(crate) struct DecalSpec {
     pub color: [f32; 4],
     pub size: Vec3,
     pub angle_fade: f32,
+    pub normal_texture: Option<u32>,
+    pub normal_strength: f32,
+    pub smoothness: f32,
+    pub paint_color: bool,
+    pub priority: i32,
 }
 
 impl DecalSpec {
-    /// `decal component object texture [r g b a] opacity [sx sy sz] angleFade` (from `args[1]`).
+    /// `decal component object texture [r g b a] opacity [sx sy sz] angleFade normalMap
+    /// normalStrength smoothness paintColor priority` (from `args[1]`).
     pub(crate) fn parse(args: &[Value]) -> Result<DecalSpec, String> {
         let num = |i: usize| args.get(i).and_then(Value::as_f64);
         let list = |i: usize| -> Vec<f32> {
@@ -56,8 +63,22 @@ impl DecalSpec {
             color,
             size,
             angle_fade: num(6).unwrap_or(70.0) as f32,
+            normal_texture: num(7).map(|t| t as u32).filter(|t| *t != 0),
+            normal_strength: num(8).unwrap_or(1.0) as f32,
+            smoothness: num(9).unwrap_or(-1.0) as f32,
+            paint_color: !matches!(args.get(10), Some(Value::Bool(false))),
+            priority: num(11).unwrap_or(0.0) as i32,
         })
     }
+}
+
+/// A decal of the frame with its object's layer and place, for each camera to keep the ones on
+/// its layers (`M11-DCL-07`).
+#[derive(Clone, Debug)]
+pub(crate) struct FrameDecal {
+    pub layer: u8,
+    pub at: Vec3,
+    pub decal: Decal,
 }
 
 /// The frame's decals: each active one's box on its object (the object's matrix with the size in).
@@ -65,18 +86,27 @@ pub(crate) fn frame_decals(
     decals: &BTreeMap<u32, DecalSpec>,
     scene: &ScriptScene,
     world: impl Fn(ScriptObject) -> Option<Affine3A>,
-) -> Vec<Decal> {
+) -> Vec<FrameDecal> {
     decals
         .values()
         .filter(|d| scene.active(d.object) && d.color[3] > 0.0)
         .filter_map(|d| {
-            Some(Decal {
-                model: Mat4::from(world(d.object)?) * Mat4::from_scale(d.size),
-                color: d.color,
-                texture: d.texture,
-                angle_fade: d.angle_fade,
+            let w = world(d.object)?;
+            Some(FrameDecal {
+                layer: scene.object(d.object).map_or(0, |o| scene.scene.layer(o)),
+                at: Vec3::from(w.translation),
+                decal: Decal {
+                    model: Mat4::from(w) * Mat4::from_scale(d.size),
+                    color: d.color,
+                    texture: d.texture,
+                    angle_fade: d.angle_fade,
+                    normal_texture: d.normal_texture,
+                    normal_strength: d.normal_strength,
+                    smoothness: (d.smoothness >= 0.0).then_some(d.smoothness),
+                    paint_color: d.paint_color,
+                    priority: d.priority,
+                },
             })
         })
-        .take(platypus_render::MAX_DECALS)
         .collect()
 }

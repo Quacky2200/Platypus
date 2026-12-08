@@ -2574,8 +2574,11 @@ per-object CPU work, not the draw count, is what grows. Steps:
   its -z). Forward decals: the mesh shader loops over the frame's decals (a uniform of up to 64, `world/decals.rs`) and mixes
   each into the surface's base colour before lighting, so they are lit and shadowed; images share a 2048 atlas of 256 slots
   drawn on first use; `examples/decals` sprays paint where rays land (`M11-DCL-01..03`)
-- [ ] Decals, rest: normal and smoothness decals, per-camera layers (every camera draws the same list now), tiled culling
-  of the decal loop, atlas mips, sorting by a priority
+- [x] Decals, rest: normal and smoothness decals, per-camera layers (every camera draws the same list now), tiled culling
+  of the decal loop, atlas mips, sorting by a priority (2026-12-08: `Decal.normalMap` / `normalStrength` / `smoothness` /
+  `paintColor` / `priority`; a linear normals atlas at group 0 binding 10; both atlases with 5 mips, picked from the
+  pixel's world size; each view's own uniform of its camera's layers, top 64 by priority drawn lowest first; views with
+  tiled lights or 8+ decals get two mask words per screen tile after the light indices; `M11-DCL-04..08`)
 - [x] Rendering: light cookies (`Light.cookie`, `cookieSize`; the renderer's `LightCookie`): a spot light's image fills
   its cone along its axes, a directional light's repeats every `cookieSize` metres; images share the decal atlas; tint the
   light on surfaces (stained glass); `examples/decals` has a window light (`M11-COOKIE-01`)

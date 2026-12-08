@@ -166,12 +166,17 @@ fn index_at(i: u32) -> u32 {
 @group(0) @binding(7) var vat_atlas: texture_2d<f32>;
 
 // Decals (`decals.rs`): a box each (world to its unit cube), a colour, the image's place in the
-// atlas (width 0: none) and the way it projects (xyz) with the cosine where its angle fade ends.
+// atlas (width 0: none), the way it projects (xyz) with the cosine where its angle fade ends, the
+// normal map's place in its atlas (width 0: none), the box's x axis with the smoothness it gives
+// (< 0: none), and x the normal strength, y an atlas texel's world size, z 1 when it paints.
 struct Decal {
     to_box: mat4x4<f32>,
     color: vec4<f32>,
     rect: vec4<f32>,
     dir: vec4<f32>,
+    normal_rect: vec4<f32>,
+    axis: vec4<f32>,
+    params: vec4<f32>,
 };
 struct Decals {
     count: vec4<u32>,
@@ -179,6 +184,9 @@ struct Decals {
 };
 @group(0) @binding(8) var<uniform> decals: Decals;
 @group(0) @binding(9) var decal_atlas: texture_2d<f32>;
+@group(0) @binding(10) var decal_normals: texture_2d<f32>;
+// The atlases' last mip (`decals.rs` MIPS - 1).
+const DECAL_MIPS: f32 = 4.0;
 
 fn vat_texel(i: u32) -> vec4<f32> {
     return textureLoad(vat_atlas, vec2<i32>(i32(i % 4096u), i32(i / 4096u)), 0);
@@ -1578,30 +1586,79 @@ fn standard_surface(in: SurfaceIn, t: Texels) -> Surface {
     return s;
 }
 
-// The decals over a surface at `world` (its geometric normal `n`, facing the viewer) mixed into
-// its base colour, in order. A decal fades towards the two faces of its box it projects through,
-// and on surfaces turned away from it.
-fn with_decals(s0: Surface, world: vec3<f32>, n: vec3<f32>) -> Surface {
+// One decal over the surface: its colour into the base colour (unless it only presses a normal
+// map), its normal map into the shading normal, its smoothness, by its alpha.
+fn apply_decal(s0: Surface, d: Decal, world: vec3<f32>, n: vec3<f32>, px: f32) -> Surface {
     var s = s0;
-    for (var i = 0u; i < decals.count.x; i++) {
-        let d = decals.items[i];
-        let b = (d.to_box * vec4<f32>(world, 1.0)).xyz;
-        if (any(abs(b) > vec3<f32>(0.5))) {
-            continue;
-        }
-        let facing = dot(n, -d.dir.xyz);
-        let turned = smoothstep(d.dir.w, min(d.dir.w + 0.2, 1.0), facing);
-        let ends = 1.0 - smoothstep(0.4, 0.5, abs(b.z));
-        var c = d.color;
-        if (d.rect.z > 0.0) {
-            // x across the image, y up it.
-            let uv = d.rect.xy + vec2<f32>(b.x + 0.5, 0.5 - b.y) * d.rect.zw;
-            c *= textureSampleLevel(decal_atlas, env_samp, uv, 0.0);
-        }
-        let a = clamp(c.a * turned * ends, 0.0, 1.0);
+    let b = (d.to_box * vec4<f32>(world, 1.0)).xyz;
+    if (any(abs(b) > vec3<f32>(0.5))) {
+        return s;
+    }
+    let facing = dot(n, -d.dir.xyz);
+    let turned = smoothstep(d.dir.w, min(d.dir.w + 0.2, 1.0), facing);
+    let ends = 1.0 - smoothstep(0.4, 0.5, abs(b.z));
+    // x across the image, y up it; the mip from how many atlas texels a pixel spans.
+    let local = vec2<f32>(b.x + 0.5, 0.5 - b.y);
+    let lod = clamp(log2(max(px / max(d.params.y, 1e-6), 1.0)), 0.0, DECAL_MIPS);
+    var c = d.color;
+    if (d.rect.z > 0.0) {
+        c *= textureSampleLevel(decal_atlas, env_samp, d.rect.xy + local * d.rect.zw, lod);
+    }
+    let a = clamp(c.a * turned * ends, 0.0, 1.0);
+    if (d.params.z > 0.5) {
         s.albedo = mix(s.albedo, c.rgb, a);
         // Paint is not metal.
         s.metallic = mix(s.metallic, 0.0, a);
+    }
+    if (d.normal_rect.z > 0.0) {
+        let t = textureSampleLevel(decal_normals, env_samp, d.normal_rect.xy + local * d.normal_rect.zw, lod).xyz * 2.0 - 1.0;
+        // The image's axes on the surface: x along the box's x, y up the image.
+        let nn = s.normal;
+        let tx = normalize(d.axis.xyz - nn * dot(d.axis.xyz, nn) + vec3<f32>(1e-6, 0.0, 0.0));
+        var ty = cross(nn, tx);
+        if (dot(ty, cross(-d.dir.xyz, d.axis.xyz)) < 0.0) {
+            ty = -ty;
+        }
+        let bent = normalize(tx * t.x * d.params.x + ty * t.y * d.params.x + nn * max(t.z, 1e-3));
+        s.normal = normalize(mix(nn, bent, a));
+    }
+    if (d.axis.w >= 0.0) {
+        s.smoothness = mix(s.smoothness, d.axis.w, a);
+    }
+    return s;
+}
+
+// The decals over a surface at `world` (its geometric normal `n`, facing the viewer; `px` the
+// world size of the pixel; `pos` its position on the target) applied in order (priority order).
+// A decal fades towards the two faces of its box it projects through, and on surfaces turned away
+// from it. A tiled view tests only the decals its tile's masks name (`tiles.rs`).
+fn with_decals(s0: Surface, world: vec3<f32>, n: vec3<f32>, px: f32, pos: vec2<f32>) -> Surface {
+    var s = s0;
+    var masks = vec2<u32>(0xffffffffu, 0xffffffffu);
+    if (g.tiles.z > 0.5) {
+        let tp = (pos - g.viewport.xy) / g.tiles.x;
+        let tiles_x = u32(g.tiles.y);
+        let tiles_y = u32(g.tiles.w);
+        let tx = min(u32(max(tp.x, 0.0)), tiles_x - 1u);
+        let ty = min(u32(max(tp.y, 0.0)), tiles_y - 1u);
+        // After the offsets and the light indices (whose count is the last offset).
+        let clusters = tiles_x * tiles_y * u32(g.tiles.z);
+        let base = clusters + 1u + tile_data[clusters] + (ty * tiles_x + tx) * 2u;
+        masks = vec2<u32>(tile_data[base], tile_data[base + 1u]);
+    }
+    for (var w = 0u; w < 2u; w++) {
+        var bits = masks[w];
+        loop {
+            if (bits == 0u) {
+                break;
+            }
+            let i = w * 32u + countTrailingZeros(bits);
+            bits &= bits - 1u;
+            if (i >= decals.count.x) {
+                break;
+            }
+            s = apply_decal(s, decals.items[i], world, n, px);
+        }
     }
     return s;
 }
@@ -2006,12 +2063,14 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let m = meshes[in.instance];
     // The surface first (its maps sampled), then the discards: sampling needs uniform control flow.
     var s = surface_at(in, front);
+    // A pixel's size in the world, for the decals' mips (derivatives: before any branch).
+    let pixel_size = length(fwidth(in.world));
     if (dropped(in)) {
         discard;
     }
     // Decals on what is lit or unlit, not on glows and beams.
     if (decals.count.x > 0u && m.params.y < 0.5) {
-        s = with_decals(s, in.world, select(-1.0, 1.0, front) * normalize(in.normal));
+        s = with_decals(s, in.world, select(-1.0, 1.0, front) * normalize(in.normal), pixel_size, in.pos.xy);
     }
     let mode = m.layer.z;
     let mirror = m.params.w > 0.5;

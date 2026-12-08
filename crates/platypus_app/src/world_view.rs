@@ -2523,7 +2523,7 @@ impl WorldViews {
             && !lights
                 .iter()
                 .any(|l| l.shadows.is_some_and(|s| s.strength > 0.0));
-        // Decals: one list for every camera (the renderer draws a render's first non-empty one).
+        // Decals: each camera draws those on its layers.
         let frame_decals = decals::frame_decals(&self.decals, scene, world);
         // Fog volumes in the world: centred on their objects, stretched by their scale.
         let fog_volumes: Vec<Tagged<FogVolume>> = self
@@ -2798,7 +2798,11 @@ impl WorldViews {
                     fog: self.fog.filter(|_| camera.fog),
                     clouds: self.clouds.map(|(c, _)| c),
                     exposure_key: camera_id,
-                    decals: frame_decals.clone(),
+                    decals: frame_decals
+                        .iter()
+                        .filter(|d| shows(d.layer, d.at))
+                        .map(|d| d.decal.clone())
+                        .collect(),
                     fog_volumes: if camera.fog {
                         // The nearest ones the camera's layers show, up to the renderer's limit.
                         let mut near: Vec<FogVolume> = fog_volumes
@@ -3364,6 +3368,37 @@ mod tests {
             .apply("camera", &camera(None, Some([0.0, 6.0]), true))
             .unwrap();
         assert_eq!(seen(&views), vec![vec![-20.0, -5.0]]);
+        // M11-DCL-07: decals on the cubes of layers 0 and 5: a camera without layer 5 draws only
+        // the first (each camera its own list).
+        for (decal, object) in [(30.0, 2.0), (31.0, 4.0)] {
+            views
+                .apply(
+                    "decal",
+                    &[
+                        n(decal),
+                        n(object),
+                        Value::Null,
+                        Value::Array(vec![n(1.0), n(0.0), n(0.0), n(1.0)]),
+                        n(1.0),
+                        Value::Array(vec![n(1.0), n(1.0), n(1.0)]),
+                        n(70.0),
+                    ],
+                )
+                .unwrap();
+        }
+        let decals_seen = |views: &WorldViews| -> Vec<usize> {
+            views
+                .views(&scene, (64, 64), &[])
+                .iter()
+                .map(|v| v.decals.len())
+                .collect()
+        };
+        views.apply("camera", &camera(None, None, false)).unwrap();
+        assert_eq!(decals_seen(&views), vec![2]);
+        views
+            .apply("camera", &camera(Some(mask), None, false))
+            .unwrap();
+        assert_eq!(decals_seen(&views), vec![1]);
     }
 
     // M5-RND-27

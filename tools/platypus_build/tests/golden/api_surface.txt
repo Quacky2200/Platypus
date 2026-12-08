@@ -857,10 +857,15 @@ declare class Decal
 declare class Decal :: angleFade: number;
 declare class Decal :: color: Color;
 declare class Decal :: getComponent<T>(cls: { prototype: T }): T | undefined;
+declare class Decal :: normalMap: Texture | null;
+declare class Decal :: normalStrength: number;
 declare class Decal :: opacity: number;
+declare class Decal :: paintColor: boolean;
+declare class Decal :: priority: number;
 declare class Decal :: readonly gameObject: GameObject;
 declare class Decal :: readonly transform: Transform;
 declare class Decal :: size: Vector3;
+declare class Decal :: smoothness: number;
 declare class Decal :: static attach(object: GameObject): Decal;
 declare class Decal :: static findOn(object: GameObject): Decal;
 declare class Decal :: texture: Texture | null;

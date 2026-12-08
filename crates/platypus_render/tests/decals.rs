@@ -70,6 +70,7 @@ fn floor_decal(at: Vec3, w: f32, h: f32, color: [f32; 4], texture: Option<u32>) 
         color,
         texture,
         angle_fade: 70.0,
+        ..Default::default()
     }
 }
 
@@ -302,4 +303,101 @@ fn a_cookie_lets_light_through_its_image_only() {
     let mut sheet = cut.clone();
     sheet.extend_from_slice(&striped);
     assert_golden("M11-COOKIE-01", SIZE.0, SIZE.1 * 2, &sheet, 3);
+}
+
+/// A flat normal map tilted towards +x (linear, a normal of (0.8, 0, 0.6)).
+fn tilted_normals() -> TextureData {
+    TextureData {
+        rgba: [229u8, 128, 204, 255].repeat(16 * 16),
+        srgb: false,
+        ..halves()
+    }
+}
+
+/// Lit from straight above, so a tilted normal is darker.
+fn from_above(decals: Vec<Decal>) -> WorldView {
+    let mut v = scene(decals);
+    v.lights[0].direction = Vec3::NEG_Y;
+    v
+}
+
+fn colour_of(p: [u8; 4]) -> [f32; 3] {
+    let sum = (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])).max(1.0);
+    [
+        f32::from(p[0]) / sum,
+        f32::from(p[1]) / sum,
+        f32::from(p[2]) / sum,
+    ]
+}
+
+// M11-DCL-08
+#[test]
+fn normal_decals_bend_the_light_priorities_stack_and_many_decals_tile() {
+    let gpu = shared_gpu();
+    let mut world = WorldRenderer::new(&gpu);
+    assert!(world.set_texture(&gpu, 11, &tilted_normals()));
+    let plain = render(&mut world, &gpu, from_above(Vec::new()));
+    // A dent: only its normal map (no paint), over the floor at (1, 0, 0).
+    let dent = Decal {
+        normal_texture: Some(11),
+        paint_color: false,
+        ..floor_decal(Vec3::new(1.0, 0.0, 0.0), 1.0, 1.0, [1.0; 4], None)
+    };
+    let dented = render(&mut world, &gpu, from_above(vec![dent]));
+    let inside = Vec3::new(1.0, 0.0, 0.0);
+    let (lit, bent) = (luma(at(&plain, inside)), luma(at(&dented, inside)));
+    assert!(
+        bent < lit - 8.0,
+        "the tilted normal takes less light: {bent} vs {lit}"
+    );
+    let (a, b) = (
+        colour_of(at(&plain, inside)),
+        colour_of(at(&dented, inside)),
+    );
+    assert!(
+        a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 0.03),
+        "no paint: {a:?} vs {b:?}"
+    );
+    let outside = Vec3::new(0.2, 0.0, 0.0);
+    assert_eq!(at(&dented, outside), at(&plain, outside));
+
+    // Two overlapping decals: the higher priority on top whichever comes first in the list.
+    let red = [1.0, 0.05, 0.05, 1.0];
+    let blue = [0.05, 0.05, 1.0, 1.0];
+    let mut on_top = |list: Vec<Decal>| {
+        let p = render(&mut world, &gpu, from_above(list));
+        at(&p, Vec3::new(1.0, 0.0, -0.3))
+    };
+    let decal = |color: [f32; 4], priority: i32| Decal {
+        priority,
+        ..floor_decal(Vec3::new(1.0, 0.0, -0.3), 0.8, 0.8, color, None)
+    };
+    for list in [
+        vec![decal(red, 1), decal(blue, 0)],
+        vec![decal(blue, 0), decal(red, 1)],
+    ] {
+        let p = on_top(list);
+        assert!(p[0] > p[2] * 2, "red on top: {p:?}");
+    }
+
+    // Twenty decals (past the tiling threshold), nineteen far off: the near one still paints, and
+    // the picture matches the one decal alone (untiled).
+    let alone = render(&mut world, &gpu, from_above(vec![decal(red, 0)]));
+    let mut many: Vec<Decal> = (0..19)
+        .map(|i| floor_decal(Vec3::new(40.0 + i as f32, 0.0, -30.0), 0.5, 0.5, blue, None))
+        .collect();
+    many.push(decal(red, 0));
+    let tiled = render(&mut world, &gpu, from_above(many));
+    assert_eq!(world.decal_count(), 20);
+    for p in [
+        Vec3::new(1.0, 0.0, -0.3),
+        Vec3::new(0.2, 0.0, 0.0),
+        Vec3::new(-1.3, 0.0, -0.4),
+    ] {
+        let (x, y) = (at(&tiled, p), at(&alone, p));
+        assert!(
+            x.iter().zip(&y).all(|(a, b)| a.abs_diff(*b) <= 2),
+            "{p}: tiled {x:?} vs {y:?}"
+        );
+    }
 }

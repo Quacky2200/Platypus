@@ -718,6 +718,11 @@ fn components(
                             n(d.opacity),
                             arr(&[d.size.x, d.size.y, d.size.z]),
                             n(d.angle_fade),
+                            tex(d.normal_map),
+                            n(d.normal_strength),
+                            n(d.smoothness),
+                            Value::Bool(d.paint_color),
+                            n(d.priority),
                         ],
                     )
                 },

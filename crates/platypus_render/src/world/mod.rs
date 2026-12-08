@@ -1125,6 +1125,8 @@ mod map_flags {
 
 /// Views with at least this many lights use tiled light lists.
 const TILED_LIGHTS_MIN: usize = 8;
+/// Decals in a view past which it gets tiles for them (a pixel then tests only its tile's).
+const TILED_DECALS_MIN: usize = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -1868,6 +1870,17 @@ impl WorldRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 9,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                // The decals' normal maps (`M11-DCL-04`).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 10,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -3566,6 +3579,10 @@ impl WorldRenderer {
                     binding: 9,
                     resource: wgpu::BindingResource::TextureView(&self.decals.view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::TextureView(&self.decals.normal_view),
+                },
             ],
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -3672,6 +3689,10 @@ impl WorldRenderer {
                     wgpu::BindGroupEntry {
                         binding: 9,
                         resource: wgpu::BindingResource::TextureView(&self.decals.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: wgpu::BindingResource::TextureView(&self.decals.normal_view),
                     },
                 ],
             })
@@ -4679,20 +4700,22 @@ impl WorldRenderer {
         if size.0 == 0 || size.1 == 0 {
             return;
         }
-        let decals = views
-            .iter()
-            .find(|v| !v.decals.is_empty())
-            .map_or(&[][..], |v| &v.decals[..]);
+        // Each view's own decals (its camera's layers).
+        let decals: Vec<&[Decal]> = views.iter().map(|v| &v.decals[..]).collect();
         // Light cookies share the decals' atlas.
         let cookies: Vec<u32> = views
             .iter()
             .flat_map(|v| v.lights.iter().filter_map(|l| l.cookie.map(|c| c.texture)))
             .collect();
-        if !decals.is_empty() || !cookies.is_empty() || self.decals.count > 0 {
+        {
             let textures = &self.textures;
-            self.decals.update(gpu, decals, &cookies, &|id| {
-                textures.get(&id).map(|t| t.srgb.clone())
-            });
+            self.decals.update(
+                gpu,
+                &decals,
+                &cookies,
+                &|id| textures.get(&id).map(|t| t.srgb.clone()),
+                &|id| textures.get(&id).map(|t| t.linear.clone()),
+            );
         }
         // With post-processing, the world goes into an HDR texture first.
         let bloom = self
@@ -5442,7 +5465,11 @@ impl WorldRenderer {
             .enumerate()
             .map(|(i, view)| {
                 let slice = &lights[per_view[i].2.start as usize..per_view[i].2.end as usize];
-                if !self.tiled_lights || slice.len() < TILED_LIGHTS_MIN {
+                // Many decals tile too (`M11-DCL-06`): a pixel tests only its tile's.
+                let view_decals = self.decals.view(i).map_or(0, |d| d.len());
+                if !self.tiled_lights
+                    || (slice.len() < TILED_LIGHTS_MIN && view_decals < TILED_DECALS_MIN)
+                {
                     return None;
                 }
                 let px = viewport_px(view.viewport, size)?;
@@ -5458,13 +5485,17 @@ impl WorldRenderer {
                         }),
                     })
                     .collect();
-                Some(tiles::build(
+                let viewport = [px[0] as f32, px[1] as f32, px[2] as f32, px[3] as f32];
+                let mut t = tiles::build(
                     &items,
                     view.camera.view_proj,
                     view.camera.position,
                     view.camera.forward,
-                    [px[0] as f32, px[1] as f32, px[2] as f32, px[3] as f32],
-                ))
+                    viewport,
+                );
+                let spheres = self.decals.view(i).map_or(&[][..], |d| &d.spheres[..]);
+                t.add_decals(spheres, view.camera.view_proj, viewport);
+                Some(t)
             })
             .collect();
         frame_times::mark("tiles");
@@ -5533,12 +5564,12 @@ impl WorldRenderer {
                 buffer
             })
             .collect();
-        // Each view's offsets, then its light indices, in one buffer.
+        // Each view's offsets, then its light indices, then its decal masks, in one buffer.
         let tile_buffers: Vec<wgpu::Buffer> = tile_data
             .iter()
             .map(|t| match t {
                 Some(t) => {
-                    let words: Vec<u32> = t.offsets.iter().chain(&t.indices).copied().collect();
+                    let words = t.words();
                     let mut buffer = Self::storage::<u32>(gpu, "tile lights", words.len());
                     Self::upload(gpu, &mut buffer, "tile lights", &words);
                     buffer
@@ -5546,11 +5577,16 @@ impl WorldRenderer {
                 None => self.dummy_storage.clone(),
             })
             .collect();
+        // Each view's decals (its camera's layers), in its own uniform.
+        let decal_buffers: Vec<wgpu::Buffer> = (0..views.len())
+            .map(|i| self.decals.view_buffer(gpu, i))
+            .collect();
         frame_times::mark("globals");
         let globals_groups: Vec<wgpu::BindGroup> = light_buffers
             .iter()
             .zip(&tile_buffers)
-            .map(|(lights, tile_buffer)| {
+            .zip(&decal_buffers)
+            .map(|((lights, tile_buffer), view_decals)| {
                 gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("world globals"),
                     layout: &self.globals_layout,
@@ -5595,11 +5631,15 @@ impl WorldRenderer {
                         },
                         wgpu::BindGroupEntry {
                             binding: 8,
-                            resource: self.decals.buffer.as_entire_binding(),
+                            resource: view_decals.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 9,
                             resource: wgpu::BindingResource::TextureView(&self.decals.view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 10,
+                            resource: wgpu::BindingResource::TextureView(&self.decals.normal_view),
                         },
                     ],
                 })

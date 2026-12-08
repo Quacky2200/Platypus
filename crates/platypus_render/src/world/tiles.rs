@@ -48,6 +48,8 @@ pub struct Tiles {
     pub slices: u32,
     pub offsets: Vec<u32>,
     pub indices: Vec<u32>,
+    /// Two words per screen tile: which decals reach it (empty: none were added).
+    pub decal_masks: Vec<u32>,
 }
 
 /// What the tiling needs of a light.
@@ -188,6 +190,40 @@ pub fn build(
         slices,
         offsets,
         indices,
+        decal_masks: Vec::new(),
+    }
+}
+
+impl Tiles {
+    /// Adds the decals' masks (`M11-DCL-06`): two words per screen tile (row by row), bit `i` set
+    /// when decal `i`'s bounding sphere reaches the tile. The shader finds them after the light
+    /// indices.
+    pub fn add_decals(&mut self, spheres: &[(Vec3, f32)], view_proj: Mat4, viewport: [f32; 4]) {
+        let (tx, ty) = (self.tiles_x, self.tiles_y);
+        let mut masks = vec![0u32; (tx * ty * 2) as usize];
+        for (i, &(c, r)) in spheres.iter().enumerate().take(64) {
+            let (x0, y0, x1, y1) = tile_rect(view_proj, c, r, viewport, self.tile_px, (tx, ty))
+                .unwrap_or((0, 0, tx - 1, ty - 1));
+            if x0 > x1 || y0 > y1 {
+                continue;
+            }
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    masks[((y * tx + x) * 2 + (i as u32 / 32)) as usize] |= 1 << (i % 32);
+                }
+            }
+        }
+        self.decal_masks = masks;
+    }
+
+    /// The words the view's tile buffer holds: offsets, light indices, then decal masks.
+    pub fn words(&self) -> Vec<u32> {
+        self.offsets
+            .iter()
+            .chain(&self.indices)
+            .chain(&self.decal_masks)
+            .copied()
+            .collect()
     }
 }
 
@@ -313,5 +349,35 @@ mod tests {
         assert_eq!(slice_of(8.0) - slice_of(4.0), 2, "two slices per doubling");
         assert_eq!(grid_for([0.0, 0.0, 1280.0, 720.0]), (32, 1));
         assert_eq!(grid_for([0.0, 0.0, 3840.0, 2160.0]), (128, SLICES));
+    }
+
+    // M11-DCL-06
+    #[test]
+    fn decal_masks_mark_the_tiles_each_decal_reaches() {
+        let viewport = [0.0, 0.0, 640.0, 320.0];
+        let mut t = build_at(&[], viewport);
+        let (view_proj, _, _) = camera();
+        // A small decal at the centre, one far off to the left (off screen), and one as decal 40.
+        let mut spheres = vec![(Vec3::ZERO, 0.2), (Vec3::new(-100.0, 0.0, 0.0), 0.5)];
+        spheres.extend((2..41).map(|_| (Vec3::new(1e5, 0.0, 0.0), 0.1)));
+        spheres[40] = (Vec3::ZERO, 0.2);
+        t.add_decals(&spheres, view_proj, viewport);
+        assert_eq!(t.decal_masks.len(), (t.tiles_x * t.tiles_y * 2) as usize);
+        let mask = |x: u32, y: u32| {
+            let i = ((y * t.tiles_x + x) * 2) as usize;
+            (t.decal_masks[i], t.decal_masks[i + 1])
+        };
+        let (cx, cy) = (t.tiles_x / 2, t.tiles_y / 2);
+        assert_eq!(
+            mask(cx, cy).0 & 0b11,
+            0b01,
+            "the centre decal, not the far one"
+        );
+        assert_eq!(mask(cx, cy).1, 1 << 8, "decal 40 in the second word");
+        assert_eq!(mask(0, 0), (0, 0), "nothing in the corner");
+        assert_eq!(
+            t.words().len(),
+            t.offsets.len() + t.indices.len() + t.decal_masks.len()
+        );
     }
 }
