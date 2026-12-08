@@ -330,12 +330,24 @@ pub enum LightKind {
     /// A glowing rectangle `width` x `height` metres at `position`, facing (and shining) along
     /// `direction` from its front only, fading out at `range` (Unity's rectangle area light, lit
     /// live here as in HDRP): a window, a light panel, a screen. `right` is its width's direction.
-    /// No shadows.
+    /// Its diffuse light is the rectangle's exact form factor; shadows from a wide map at its
+    /// centre (`M11-AREA-02`).
     Area {
         width: f32,
         height: f32,
         right: Vec3,
     },
+    /// A glowing tube `length` metres long and `radius` thick along `axis` (the light's object's
+    /// x), shining all round, fading out at `range` (HDRP's tube light): a fluorescent tube, a
+    /// neon bar, a lightsaber.
+    Tube {
+        length: f32,
+        radius: f32,
+        axis: Vec3,
+    },
+    /// A glowing disc `radius` metres across at `position`, facing (and shining) along
+    /// `direction` from its front only (HDRP's disc light): a ceiling downlight, a round window.
+    Disc { radius: f32 },
 }
 
 impl LightKind {
@@ -5395,10 +5407,20 @@ impl WorldRenderer {
                             ],
                         )
                     }
+                    // Half its length and its radius (its axis goes in `direction`).
+                    LightKind::Tube { length, radius, .. } => {
+                        (4.0, [length.max(0.0) / 2.0, radius.max(1e-3), 0.0, 0.0])
+                    }
+                    LightKind::Disc { radius } => (5.0, [radius.max(1e-3), 0.0, 0.0, 0.0]),
+                };
+                // A tube's axis where the others keep their facing.
+                let dir = match l.kind {
+                    LightKind::Tube { axis, .. } => axis.normalize_or(Vec3::X),
+                    _ => l.direction,
                 };
                 GpuLight {
                     position: [l.position.x, l.position.y, l.position.z, kind],
-                    direction: [l.direction.x, l.direction.y, l.direction.z, l.range],
+                    direction: [dir.x, dir.y, dir.z, l.range],
                     color: [l.color[0], l.color[1], l.color[2], l.volumetric.max(0.0)],
                     spot,
                     mask: [l.culling_mask, 0, 0, 0],

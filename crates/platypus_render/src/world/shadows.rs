@@ -107,8 +107,6 @@ pub(crate) fn plan(camera: &WorldCamera, lights: &[Light], s: PlanSettings) -> S
         .iter()
         .filter(casting)
         .filter(|l| l.kind != LightKind::Directional)
-        // Area lights cast no shadows.
-        .filter(|l| !matches!(l.kind, LightKind::Area { .. }))
         .filter(|_| s.local_lights)
         .filter(|l| frustum.sphere(l.position, l.range))
         // Past its shadow distance (its lit sphere too) it casts none.
@@ -134,6 +132,13 @@ pub(crate) fn plan(camera: &WorldCamera, lights: &[Light], s: PlanSettings) -> S
                 // has a map under it.
                 let fov = (l.kind.bounding_degrees() * 1.1 + 2.0).clamp(2.0, 170.0);
                 (vec![(dir, up)], fov)
+            }
+            // A rectangle or disc shines into its front half: one wide map from its centre
+            // (`M11-AREA-02`; the far edge of the half beyond 150 degrees is left unshadowed).
+            LightKind::Area { .. } | LightKind::Disc { .. } => {
+                let dir = l.direction.normalize_or(Vec3::NEG_Z);
+                let up = if dir.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
+                (vec![(dir, up)], 150.0)
             }
             _ => ((0..6).map(environment::face_camera).collect(), 90.0),
         };

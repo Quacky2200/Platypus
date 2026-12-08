@@ -19,9 +19,9 @@ pub const COMPONENTS: &[Component] = &[
             Field {
                 ts: r#"type"#,
                 rs: r#"r#type"#,
-                ty: r#"enum:directional|point|spot|area"#,
+                ty: r#"enum:directional|point|spot|area|tube|disc"#,
                 default: Dv::Str(r#"directional"#),
-                doc: r#"`directional`, `point`, `spot` or `area` (a glowing rectangle `areaSize` across, shining from its front; no shadows)."#,
+                doc: r#"`directional`, `point`, `spot`, `area` (a glowing rectangle `areaSize` across, shining from its front), `tube` (a glowing tube along its object's x: `areaSize` is its length and radius) or `disc` (a glowing disc `areaSize.x` across, shining from its front)."#,
             },
             Field {
                 ts: r#"color"#,

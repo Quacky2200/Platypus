@@ -1703,6 +1703,21 @@ impl WorldViews {
                             right: Vec3::X,
                         }
                     }
+                    // `areaSize` is a tube's length and radius, a disc's diameter (`M11-AREA-03`).
+                    Some("tube") => {
+                        let [length, radius] = nums::<2>(args.get(20)).unwrap_or([1.0, 0.05]);
+                        LightKind::Tube {
+                            length: length.abs(),
+                            radius: radius.abs().max(1e-3),
+                            axis: Vec3::X,
+                        }
+                    }
+                    Some("disc") => {
+                        let [diameter, _] = nums::<2>(args.get(20)).unwrap_or([1.0, 1.0]);
+                        LightKind::Disc {
+                            radius: (diameter.abs() / 2.0).max(1e-3),
+                        }
+                    }
                     other => return Err(format!("unknown light type {other:?}")),
                 };
                 let [r, g, b] = nums::<3>(args.get(3)).unwrap_or([1.0; 3]);
@@ -2505,6 +2520,12 @@ impl WorldViews {
                             width,
                             height,
                             right: rotation * Vec3::X,
+                        },
+                        // A tube lies along its object's x.
+                        LightKind::Tube { length, radius, .. } => LightKind::Tube {
+                            length,
+                            radius,
+                            axis: rotation * Vec3::X,
                         },
                         kind => kind,
                     },

@@ -126,3 +126,117 @@ fn an_area_light_lights_along_its_length_and_only_in_front() {
     );
     assert_golden("M11-AREA-01", SIZE.0, SIZE.1, &lit, 3);
 }
+
+// M11-AREA-02
+//
+// An area light casts shadows: with a block on the floor beside the panel's middle, the floor
+// just behind the block (away from the light) is darker with shadows on than without.
+#[test]
+fn an_area_light_casts_a_shadow() {
+    let gpu = shared_gpu();
+    let mut world = WorldRenderer::new(&gpu);
+    let with_block = |shadows: bool| {
+        let mut v = scene(Some(Light {
+            shadows: shadows.then(|| platypus_render::Shadows {
+                soft: true,
+                strength: 1.0,
+                ..Default::default()
+            }),
+            position: Vec3::new(0.0, 2.0, 0.0),
+            ..panel()
+        }));
+        v.meshes.push(MeshInstance {
+            mesh: primitive_id("cube").unwrap(),
+            model: Mat4::from_translation(Vec3::new(0.0, 0.4, 0.9))
+                * Mat4::from_scale(Vec3::new(1.0, 0.8, 0.3)),
+            color: [0.5, 0.5, 0.5, 1.0],
+            cast_shadows: true,
+            ..Default::default()
+        });
+        v
+    };
+    let open = render(&mut world, &gpu, with_block(false));
+    let shaded = render(&mut world, &gpu, with_block(true));
+    let behind = Vec3::new(0.0, 0.0, 1.5);
+    let (o, s) = (luma_at(&open, behind), luma_at(&shaded, behind));
+    assert!(s < o - 15.0, "in the block's shadow: {s} vs {o}");
+    let beside = Vec3::new(1.4, 0.0, -0.6);
+    assert!(
+        (luma_at(&open, beside) - luma_at(&shaded, beside)).abs() < 4.0,
+        "the open floor as it was"
+    );
+}
+
+// M11-AREA-03
+//
+// A tube light lights the floor all along its length and on both sides (all round); a disc light
+// lights a round pool under it and nothing above its plane.
+#[test]
+fn tube_and_disc_lights_light_their_shapes() {
+    let gpu = shared_gpu();
+    let mut world = WorldRenderer::new(&gpu);
+    let dark = render(&mut world, &gpu, scene(None));
+    let tube = render(
+        &mut world,
+        &gpu,
+        scene(Some(Light {
+            kind: LightKind::Tube {
+                length: 3.0,
+                radius: 0.05,
+                axis: Vec3::X,
+            },
+            position: Vec3::new(0.0, 1.0, 0.0),
+            ..panel()
+        })),
+    );
+    let base = luma_at(&dark, Vec3::ZERO);
+    let (middle, end) = (
+        luma_at(&tube, Vec3::ZERO),
+        luma_at(&tube, Vec3::new(1.4, 0.0, 0.0)),
+    );
+    let side = luma_at(&tube, Vec3::new(0.0, 0.0, 1.4));
+    assert!(middle > base + 40.0, "lit under it: {middle}");
+    assert!(
+        end > side + 10.0,
+        "along it more than across: {end} vs {side}"
+    );
+    // All round: which way its object faces changes nothing (a panel's facing would).
+    let flipped = render(
+        &mut world,
+        &gpu,
+        scene(Some(Light {
+            kind: LightKind::Tube {
+                length: 3.0,
+                radius: 0.05,
+                axis: Vec3::X,
+            },
+            position: Vec3::new(0.0, 1.0, 0.0),
+            direction: Vec3::Y,
+            ..panel()
+        })),
+    );
+    assert!(
+        tube.iter().zip(&flipped).all(|(a, b)| a.abs_diff(*b) <= 1),
+        "a tube shines all round"
+    );
+    let top = Vec3::new(2.5, 2.7, 0.0);
+    let disc = render(
+        &mut world,
+        &gpu,
+        scene(Some(Light {
+            kind: LightKind::Disc { radius: 0.4 },
+            ..panel()
+        })),
+    );
+    let (under, x_off, z_off) = (
+        luma_at(&disc, Vec3::ZERO),
+        luma_at(&disc, Vec3::new(1.2, 0.0, 0.0)),
+        luma_at(&disc, Vec3::new(0.0, 0.0, 1.2)),
+    );
+    assert!(under > base + 30.0, "lit under it: {under}");
+    assert!((x_off - z_off).abs() < 8.0, "round: {x_off} vs {z_off}");
+    assert!(
+        (luma_at(&disc, top) - luma_at(&dark, top)).abs() < 3.0,
+        "nothing above its plane"
+    );
+}

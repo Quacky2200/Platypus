@@ -626,9 +626,77 @@ fn area_light(light: Light, x: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness:
     let to = p - x;
     let dist2 = max(dot(to, to), 1e-8);
     let l = to * inverseSqrt(dist2);
-    let area = 4.0 * half.x * half.y;
-    let facing = max(dot(-l, d), 0.0);
-    return vec4<f32>(l, facing * area / (area + dist2));
+    // How much of the rectangle the point sees (`M11-AREA-01`): its exact form factor (times
+    // pi, the edge integral LTC's diffuse case uses), from the four corners, so a big panel close
+    // by lights softly and a far one as a point would; as the strength that light's direction
+    // gives it.
+    var sum = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let s0 = vec2<f32>(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i < 2));
+        let j = (i + 1) % 4;
+        let s1 = vec2<f32>(select(-1.0, 1.0, j == 0 || j == 3), select(-1.0, 1.0, j < 2));
+        let a = normalize(c + right * half.x * s0.x + up * half.y * s0.y - x);
+        let b = normalize(c + right * half.x * s1.x + up * half.y * s1.y - x);
+        let cr = cross(a, b);
+        let len = length(cr);
+        if (len > 1e-6) {
+            sum += acos(clamp(dot(a, b), -1.0, 1.0)) * dot(cr / len, n);
+        }
+    }
+    let seen = select(0.0, abs(sum) * 0.5, dot(n, c - x) > 0.0);
+    return vec4<f32>(l, seen / max(dot(n, l), 0.1));
+}
+
+// A tube light (kind 4: `spot.x` half its length, `spot.y` its radius, its axis in `direction`)
+// as seen from `x`: lit from the nearest point of its axis for diffuse light, and from the point
+// of the axis nearest the mirror ray for the highlight (Karis's representative point), mixed by
+// smoothness; as strong as a point light on the tube's surface there (`M11-AREA-03`).
+fn tube_light(light: Light, x: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32) -> vec4<f32> {
+    let axis = normalize(light.direction.xyz);
+    let half_len = max(light.spot.x, 0.0);
+    let p0 = light.position.xyz - axis * half_len;
+    let seg = axis * (2.0 * half_len);
+    let pd = p0 + axis * clamp(dot(x - p0, axis), 0.0, 2.0 * half_len);
+    let r = reflect(-v, n);
+    let l0 = p0 - x;
+    let rl = dot(r, seg);
+    let t = clamp((dot(r, l0) * rl - dot(l0, seg)) / max(dot(seg, seg) - rl * rl, 1e-6), 0.0, 1.0);
+    let ps = p0 + seg * t;
+    let p = mix(pd, ps, clamp(1.0 - roughness, 0.0, 1.0));
+    let to = p - x;
+    let dist = max(length(to), 1e-4);
+    let surface = max(dist - light.spot.y, 1e-3);
+    return vec4<f32>(to / dist, 1.0 / (1.0 + surface * surface));
+}
+
+// A disc light (kind 5: `spot.x` its radius), front only, as `area_light` lights a rectangle:
+// diffuse from the disc's point nearest `x`, the highlight from where the mirror ray meets it,
+// as strongly as its area allows (`M11-AREA-03`).
+fn disc_light(light: Light, x: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32) -> vec4<f32> {
+    let d = normalize(light.direction.xyz);
+    let c = light.position.xyz;
+    if (dot(x - c, d) <= 0.0) {
+        return vec4<f32>(0.0, 1.0, 0.0, 0.0);
+    }
+    let radius = max(light.spot.x, 1e-3);
+    let onto = (x - c) - d * dot(x - c, d);
+    let on_it = c + onto * min(1.0, radius / max(length(onto), 1e-6));
+    var spec = on_it;
+    let r = reflect(-v, n);
+    let towards = dot(r, d);
+    if (towards < -1e-4) {
+        let t = dot(c - x, d) / towards;
+        if (t > 0.0) {
+            let h = x + r * t - c;
+            spec = c + h * min(1.0, radius / max(length(h), 1e-6));
+        }
+    }
+    let p = mix(on_it, spec, clamp(1.0 - roughness, 0.0, 1.0));
+    let to = p - x;
+    let dist2 = max(dot(to, to), 1e-8);
+    let l = to * inverseSqrt(dist2);
+    let area = 3.14159265 * radius * radius;
+    return vec4<f32>(l, max(dot(-l, d), 0.0) * area / (area + dist2));
 }
 
 // The cosine of a cone round a spot light (a pyramid's corners).
@@ -657,8 +725,10 @@ fn scattered(light: Light, x: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
         let fade = 1.0 - r * r * r * r;
         strength *= fade * fade / (1.0 + d * d);
         if (light.position.w > 2.5) {
-            // A rectangle lights the fog in front of it, as a point at its centre.
-            strength *= select(0.0, 1.0, dot(travel, normalize(light.direction.xyz)) > 0.0);
+            // A rectangle or disc lights the fog in front of it, as a point at its centre (a tube
+            // all round).
+            let front_only = light.position.w < 3.5 || light.position.w > 4.5;
+            strength *= select(1.0, select(0.0, 1.0, dot(travel, normalize(light.direction.xyz)) > 0.0), front_only);
         } else if (light.position.w > 1.5) {
             strength *= spot_falloff(light, travel);
         }
@@ -2066,7 +2136,8 @@ fn sun_shadow(light: Light, world: vec3<f32>, n: vec3<f32>, r: i32) -> f32 {
 fn local_shadow(light: Light, world: vec3<f32>, n: vec3<f32>, r: i32) -> f32 {
     var index = i32(light.shadow.x);
     let to = world - light.position.xyz;
-    if (light.position.w < 1.5) {
+    // Point and tube lights have six faces; spots, rectangles and discs one.
+    if (light.position.w < 1.5 || (light.position.w > 3.5 && light.position.w < 4.5)) {
         // Faces in order +x, -x, +y, -y, +z, -z.
         let a = abs(to);
         if (a.x >= a.y && a.x >= a.z) {
@@ -2215,8 +2286,16 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
             let fade = 1.0 - x * x * x * x;
             strength = fade * fade / (1.0 + d * d);
             if (light.position.w > 2.5) {
-                // A rectangle: lit from a point on it, and as strongly as its size allows.
-                let a = area_light(light, in.world, n, v, roughness);
+                // A rectangle, tube or disc: lit from a point on it, and as strongly as its size
+                // allows.
+                var a: vec4<f32>;
+                if (light.position.w < 3.5) {
+                    a = area_light(light, in.world, n, v, roughness);
+                } else if (light.position.w < 4.5) {
+                    a = tube_light(light, in.world, n, v, roughness);
+                } else {
+                    a = disc_light(light, in.world, n, v, roughness);
+                }
                 l = a.xyz;
                 strength = fade * fade * a.w;
             } else if (light.position.w > 1.5) {

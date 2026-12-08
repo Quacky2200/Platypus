@@ -2621,8 +2621,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Rendering: area lights (`LightKind::Area`, `Light.type = "area"` with `areaSize`): a rectangle lighting from its
   front by the representative-point method (diffuse from its nearest point, the highlight from where the mirror ray meets
   it, so glossy floors show its shape), `area / (area + d²)`; no shadows, bakes as a point (`M11-AREA-01`)
-- [ ] Rendering, rest: area light shadows and soft LTC shading, tube and disc lights; grass on painted masks; AO that darkens only the ambient light (it darkens the whole picture now), at half
-  resolution
+- [x] Rendering, rest: area light shadows and soft LTC shading, tube and disc lights; grass on painted masks; AO that darkens only the ambient light (it darkens the whole picture now), at half
+  resolution (2026-12-08: area lights cast shadows (a 150 degree map from the centre; tubes a cube); a rectangle's
+  diffuse is its exact polygon form factor, LTC's diffuse case (LTC's specular lookup tables need texture slots group 1
+  hasn't got: highlights stay Karis's representative point); `Light.type` `tube` / `disc`; `Terrain.grassMask`;
+  `ambientOcclusion`'s `ambient_only` (default on) works it out at half resolution from a depth pass of its own and
+  darkens only ambient light and reflections (binding 10, freed by merging the decal atlases into one array).
+  `M11-AREA-01..03`, `M11-AO-02`, `M11-GRS-02`)
 - [x] Tweening (`platypus_engine_api/src/tween.rs`, `Tween.move` / `moveLocal` / `rotate` / `rotateLocal` / `scale` /
   `value`; `delay`, `ease` (18 curves), `loops(n, restart|yoyo)`, `unscaled`, `onComplete`, `pause` / `play` / `kill`,
   `killAll`, `evaluate`): from the value found when the delay ends, run each frame in `time::advance` before `onUpdate`;

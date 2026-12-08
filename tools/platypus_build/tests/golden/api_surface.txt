@@ -1160,7 +1160,7 @@ declare class Light :: cullingMask: number;
 declare class Light :: get bakeMode(): "realtime" | "baked";
 declare class Light :: get shadows(): "none" | "hard" | "soft";
 declare class Light :: get spotShape(): "cone" | "pyramid";
-declare class Light :: get type(): "directional" | "point" | "spot" | "area";
+declare class Light :: get type(): "directional" | "point" | "spot" | "area" | "tube" | "disc";
 declare class Light :: getComponent<T>(cls: { prototype: T }): T | undefined;
 declare class Light :: haloSize: number;
 declare class Light :: innerSpotAngle: number;
