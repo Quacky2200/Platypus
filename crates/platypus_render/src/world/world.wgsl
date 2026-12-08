@@ -2242,8 +2242,12 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let env_brdf = env_brdf_approx(f0, roughness, ndv);
     var reflected: vec3<f32>;
     if (mirror) {
-        // The reflection was rendered flipped left to right within this viewport.
-        let px = vec2<f32>(g.viewport.x * 2.0 + g.viewport.z - in.pos.x, in.pos.y);
+        // The reflection was rendered flipped left to right within this viewport; bumps (a
+        // normal map, water's waves) bend it by how far the shading normal leans off the surface's
+        // own (`M11-WAT-03`).
+        let lean = n - normalize(in.normal) * dot(n, normalize(in.normal));
+        let bend = vec2<f32>(-lean.x, lean.z) * 0.05 * g.viewport.zw;
+        let px = vec2<f32>(g.viewport.x * 2.0 + g.viewport.z - in.pos.x, in.pos.y) + bend;
         reflected = textureSampleLevel(reflection_tex, samp, px / g.flags.yz, 0.0).rgb;
     } else {
         reflected = environment(reflect(-v, n), roughness, m, in.world);

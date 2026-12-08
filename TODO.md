@@ -2592,7 +2592,14 @@ per-object CPU work, not the draw count, is what grows. Steps:
   TypeScript in `platypus_render_api/src/water_facade.ts` over a grid mesh and the engine's first built-in shader,
   `builtin:water` (`world/builtin/water.wgsl`, `shader::builtin`): four Gerstner waves, fresnel colour, foam on crests,
   see-through); `examples/water` (buoys and a crate riding a calm sea, a breeze, a storm) (`M11-WAT-01`)
-- [ ] Water, rest: refraction and depth colour (the scene behind it), shore foam, planar reflections tied in, under-water fog
+- [x] Water, rest: refraction and depth colour (the scene behind it), shore foam, planar reflections tied in, under-water fog
+  (2026-12-08: a see-through material whose custom shader names a texture `scene` makes the world pass two, with a grab
+  of the opaque scene between (`scene_grab.rs`: HDR colour + distance from the camera in `Rgba16Float`, multisampled
+  depth read too), bound to that texture slot (no new binding: group 1 is at the 16-texture limit); `builtin:water`
+  refracts it by the waves, fades it into the deep colour by the water crossed (`optics`, `Water.setOptics`) and foams
+  at the shore; `Water.useReflections` puts a `Mirror` on the water and every mirror's lookup now bends with the
+  shading normal; `Water.setUnderwaterFog` is a `FogVolume` box under the surface. `M11-WAT-02`; the mirror bend has
+  no pixel test)
 - [x] Rendering: terrain (`Terrain.create(width, length, resolution)`, `setHeights(fn)` / `setHeight` + `rebuild`,
   `heightAt` on the mesh's own triangles, `setLayers` / `setLevels`, `Terrain.noise` / `fractal`; TypeScript in
   `terrain_facade.ts`: a mesh and a `MeshCollider` from the heights, the built-in shader `builtin:terrain` colouring sand,

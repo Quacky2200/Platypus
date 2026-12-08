@@ -28,6 +28,7 @@ pub mod mesh_lod;
 pub mod pipeline;
 pub mod pipeline_cache;
 mod post;
+mod scene_grab;
 pub mod shader;
 pub mod shader_graph;
 mod shadows;
@@ -1358,6 +1359,8 @@ struct MeshBuffers {
 struct CustomShader {
     module: wgpu::ShaderModule,
     shadows: shader::ShadowPipelines,
+    /// The texture slot it reads the scene behind it through (a texture named `scene`).
+    scene_slot: Option<usize>,
 }
 
 /// A material drawn with a custom shader: which one, and its values' uniform.
@@ -1614,6 +1617,10 @@ pub struct WorldRenderer {
     /// Each bake's box over every frame and the meshes grown to hold it (a bake loaded from a
     /// file learns its meshes as renderers play it).
     vat_meshes: HashMap<u32, vertex_animation::VatMeshes>,
+    /// The scene behind see-through surfaces whose shaders read it (`scene_grab.rs`), and this
+    /// frame's grab texture when one is made.
+    scene_grab: scene_grab::SceneGrab,
+    scene_view: Option<wgpu::TextureView>,
     /// The frame's decals and the atlas of their images (`decals.rs`).
     decals: decals::DecalAtlas,
     /// The sun's cascades and the spot / point lights' maps.
@@ -2099,6 +2106,8 @@ impl WorldRenderer {
             skinning_by_hand: false,
             vat_atlas: vertex_animation::VertexAtlas::new(gpu),
             vat_meshes: HashMap::new(),
+            scene_grab: scene_grab::SceneGrab::new(gpu),
+            scene_view: None,
             decals: decals::DecalAtlas::new(gpu),
             sun_shadows: ShadowArray::new(gpu, "sun shadows", 1, 1),
             local_shadows: ShadowArray::new(gpu, "light shadows", 1, 1),
@@ -2425,7 +2434,18 @@ impl WorldRenderer {
             true,
             self.pipeline_cache.as_ref(),
         );
-        self.shaders.insert(id, CustomShader { module, shadows });
+        // A texture named `scene` reads what is behind the surface (`scene_grab.rs`).
+        let scene_slot = shader::texture_names(source)
+            .iter()
+            .position(|n| n.as_deref() == Some("scene"));
+        self.shaders.insert(
+            id,
+            CustomShader {
+                module,
+                shadows,
+                scene_slot,
+            },
+        );
         self.pipelines.retain(|k, _| k.0 != id);
         // Built now for the targets drawn to so far, not when it first shows.
         let targets: Vec<(wgpu::TextureFormat, u32)> = self
@@ -2663,6 +2683,12 @@ impl WorldRenderer {
 
     /// The shader a material key draws with (0: the standard one, also for a material whose
     /// shader isn't set).
+    /// The texture slot through which custom material `custom`'s shader reads the scene behind.
+    fn scene_slot(&self, custom: u32) -> Option<usize> {
+        let m = self.custom_materials.get(&custom)?;
+        self.shaders.get(&m.shader)?.scene_slot
+    }
+
     fn shader_of(&self, key: &MaterialKey) -> u32 {
         match self.custom_materials.get(&key.custom) {
             Some(m) if self.shaders.contains_key(&m.shader) => m.shader,
@@ -4641,14 +4667,21 @@ impl WorldRenderer {
             binding: 8,
             resource: properties.as_entire_binding(),
         });
-        // The custom shader's own textures (white where none is set).
+        // The custom shader's own textures (white where none is set), the scene behind in the slot
+        // its shader names `scene` (this frame's grab, or an empty one).
+        let scene_slot = self.scene_slot(key.custom);
         for (slot, binding) in shader::TEXTURE_BINDINGS.iter().enumerate() {
             let t = custom
                 .and_then(|c| c.textures[slot])
                 .map(WorldTexture::Asset);
+            let v = if scene_slot == Some(slot) {
+                self.scene_view.as_ref().unwrap_or(&self.scene_grab.empty)
+            } else {
+                view(t, false)
+            };
             entries.push(wgpu::BindGroupEntry {
                 binding: *binding,
-                resource: wgpu::BindingResource::TextureView(view(t, false)),
+                resource: wgpu::BindingResource::TextureView(v),
             });
         }
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -4753,8 +4786,22 @@ impl WorldRenderer {
         // Whether any pass reads depth, which the world pass then keeps.
         let keep_depth = occluding
             || (chain || hdr_chain) && views.iter().any(|v| v.post.iter().any(|e| e.shader.depth));
+        // See-through materials reading the scene behind them: the world pass stops after the
+        // opaque things for a grab of it (`scene_grab.rs`), drawn from the HDR picture.
+        let wants_scene = final_pass
+            && views.iter().any(|v| {
+                v.all_meshes()
+                    .any(|m| m.blended() && self.scene_slot(m.material).is_some())
+            });
+        let keep_depth = keep_depth || wants_scene;
         let post = final_pass
-            && (bloom.is_some() || fxaa || fading || chain || hdr_chain || !grading.is_identity());
+            && (wants_scene
+                || bloom.is_some()
+                || fxaa
+                || fading
+                || chain
+                || hdr_chain
+                || !grading.is_identity());
         let hdr = post.then(|| {
             self.bloom_pass
                 .get_or_insert_with(|| bloom::BloomPass::new(gpu))
@@ -5651,6 +5698,8 @@ impl WorldRenderer {
                 })
             })
             .collect();
+        // This frame's grab of the scene behind, for the materials that read it.
+        self.scene_view = wants_scene.then(|| self.scene_grab.target(gpu, size));
         // Material bind groups: those of kept textures only are reused across frames;
         // ones with the frame's textures (panels, reflections) are made each time.
         let quality = (self.anisotropic, self.texture_mip_limit);
@@ -5682,7 +5731,8 @@ impl WorldRenderer {
         }
         let mut frame_groups: HashMap<MaterialKey, wgpu::BindGroup> = HashMap::new();
         for key in keys {
-            let per_frame = key.per_frame();
+            // Materials reading the scene behind bind this frame's grab.
+            let per_frame = key.per_frame() || self.scene_slot(key.custom).is_some();
             if !per_frame && self.material_groups.contains_key(&key) {
                 continue;
             }
@@ -5849,7 +5899,32 @@ impl WorldRenderer {
                     })
             })
             .collect();
-        {
+        // With a grab of the scene behind (`scene_grab.rs`) the world pass is two: the opaque
+        // things, then (after the grab) the see-through ones and the gizmo lines.
+        let phases = if self.scene_view.is_some() { 2 } else { 1 };
+        let grab_views: Vec<scene_grab::GrabView> = views
+            .iter()
+            .map(|v| scene_grab::GrabView {
+                view_proj: v.camera.view_proj,
+                camera: v.camera.position,
+                viewport: viewport_px(v.viewport, size).unwrap_or([0; 4]),
+            })
+            .collect();
+        for phase in 0..phases {
+            let (first, last) = (phase == 0, phase + 1 == phases);
+            if !first && let Some(into) = &self.scene_view {
+                self.scene_grab.encode(
+                    gpu,
+                    &mut encoder,
+                    &scene_grab::GrabFrame {
+                        into,
+                        color: color_view,
+                        depth: &depth,
+                        samples,
+                        views: &grab_views,
+                    },
+                );
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
                 // With MSAA, draw into the multisampled target and resolve into the colour one.
@@ -5858,8 +5933,13 @@ impl WorldRenderer {
                     depth_slice: None,
                     resolve_target: msaa.as_ref().map(|_| color_view),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: if msaa.is_some() {
+                        load: if first {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        // The multisampled picture goes on into the second pass.
+                        store: if msaa.is_some() && last {
                             wgpu::StoreOp::Discard
                         } else {
                             wgpu::StoreOp::Store
@@ -5869,7 +5949,11 @@ impl WorldRenderer {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: if first {
+                            wgpu::LoadOp::Clear(1.0)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
                         store: if keep_depth {
                             wgpu::StoreOp::Store
                         } else {
@@ -5901,8 +5985,10 @@ impl WorldRenderer {
                     volume_groups[i].as_ref().unwrap_or(self.volume.empty()),
                     &[],
                 );
-                pass.set_pipeline(&pipelines.fill);
-                pass.draw(0..3, 0..1);
+                if first {
+                    pass.set_pipeline(&pipelines.fill);
+                    pass.draw(0..3, 0..1);
+                }
 
                 let prepass = self.depth_prepass;
                 let draw = |pass: &mut wgpu::RenderPass<'_>, run: &Run, blend: bool| {
@@ -5970,129 +6056,145 @@ impl WorldRenderer {
                         None => {}
                     }
                 };
-                if prepass {
-                    for run in opaque.iter().filter(|r| !r.skinned && !r.glow) {
-                        let Some(mesh) = run.mesh.and_then(|m| self.meshes.get(&m)) else {
-                            continue;
+                if first {
+                    if prepass {
+                        for run in opaque.iter().filter(|r| !r.skinned && !r.glow) {
+                            let Some(mesh) = run.mesh.and_then(|m| self.meshes.get(&m)) else {
+                                continue;
+                            };
+                            pass.set_bind_group(1, group_for(&run.material), &[]);
+                            let p = pipelines_for(&run.material);
+                            let d = usize::from(run.double_sided);
+                            let compact = run.vertices.and_then(|first| {
+                                Some((self.skinning.as_ref()?.streams(first), p.compact.as_ref()?))
+                            });
+                            match compact {
+                                Some(((positions, shading), c)) => {
+                                    pass.set_pipeline(&c.depth[d]);
+                                    pass.set_vertex_buffer(0, positions);
+                                    pass.set_vertex_buffer(1, shading);
+                                }
+                                None => {
+                                    pass.set_pipeline(&p.mesh_depth[d]);
+                                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                                }
+                            }
+                            pass.set_index_buffer(
+                                mesh.indices.slice(..),
+                                wgpu::IndexFormat::Uint32,
+                            );
+                            pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
+                        }
+                    }
+                    // The GPU-culled batches: one indirect draw per level each, its instances what
+                    // the cull pass found in view at that level (`gpu_cull.rs`).
+                    let batches: Vec<(usize, &shared_cache::Batch, &MeshBuffers)> =
+                        match (first_slots[i], &self.gpu_cull) {
+                            (Some(_), Some(_)) => self
+                                .shared_cache
+                                .batches
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(b, batch)| {
+                                    Some((b, batch, self.meshes.get(&batch.key.0)?))
+                                })
+                                .collect(),
+                            _ => Vec::new(),
                         };
-                        pass.set_bind_group(1, group_for(&run.material), &[]);
-                        let p = pipelines_for(&run.material);
-                        let d = usize::from(run.double_sided);
-                        let compact = run.vertices.and_then(|first| {
-                            Some((self.skinning.as_ref()?.streams(first), p.compact.as_ref()?))
-                        });
-                        match compact {
-                            Some(((positions, shading), c)) => {
-                                pass.set_pipeline(&c.depth[d]);
-                                pass.set_vertex_buffer(0, positions);
-                                pass.set_vertex_buffer(1, shading);
-                            }
-                            None => {
-                                pass.set_pipeline(&p.mesh_depth[d]);
-                                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                            }
-                        }
-                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(mesh.range(run.lod), 0, run.range.clone());
-                    }
-                }
-                // The GPU-culled batches: one indirect draw per level each, its instances what
-                // the cull pass found in view at that level (`gpu_cull.rs`).
-                let batches: Vec<(usize, &shared_cache::Batch, &MeshBuffers)> =
-                    match (first_slots[i], &self.gpu_cull) {
-                        (Some(_), Some(_)) => self
-                            .shared_cache
-                            .batches
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(b, batch)| {
-                                Some((b, batch, self.meshes.get(&batch.key.0)?))
-                            })
-                            .collect(),
-                        _ => Vec::new(),
+                    let indirect = self.gpu_cull.as_ref().map(|c| &c.indirect);
+                    let args_at = |b: usize, l: u32| {
+                        u64::from(first_slots[i].unwrap_or(0) + layout.slot(b, l))
+                            * gpu_cull::ARGS_SIZE
                     };
-                let indirect = self.gpu_cull.as_ref().map(|c| &c.indirect);
-                let args_at = |b: usize, l: u32| {
-                    u64::from(first_slots[i].unwrap_or(0) + layout.slot(b, l)) * gpu_cull::ARGS_SIZE
-                };
-                if let (Some(indirect), true) = (indirect, prepass) {
-                    for &(b, batch, mesh) in &batches {
-                        let double = batch.key.2;
-                        pass.set_bind_group(1, group_for(&batch.key.1), &[]);
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.set_pipeline(
-                            &pipelines_for(&batch.key.1).mesh_depth[usize::from(double)],
-                        );
-                        for l in 0..layout.levels(b) {
-                            pass.draw_indexed_indirect(indirect, args_at(b, l));
+                    if let (Some(indirect), true) = (indirect, prepass) {
+                        for &(b, batch, mesh) in &batches {
+                            let double = batch.key.2;
+                            pass.set_bind_group(1, group_for(&batch.key.1), &[]);
+                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                            pass.set_index_buffer(
+                                mesh.indices.slice(..),
+                                wgpu::IndexFormat::Uint32,
+                            );
+                            pass.set_pipeline(
+                                &pipelines_for(&batch.key.1).mesh_depth[usize::from(double)],
+                            );
+                            for l in 0..layout.levels(b) {
+                                pass.draw_indexed_indirect(indirect, args_at(b, l));
+                            }
                         }
                     }
-                }
-                for run in opaque {
-                    draw(&mut pass, run, false);
-                }
-                if let Some(indirect) = indirect {
-                    pass.set_bind_group(2, &shadow_group, &[]);
-                    for &(b, batch, mesh) in &batches {
-                        let double = usize::from(batch.key.2);
-                        let pipelines = pipelines_for(&batch.key.1);
-                        pass.set_bind_group(1, group_for(&batch.key.1), &[]);
-                        pass.set_pipeline(if prepass {
-                            &pipelines.mesh_after[double]
-                        } else if double == 1 {
-                            &pipelines.mesh_double
+                    for run in opaque {
+                        draw(&mut pass, run, false);
+                    }
+                    if let Some(indirect) = indirect {
+                        pass.set_bind_group(2, &shadow_group, &[]);
+                        for &(b, batch, mesh) in &batches {
+                            let double = usize::from(batch.key.2);
+                            let pipelines = pipelines_for(&batch.key.1);
+                            pass.set_bind_group(1, group_for(&batch.key.1), &[]);
+                            pass.set_pipeline(if prepass {
+                                &pipelines.mesh_after[double]
+                            } else if double == 1 {
+                                &pipelines.mesh_double
+                            } else {
+                                &pipelines.mesh
+                            });
+                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                            pass.set_index_buffer(
+                                mesh.indices.slice(..),
+                                wgpu::IndexFormat::Uint32,
+                            );
+                            for l in 0..layout.levels(b) {
+                                pass.draw_indexed_indirect(indirect, args_at(b, l));
+                            }
+                        }
+                    }
+                    // The grid is see-through: over the opaque meshes, under the blended ones.
+                    if view.grid {
+                        pass.set_bind_group(1, plain, &[]);
+                        pass.set_bind_group(2, &shadow_group, &[]);
+                        pass.set_pipeline(&pipelines.grid);
+                        pass.draw(0..3, 0..1);
+                    }
+                    // 2D shapes before the see-through things (sprites and text show over them):
+                    // each shape's fill then its outline, in order; without runs, every fill then
+                    // every outline.
+                    let (fills, strokes) = (fill_ranges[i].clone(), stroke_ranges[i].clone());
+                    if !fills.is_empty() || !strokes.is_empty() {
+                        pass.set_bind_group(1, plain, &[]);
+                        pass.set_bind_group(2, &shadow_group, &[]);
+                        let whole = [ShapeRun {
+                            fills: 0..fills.len() as u32,
+                            strokes: 0..strokes.len() as u32,
+                        }];
+                        let runs = if shape_runs[i].is_empty() {
+                            &whole[..]
                         } else {
-                            &pipelines.mesh
-                        });
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        for l in 0..layout.levels(b) {
-                            pass.draw_indexed_indirect(indirect, args_at(b, l));
+                            &shape_runs[i][..]
+                        };
+                        for run in runs {
+                            if !run.fills.is_empty() {
+                                pass.set_vertex_buffer(0, self.fills.slice(..));
+                                pass.set_pipeline(&pipelines.fills);
+                                pass.draw(
+                                    fills.start + run.fills.start..fills.start + run.fills.end,
+                                    0..1,
+                                );
+                            }
+                            if !run.strokes.is_empty() {
+                                pass.set_vertex_buffer(0, self.strokes.slice(..));
+                                pass.set_pipeline(&pipelines.strokes);
+                                pass.draw(
+                                    0..6,
+                                    strokes.start + run.strokes.start
+                                        ..strokes.start + run.strokes.end,
+                                );
+                            }
                         }
                     }
-                }
-                // The grid is see-through: over the opaque meshes, under the blended ones.
-                if view.grid {
-                    pass.set_bind_group(1, plain, &[]);
-                    pass.set_bind_group(2, &shadow_group, &[]);
-                    pass.set_pipeline(&pipelines.grid);
-                    pass.draw(0..3, 0..1);
-                }
-                // 2D shapes before the see-through things (sprites and text show over them):
-                // each shape's fill then its outline, in order; without runs, every fill then
-                // every outline.
-                let (fills, strokes) = (fill_ranges[i].clone(), stroke_ranges[i].clone());
-                if !fills.is_empty() || !strokes.is_empty() {
-                    pass.set_bind_group(1, plain, &[]);
-                    pass.set_bind_group(2, &shadow_group, &[]);
-                    let whole = [ShapeRun {
-                        fills: 0..fills.len() as u32,
-                        strokes: 0..strokes.len() as u32,
-                    }];
-                    let runs = if shape_runs[i].is_empty() {
-                        &whole[..]
-                    } else {
-                        &shape_runs[i][..]
-                    };
-                    for run in runs {
-                        if !run.fills.is_empty() {
-                            pass.set_vertex_buffer(0, self.fills.slice(..));
-                            pass.set_pipeline(&pipelines.fills);
-                            pass.draw(
-                                fills.start + run.fills.start..fills.start + run.fills.end,
-                                0..1,
-                            );
-                        }
-                        if !run.strokes.is_empty() {
-                            pass.set_vertex_buffer(0, self.strokes.slice(..));
-                            pass.set_pipeline(&pipelines.strokes);
-                            pass.draw(
-                                0..6,
-                                strokes.start + run.strokes.start..strokes.start + run.strokes.end,
-                            );
-                        }
-                    }
+                } // the opaque phase
+                if !last {
+                    continue;
                 }
                 for (_, run) in blended {
                     draw(&mut pass, run, true);

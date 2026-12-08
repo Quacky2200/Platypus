@@ -441,7 +441,15 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         }
         let water = shader_info(builtin("builtin:water").unwrap(), "water").unwrap();
         let names: Vec<&str> = water.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["deep", "shallow", "foam", "waves", "look"]);
+        assert_eq!(
+            names,
+            ["deep", "shallow", "foam", "waves", "look", "optics"]
+        );
+        // Its texture named `scene` reads the scene behind it (`M11-WAT-02`).
+        assert_eq!(
+            texture_names(builtin("builtin:water").unwrap()),
+            [None, Some("scene".to_owned())]
+        );
         let terrain = shader_info(builtin("builtin:terrain").unwrap(), "terrain").unwrap();
         let names: Vec<&str> = terrain.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["sand", "grass", "rock", "snow", "levels", "detail"]);

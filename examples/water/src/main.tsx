@@ -35,6 +35,10 @@ class Sea extends Component {
 
     const water = Water.create(120, 180);
     this.water = water;
+    // The sandy shelf around the island shows through the shallows; a camera that dives sees
+    // green murk.
+    water.setOptics(0.5, 1, 0.35);
+    water.setUnderwaterFog(new Color(0.05, 0.22, 0.2, 1), 0.25, 30);
     this.setSea(1);
 
     const buoy = (x: number, z: number, color: string) => {

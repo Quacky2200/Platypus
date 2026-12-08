@@ -8,4 +8,5 @@
 mod area_lights;
 mod decals;
 mod post;
+mod water;
 mod world;
