@@ -349,7 +349,7 @@ for maps, chosen per binding. A texture's `srgb` flag (false for `linear` textur
 mip chain average in linear space. Samplers are keyed by filter, wrap and anisotropy (`SamplerKey`).
 
 **Lights from scripts.** `Light` sends `render.light component object type [r g b] intensity range
-spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked cookie cookieSize [areaWidth areaHeight]` (`type`: directional, point, spot or area; the area size is argument 20, default 1 x 1). `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. `cookie` (argument 18, a texture id, 0 or null for none) and `cookieSize` (19, metres, default 10) are the light's cookie, with `cookieScrollX` / `cookieScrollY` (21, 22) sliding a directional one (see "Light cookies"). Colour is
+spotAngle innerSpotAngle haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked cookie cookieSize [areaWidth areaHeight]` (`type`: directional, point, spot or area; the area size is argument 20, default 1 x 1). `Light.spotShape` and `aspectRatio` (default 1) make a spot light a pyramid, `spotAngle` high. `cookie` (argument 18, a texture id, 0 or null for none) and `cookieSize` (19, metres, default 10) are the light's cookie, with `[cookieScrollX cookieScrollY]` (argument 21, one array) sliding a directional one (see "Light cookies"). Colour is
 multiplied by intensity before it reaches `Light`. A light shines along its object's -z, like
 Unity's. `RenderSettings.ambientLight` sends `render.ambient` (the default is a dim blue-grey).
 
@@ -807,7 +807,7 @@ A light shines through an image (Unity's cookie): a window's frame, a torch's pa
   `cube_cookie_uv` picks the face; the cube follows the light's facing, not its roll.
 - **Fog.** Cookies tint the fog's light shafts too: `scattered()` (the volume and the local shafts) and the
   sharp-sun march (`sharp_sun`) multiply by the cookie, which is why the colour atlas is visible to compute.
-- **App.** The `light` op's arguments 18 (`cookie`), 19 (`cookieSize`) and 21, 22 (`cookieScroll`) become `LightCookie` in `world_view.rs`.
+- **App.** The `light` op's arguments 18 (`cookie`), 19 (`cookieSize`) and 21 (`cookieScroll`, `[x, y]`) become `LightCookie` in `world_view.rs`.
 
 `examples/decals` has a spot light through a stained-glass window image. Test: `M11-COOKIE-01` (golden).
 Area lights ignore cookies.
