@@ -383,16 +383,20 @@ pub struct Light {
     pub cookie: Option<LightCookie>,
 }
 
-/// A light's cookie (Unity's): an image its light passes through, tinting or cutting it. A spot
-/// light's fills its cone the way it points (up the image along the light's up); a directional
-/// light's repeats across the world every `size` metres, square on to the light. Lights surfaces,
-/// not fog.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A light's cookie (Unity's): an image its light passes through, tinting or cutting it, on
+/// surfaces and in the fog's light shafts. A spot light's fills its cone the way it points (up the
+/// image along the light's up); a directional light's repeats across the world every `size`
+/// metres, square on to the light, sliding `scroll` metres a second (cloud shadows); a point
+/// light's is a cube, six faces three across and two down (+right, -right, +up, -up, +forward,
+/// -forward).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LightCookie {
     /// The image (a texture id of [`WorldRenderer::set_texture`]).
     pub texture: u32,
     /// A directional light's repeat in metres.
     pub size: f32,
+    /// How far a directional light's cookie slides a second, along the light's right and up.
+    pub scroll: [f32; 2],
 }
 
 /// Which shadows are drawn at all (Unity's `QualitySettings.shadows`).
@@ -1870,7 +1874,8 @@ impl WorldRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 9,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    // Cookies tint the fog volume's light too (`M11-COOKIE-03`).
+                    visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -5262,9 +5267,11 @@ impl WorldRenderer {
             lights.extend(kept.iter().map(|&k| &view.lights[k]).map(|l| {
                 let (kind, spot) = match l.kind {
                     // A cookie's repeat, in the slot a spot light keeps its cone in.
-                    LightKind::Directional => {
-                        (0.0, [l.cookie.map_or(0.0, |c| c.size), 0.0, 0.0, 0.0])
-                    }
+                    LightKind::Directional => (0.0, {
+                        let (size, scroll) =
+                            l.cookie.map_or((0.0, [0.0; 2]), |c| (c.size, c.scroll));
+                        [size, scroll[0], scroll[1], 0.0]
+                    }),
                     LightKind::Point => (1.0, [0.0; 4]),
                     LightKind::Spot {
                         inner_degrees,
@@ -5334,7 +5341,6 @@ impl WorldRenderer {
                     }),
                     cookie: l
                         .cookie
-                        .filter(|_| l.kind != LightKind::Point)
                         .and_then(|c| self.decals.rect_of(c.texture))
                         .unwrap_or([0.0; 4]),
                 }

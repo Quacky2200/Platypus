@@ -662,6 +662,7 @@ fn components(
                             tex(d.cookie),
                             n(d.cookie_size),
                             arr(&[d.area_size.x, d.area_size.y]),
+                            arr(&[d.cookie_scroll.x, d.cookie_scroll.y]),
                         ],
                     )
                 },

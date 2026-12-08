@@ -2582,7 +2582,11 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Rendering: light cookies (`Light.cookie`, `cookieSize`; the renderer's `LightCookie`): a spot light's image fills
   its cone along its axes, a directional light's repeats every `cookieSize` metres; images share the decal atlas; tint the
   light on surfaces (stained glass); `examples/decals` has a window light (`M11-COOKIE-01`)
-- [ ] Cookies, rest: point lights (a cube cookie), cookies in the fog's light shafts, a directional cookie that scrolls
+- [x] Cookies, rest: point lights (a cube cookie), cookies in the fog's light shafts, a directional cookie that scrolls
+  (2026-12-08: a point light's cookie is a cube of six faces in one image, three across and two down, in the light's
+  frame; `scattered` and the sharp sun march multiply by the cookie, so shafts take its pattern (the colour atlas is
+  visible to compute for the volume); `Light.cookieScroll` slides a sun's cookie metres a second; `M11-COOKIE-02..03`.
+  A point light's cube turns with its facing, not its roll)
 - [x] Rendering: water (`Water.create(size, resolution)`, `setWaves` / `setColors` / `setFoam` / `setLook`, `heightAt`;
   TypeScript in `platypus_render_api/src/water_facade.ts` over a grid mesh and the engine's first built-in shader,
   `builtin:water` (`world/builtin/water.wgsl`, `shader::builtin`): four Gerstner waves, fresnel colour, foam on crests,

@@ -234,6 +234,7 @@ fn a_cookie_lets_light_through_its_image_only() {
     let cookie = Some(LightCookie {
         texture: 9,
         size: 1.0,
+        ..Default::default()
     });
     // What the floor is without the light (the ambient light alone).
     let unlit = render(&mut world, &gpu, lit_by(spot(0.0, None)));
@@ -279,6 +280,7 @@ fn a_cookie_lets_light_through_its_image_only() {
         cookie: Some(LightCookie {
             texture: 9,
             size: 1.0,
+            ..Default::default()
         }),
     };
     let striped = render(&mut world, &gpu, lit_by(sun));
@@ -400,4 +402,173 @@ fn normal_decals_bend_the_light_priorities_stack_and_many_decals_tile() {
             "{p}: tiled {x:?} vs {y:?}"
         );
     }
+}
+
+/// A cube cookie, three faces across and two down: the down face (-up, the first of the second
+/// row) black, the rest white.
+fn cube_dark_below() -> TextureData {
+    let (w, h) = (48u32, 32u32);
+    let rgba = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            if x < 16 && y >= 16 {
+                [0, 0, 0, 255]
+            } else {
+                [255, 255, 255, 255]
+            }
+        })
+        .collect();
+    TextureData {
+        width: w,
+        height: h,
+        rgba,
+        ..halves()
+    }
+}
+
+// M11-COOKIE-02
+#[test]
+fn a_point_lights_cube_cookie_and_a_scrolling_sun_cookie() {
+    let gpu = shared_gpu();
+    let mut world = WorldRenderer::new(&gpu);
+    assert!(world.set_texture(&gpu, 21, &cube_dark_below()));
+    assert!(world.set_texture(&gpu, 9, &half_white()));
+    // A point light 2 m over (1, 0, 0) facing -z (its frame: right +x, up +y): straight below is
+    // its down face (black), far to the side its right face (white).
+    let point = |cookie: Option<LightCookie>| Light {
+        kind: LightKind::Point,
+        color: [6.0; 3],
+        position: Vec3::new(1.0, 2.0, 0.0),
+        direction: Vec3::NEG_Z,
+        range: 20.0,
+        shadows: None,
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+        cookie,
+    };
+    let cube = Some(LightCookie {
+        texture: 21,
+        ..Default::default()
+    });
+    let open = render(&mut world, &gpu, lit_by(point(None)));
+    let cut = render(&mut world, &gpu, lit_by(point(cube)));
+    let unlit = render(
+        &mut world,
+        &gpu,
+        lit_by(Light {
+            color: [0.0; 3],
+            ..point(None)
+        }),
+    );
+    let below = Vec3::new(1.0, 0.0, 0.3);
+    let side = Vec3::new(-1.6, 0.0, 0.5);
+    assert!(
+        luma(at(&cut, below)) < luma(at(&unlit, below)) + 8.0,
+        "dark under it: {} (unlit {}, open {})",
+        luma(at(&cut, below)),
+        luma(at(&unlit, below)),
+        luma(at(&open, below))
+    );
+    assert!(luma(at(&open, below)) > luma(at(&unlit, below)) + 30.0);
+    assert!(
+        (luma(at(&cut, side)) - luma(at(&open, side))).abs() < 8.0,
+        "lit to the side as without it: {} vs {}",
+        luma(at(&cut, side)),
+        luma(at(&open, side))
+    );
+    // A sun's cookie of 1 m stripes sliding 0.5 m a second along x: half a second in, the
+    // stripes have moved half their repeat (light where dark was).
+    let sun = Light {
+        kind: LightKind::Directional,
+        color: [1.0; 3],
+        position: Vec3::ZERO,
+        direction: Vec3::NEG_Y,
+        range: 0.0,
+        shadows: None,
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+        cookie: Some(LightCookie {
+            texture: 9,
+            size: 1.0,
+            scroll: [0.5, 0.0],
+        }),
+    };
+    world.time = 0.0;
+    let still = render(&mut world, &gpu, lit_by(sun));
+    world.time = 1.0;
+    let moved = render(&mut world, &gpu, lit_by(sun));
+    let p = Vec3::new(-0.75, 0.0, 1.0);
+    let q = Vec3::new(-0.25, 0.0, 1.0);
+    assert!(
+        (luma(at(&moved, p)) - luma(at(&still, q))).abs() < 10.0
+            && (luma(at(&moved, q)) - luma(at(&still, p))).abs() < 10.0,
+        "moved by half a repeat: {} {} / {} {}",
+        luma(at(&still, p)),
+        luma(at(&still, q)),
+        luma(at(&moved, p)),
+        luma(at(&moved, q))
+    );
+    assert!(
+        (luma(at(&still, p)) - luma(at(&still, q))).abs() > 30.0,
+        "stripes"
+    );
+    world.time = 0.0;
+}
+
+// M11-COOKIE-03
+#[test]
+fn a_cookie_shapes_the_light_shafts_in_fog() {
+    use platypus_render::{Fog, FogMode, VolumetricFog};
+    let gpu = shared_gpu();
+    let mut world = WorldRenderer::new(&gpu);
+    assert!(world.set_texture(&gpu, 9, &half_white()));
+    // A spot light straight down through fog, seen from the side: its beam's two halves.
+    let spot = |cookie: Option<LightCookie>| Light {
+        kind: LightKind::Spot {
+            inner_degrees: 40.0,
+            outer_degrees: 50.0,
+        },
+        color: [8.0; 3],
+        position: Vec3::new(0.0, 3.0, -0.5),
+        direction: Vec3::NEG_Y,
+        range: 20.0,
+        shadows: None,
+        culling_mask: ALL_LAYERS,
+        volumetric: 1.0,
+        cookie,
+    };
+    let foggy = |light: Light| {
+        let mut v = lit_by(light);
+        v.meshes.truncate(1);
+        v.fog = Some(Fog {
+            mode: FogMode::Exponential,
+            color: [0.02, 0.02, 0.02],
+            density: 0.15,
+            volumetric: Some(VolumetricFog {
+                intensity: 1.0,
+                distance: 20.0,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        v
+    };
+    let open = render(&mut world, &gpu, foggy(spot(None)));
+    let cut = render(
+        &mut world,
+        &gpu,
+        foggy(spot(Some(LightCookie {
+            texture: 9,
+            ..Default::default()
+        }))),
+    );
+    // In the air inside the beam, 1.5 m up, on its two sides along the image's x.
+    let (a, b) = (Vec3::new(-0.35, 1.5, -0.5), Vec3::new(0.35, 1.5, -0.5));
+    let (oa, ob) = (luma(at(&open, a)), luma(at(&open, b)));
+    let (ca, cb) = (luma(at(&cut, a)), luma(at(&cut, b)));
+    assert!((oa - ob).abs() < 10.0, "an even beam without it: {oa} {ob}");
+    assert!(
+        (ca - cb).abs() > 15.0,
+        "one half of the shaft dark with it: {ca} {cb} (open {oa} {ob})"
+    );
 }

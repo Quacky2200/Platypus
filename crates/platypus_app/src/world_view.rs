@@ -1677,7 +1677,8 @@ impl WorldViews {
             // `light component object type [r g b] intensity range spotAngle innerSpotAngle
             // haloSize beamIntensity shadows(none|hard|soft) shadowStrength cullingMask
             // volumetricIntensity spotShape(cone|pyramid) aspectRatio shadowDistance baked
-            // cookie|null cookieSize [areaWidth areaHeight]` (type: directional|point|spot|area)
+            // cookie|null cookieSize [areaWidth areaHeight] [cookieScrollX cookieScrollY]`
+            // (type: directional|point|spot|area)
             "light" => {
                 let kind = match args.get(2).and_then(Value::as_str) {
                     Some("directional") => LightKind::Directional,
@@ -1738,6 +1739,7 @@ impl WorldViews {
                         platypus_render::LightCookie {
                             texture: t as u32,
                             size: num(19).unwrap_or(10.0).max(0.01),
+                            scroll: nums::<2>(args.get(21)).unwrap_or([0.0; 2]),
                         }
                     }),
                 };

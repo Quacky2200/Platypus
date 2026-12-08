@@ -518,10 +518,37 @@ fn spot_falloff(light: Light, travel: vec3<f32>) -> f32 {
     return f.x * f.y;
 }
 
+// A cube cookie's face for a direction in the light's frame (`l`: along right, up, forward) and
+// where on it (0..1): faces +right, -right, +up, -up, +forward, -forward, each as seen looking out
+// along it (up the image along the light's up; for the up and down faces, along its forward).
+fn cube_cookie_uv(l: vec3<f32>) -> vec3<f32> {
+    let a = abs(l);
+    var face = 0u;
+    var axis = vec3<f32>(1.0, 0.0, 0.0);
+    var up = vec3<f32>(0.0, 1.0, 0.0);
+    if (a.x >= a.y && a.x >= a.z) {
+        face = select(1u, 0u, l.x > 0.0);
+        axis = vec3<f32>(sign(l.x), 0.0, 0.0);
+    } else if (a.y >= a.z) {
+        face = select(3u, 2u, l.y > 0.0);
+        axis = vec3<f32>(0.0, sign(l.y), 0.0);
+        up = vec3<f32>(0.0, 0.0, 1.0);
+    } else {
+        face = select(5u, 4u, l.z > 0.0);
+        axis = vec3<f32>(0.0, 0.0, sign(l.z));
+    }
+    let across = cross(axis, up);
+    let depth = max(dot(l, axis), 1e-4);
+    let uv = vec2<f32>(0.5 + 0.5 * dot(l, across) / depth, 0.5 - 0.5 * dot(l, up) / depth);
+    return vec3<f32>(clamp(uv, vec2<f32>(0.004), vec2<f32>(0.996)), f32(face));
+}
+
 // What a light's cookie lets through at `p` (lit along `travel`, unit, away from the light):
 // white without one. A spot light's image fills its cone (a pyramid's rectangle) the way it
 // points, up the image along its up; a directional light's is laid across the world square on to
-// the light, `spot.x` metres a repeat. Point lights take none (they would need a cube).
+// the light, `spot.x` metres a repeat, sliding `spot.yz` metres a second (clouds drifting); a
+// point light's is a cube of six faces in one image, three across and two down
+// (`cube_cookie_uv`), turning with the light.
 fn light_cookie(light: Light, p: vec3<f32>, travel: vec3<f32>) -> vec3<f32> {
     if (light.cookie.z <= 0.0) {
         return vec3<f32>(1.0);
@@ -533,7 +560,12 @@ fn light_cookie(light: Light, p: vec3<f32>, travel: vec3<f32>) -> vec3<f32> {
     var uv: vec2<f32>;
     if (light.position.w < 0.5) {
         let size = max(light.spot.x, 1e-3);
-        uv = fract(vec2<f32>(dot(p, right), -dot(p, up)) / size);
+        let at = vec2<f32>(dot(p, right), dot(p, up)) - light.spot.yz * g.time.x;
+        uv = fract(vec2<f32>(at.x, -at.y) / size);
+    } else if (light.position.w > 0.5 && light.position.w < 1.5) {
+        let c = cube_cookie_uv(vec3<f32>(dot(travel, right), dot(travel, up), dot(travel, d)));
+        let cell = vec2<f32>(f32(u32(c.z) % 3u), f32(u32(c.z) / 3u));
+        uv = (cell + c.xy) / vec2<f32>(3.0, 2.0);
     } else if (light.position.w > 1.5 && light.position.w < 2.5) {
         let c = dot(travel, d);
         if (c <= 0.0) {
@@ -629,8 +661,9 @@ fn scattered(light: Light, x: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
             strength *= local_shadow(light, x, vec3<f32>(0.0), 0);
         }
     }
-    // Looking straight at a light, its light travels back along the view.
-    return light.color.rgb * strength * phase(dot(travel, -dir));
+    // Looking straight at a light, its light travels back along the view; a cookie shapes the
+    // shafts as it does the light on surfaces (`M11-COOKIE-03`).
+    return light.color.rgb * strength * phase(dot(travel, -dir)) * light_cookie(light, x, travel);
 }
 
 // Light shafts' froxel volume (volume.rs): per screen cell and depth slice, the light the
@@ -999,7 +1032,7 @@ fn sharp_sun(eye: vec3<f32>, dir: vec3<f32>, len: f32, distance: bool, px: vec2<
         var t0 = 0.0;
         var v0 = sun_visible(light, eye);
         var clear = 1.0;
-        var lit_fog = 0.0;
+        var lit_fog = vec3<f32>(0.0);
         for (var i = 0; i < n; i++) {
             let w = f32(i + 1) / f32(n);
             let t1 = reach * w * w;
@@ -1022,7 +1055,9 @@ fn sharp_sun(eye: vec3<f32>, dir: vec3<f32>, len: f32, distance: bool, px: vec2<
                 let edge = (0.5 * (lo + hi) - t0) / max(t1 - t0, 1e-6);
                 share = select(1.0 - edge, edge, start_lit);
             }
-            lit_fog += (clear - next) * share;
+            // Its cookie at the step's middle.
+            let cookie = light_cookie(light, eye + dir * (0.5 * (t0 + t1)), travel);
+            lit_fog += (clear - next) * share * cookie;
             clear = next;
             t0 = t1;
             v0 = v1;

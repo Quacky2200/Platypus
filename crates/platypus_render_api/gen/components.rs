@@ -133,7 +133,7 @@ pub const COMPONENTS: &[Component] = &[
                 rs: r#"cookie"#,
                 ty: r#"texture"#,
                 default: Dv::Int(0),
-                doc: r#"An image the light shines through (Unity's cookie): a window's frame, a torch's pattern, stained glass. A spot light's fills its cone; a directional light's repeats every `cookieSize` metres. Not for point lights."#,
+                doc: r#"An image the light shines through (Unity's cookie): a window's frame, a torch's pattern, stained glass, on surfaces and in the fog's light shafts. A spot light's fills its cone; a directional light's repeats every `cookieSize` metres; a point light's is a cube, six faces three across and two down (+right, -right, +up, -up, +forward, -forward, each as seen looking out from the light)."#,
             },
             Field {
                 ts: r#"cookieSize"#,
@@ -141,6 +141,13 @@ pub const COMPONENTS: &[Component] = &[
                 ty: r#"f64"#,
                 default: Dv::Float(10.0),
                 doc: r#"How far a directional light's cookie repeats, in metres."#,
+            },
+            Field {
+                ts: r#"cookieScroll"#,
+                rs: r#"cookie_scroll"#,
+                ty: r#"v2"#,
+                default: Dv::Tuple(&[0.0, 0.0]),
+                doc: r#"How far a directional light's cookie slides a second, in metres along the light's right and up (cloud shadows drifting over the ground)."#,
             },
             Field {
                 ts: r#"areaSize"#,
@@ -151,7 +158,7 @@ pub const COMPONENTS: &[Component] = &[
             },
         ],
         skip_save: &[],
-        save_if_changed: &[],
+        save_if_changed: &[r#"cookieScroll"#],
         set_hook: &[],
         extra_fields: &[],
         extra_defaults: &[],

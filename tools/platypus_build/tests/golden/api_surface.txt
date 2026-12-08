@@ -1154,6 +1154,7 @@ declare class Light :: aspectRatio: number;
 declare class Light :: beamIntensity: number;
 declare class Light :: color: Color;
 declare class Light :: cookie: Texture | null;
+declare class Light :: cookieScroll: Vector2;
 declare class Light :: cookieSize: number;
 declare class Light :: cullingMask: number;
 declare class Light :: get bakeMode(): "realtime" | "baked";
