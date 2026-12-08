@@ -452,7 +452,17 @@ fn vertex(v: VertexIn) -> vec3<f32> {
         );
         let terrain = shader_info(builtin("builtin:terrain").unwrap(), "terrain").unwrap();
         let names: Vec<&str> = terrain.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["sand", "grass", "rock", "snow", "levels", "detail"]);
+        assert_eq!(
+            names,
+            [
+                "sand", "grass", "rock", "snow", "levels", "detail", "layers", "tiling"
+            ]
+        );
+        // Its splat map (`M11-TER-04`).
+        assert_eq!(
+            texture_names(builtin("builtin:terrain").unwrap()),
+            [Some("splat".to_owned()), None]
+        );
         let grass = shader_info(builtin("builtin:grass").unwrap(), "grass").unwrap();
         let names: Vec<&str> = grass.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(

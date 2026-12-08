@@ -2369,4 +2369,62 @@ mod tests {
             "two triangles for the filled rectangle, none for the other"
         );
     }
+
+    // M11-TER-05
+    #[test]
+    fn a_terrain_sculpts_cuts_holes_paints_and_round_trips_through_json() {
+        platypus_render_api::reset();
+        reset();
+        let mut scene = ScriptScene::new();
+        let mut ui = UiTree::new(100.0, 100.0);
+        let bundle = Bundle {
+            source: "class Stage extends Component {
+                override onStart(): void {
+                  const fail = (why: string) => { new GameObject(\"fail: \" + why); };
+                  const t = Terrain.create(64, 64, 64);
+                  t.sculpt(0, 0, 8, 2, \"raise\");
+                  if (Math.abs(t.heightAt(0, 0) - 2) > 1e-6) fail(\"raise \" + t.heightAt(0, 0));
+                  if (t.heightAt(20, 20) != 0) fail(\"far\");
+                  const edge = t.heightAt(4, 0);
+                  if (!(edge > 0 && edge < 2)) fail(\"falloff \" + edge);
+                  t.sculpt(0, 0, 8, 1, \"lower\");
+                  if (Math.abs(t.heightAt(0, 0) - 1) > 1e-6) fail(\"lower\");
+                  t.sculpt(6, 0, 4, 1, \"flatten\");
+                  t.sculpt(0, 0, 8, 1, \"smooth\");
+                  if (t.heightAt(0, 0) >= 1) fail(\"smooth\");
+                  t.setHole(10, 10, true);
+                  t.rebuild();
+                  if (!t.isHole(10, 10) || t.isHole(11, 10)) fail(\"hole\");
+                  t.useLayers([], [4]);
+                  if (Math.abs(t.layerAt(0, 0, 1) - 1) > 1e-6) fail(\"layer start\");
+                  t.paint(0, 0, 6, 2, 1);
+                  if (t.layerAt(0, 0, 2) < 0.9 || t.layerAt(20, 20, 2) != 0) fail(\"paint\");
+                  const sum = t.layerAt(1, 1, 0) + t.layerAt(1, 1, 1) + t.layerAt(1, 1, 2) + t.layerAt(1, 1, 3);
+                  if (Math.abs(sum - 1) > 1e-6) fail(\"weights \" + sum);
+                  const copy = Terrain.fromJson(t.toJson());
+                  if (Math.abs(copy.heightAt(0, 0) - t.heightAt(0, 0)) > 1e-9) fail(\"json heights\");
+                  if (!copy.isHole(10, 10)) fail(\"json hole\");
+                  if (Math.abs(copy.layerAt(0, 0, 2) - t.layerAt(0, 0, 2)) > 1e-6) fail(\"json paint\");
+                  new GameObject(\"done\");
+                }
+              }
+              register(Stage);"
+                .into(),
+            ..Default::default()
+        };
+        let mut native = Native::load(bundle, &mut scene.scene, &mut ui).unwrap();
+        native.frame(&mut scene.scene, &mut ui, 0.016, 16.0);
+        let names: Vec<String> = scene
+            .scene
+            .walk()
+            .filter_map(|o| scene.scene.name(o).map(str::to_owned))
+            .collect();
+        let fails: Vec<&String> = names.iter().filter(|n| n.starts_with("fail")).collect();
+        assert!(fails.is_empty(), "{fails:?}");
+        assert!(names.iter().any(|n| n == "done"), "it ran to the end");
+        // Two terrains of 64 cells: 2 x 2 chunks of 32 each, three levels a chunk.
+        let count = |name: &str| names.iter().filter(|n| *n == name).count();
+        assert_eq!(count("Terrain chunk"), 8);
+        assert_eq!(count("Terrain level"), 24);
+    }
 }

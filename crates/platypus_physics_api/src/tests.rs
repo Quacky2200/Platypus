@@ -1045,3 +1045,60 @@ fn async_steps_end_where_steps_in_turn_do_and_finish_at_the_first_physics_call()
         "a new game steps in turn"
     );
 }
+
+// M11-TER-03
+//
+// `MeshCollider.setHeightfield`: a ball dropped on a heightfield rising along +x rests on the
+// ground's height there (heights row by row along z, each row across x), and the heightfield saves
+// and loads with the collider.
+#[test]
+fn a_heightfield_collider_holds_a_ball_at_the_grounds_height_and_saves() {
+    use crate::MeshColliderRef;
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    platypus_kinds::clear();
+    crate::register_kinds();
+    // 4 x 2 cells over 8 x 4 m: height 0, 0.5, 1, 1.5, 2 across x (x from -4 to 4), the same
+    // down z (a 14 degree slope).
+    let ground = make("ground");
+    let mc = MeshColliderRef::attach(ground);
+    let heights: Vec<f64> = (0..3)
+        .flat_map(|_| (0..5).map(|i| f64::from(i) * 0.5))
+        .collect();
+    mc.set_heightfield(&heights, 4.0, 2.0, 8.0, 4.0);
+    let ball = make("ball");
+    place(ball, 1.0, 2.0, 0.5);
+    comp::rb_attach(ball, false);
+    // A half-metre box: it sits on the slope (friction holds it) rather than rolling off.
+    comp::col_attach(
+        ball,
+        ColShape::Box {
+            size: V3 {
+                x: 0.5,
+                y: 0.5,
+                z: 0.5,
+            },
+        },
+    );
+    run(240);
+    // At x = 1 the ground is 1.25 m up; the box may slide a little, but it rests on the surface:
+    // its centre is a quarter metre off the ground along the slope's normal.
+    let p = pos(ball);
+    let ground_y = (p.x + 4.0) * 0.25;
+    assert!(p.x > -4.0 && p.x < 4.0, "still over it: {p}");
+    assert!(
+        (p.y - (ground_y + 0.25 * (1.0f32 + 0.0625).sqrt())).abs() < 0.06,
+        "on the slope: {p} (ground {ground_y})"
+    );
+    // Saved and loaded with the collider.
+    let kind = platypus_kinds::get("MeshCollider").unwrap();
+    let saved = (kind.save)(mc.0.into());
+    assert_eq!(saved["heightfield"]["columns"], json!(4));
+    assert_eq!(
+        saved["heightfield"]["heights"].as_array().unwrap().len(),
+        15
+    );
+    let copy = (kind.create)(make("copy").to_raw()).unwrap();
+    assert!((kind.load)(copy, &saved).is_empty());
+    assert_eq!((kind.save)(copy)["heightfield"], saved["heightfield"]);
+}

@@ -744,6 +744,34 @@ impl Physics {
                 ColliderBuilder::trimesh(points(), indices)
                     .map_err(|e| format!("collider {id}: {e}"))?
             }
+            // A grid of heights (`M11-TER-03`): `dims` row by row along z, each row across x;
+            // option 5 is [columns, rows, width, length] (cells), centred on the collider.
+            "heightfield" => {
+                let grid: Vec<f64> = match opts.get(5) {
+                    Some(Value::Array(items)) => items.iter().filter_map(Value::as_f64).collect(),
+                    _ => Vec::new(),
+                };
+                let [columns, rows, width, length] = grid[..] else {
+                    return Err(format!("collider {id}: a heightfield needs its grid"));
+                };
+                let (cols, rows) = (columns as usize + 1, rows as usize + 1);
+                if cols < 2 || rows < 2 || dims.len() != cols * rows {
+                    return Err(format!(
+                        "collider {id}: heightfield heights don't fill the grid"
+                    ));
+                }
+                // Parry's grid is column-major with rows along z.
+                let mut data = vec![0.0f32; cols * rows];
+                for r in 0..rows {
+                    for c in 0..cols {
+                        data[r + c * rows] = dims[r * cols + c];
+                    }
+                }
+                ColliderBuilder::heightfield(
+                    rapier3d::geometry::Array2::new(rows, cols, data),
+                    Vector::new(width as f32, 1.0, length as f32),
+                )
+            }
             other => return Err(format!("unknown collider shape `{other}`")),
         };
         let opt = |i: usize| opts.get(i).and_then(Value::as_f64).map(|v| v as f32);

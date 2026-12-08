@@ -152,3 +152,10 @@ fn the_editor_shader_graph_model_passes() {
     let failures = run_editor_test("shader-graph.test.ts", "edsg_", 971_000);
     assert!(failures.is_empty(), "\n{failures}");
 }
+
+// M11-TER-06
+#[test]
+fn the_editor_terrain_brush_model_passes() {
+    let failures = run_editor_test("terrain-edit.test.ts", "edte_", 972_000);
+    assert!(failures.is_empty(), "\n{failures}");
+}

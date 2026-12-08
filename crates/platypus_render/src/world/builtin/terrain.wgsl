@@ -6,6 +6,13 @@
 // slope is steeper than `levels.z` (a cosine), each band fading into the next over `levels.w`
 // metres; a little noise breaks up the bands and the flat colours. The mesh's own normal is used
 // (the script works it out from the heights).
+//
+// Painted layers (`M11-TER-04`, `Terrain.useLayers` / `paint`): with `layers.x` on, the splat map
+// (the texture named `splat`, its uv across the whole terrain) weighs four layers, each a texture
+// (the material's main, detail, emission and occlusion maps; white without one) repeating every
+// `tiling` metres and tinted by its band's colour.
+
+@group(1) @binding(10) var splat: texture_2d<f32>;
 
 struct Properties {
     sand: vec4<f32>,
@@ -18,6 +25,10 @@ struct Properties {
     // x: the noise's size (metres), y: how strongly it shades the colour, z: how far it moves the
     // bands (metres).
     detail: vec4<f32>,
+    // x: 1 when painted layers replace the bands.
+    layers: vec4<f32>,
+    // How many metres each layer's texture repeats over.
+    tiling: vec4<f32>,
 };
 
 fn terrain_hash(p: vec2<f32>) -> f32 {
@@ -41,6 +52,23 @@ fn terrain_noise(p: vec2<f32>) -> f32 {
 
 fn surface(in: SurfaceIn, s: Surface) -> Surface {
     var o = s;
+    if (props.layers.x > 0.5) {
+        let w0 = textureSample(splat, samp, in.uv);
+        let w = w0 / max(w0.r + w0.g + w0.b + w0.a, 1e-4);
+        let t = max(props.tiling, vec4<f32>(0.01));
+        let c0 = textureSample(tex, samp, in.world.xz / t.x).rgb * props.sand.rgb;
+        let c1 = textureSample(detail_map, samp, in.world.xz / t.y).rgb * props.grass.rgb;
+        let c2 = textureSample(emission_map, samp, in.world.xz / t.z).rgb * props.rock.rgb;
+        let c3 = textureSample(occlusion_map, samp, in.world.xz / t.w).rgb * props.snow.rgb;
+        o.albedo = c0 * w.r + c1 * w.g + c2 * w.b + c3 * w.a;
+        o.metallic = 0.0;
+        o.smoothness = 0.15 + 0.3 * w.a;
+        o.specular = vec4<f32>(0.0);
+        // The layers' maps aren't emission or occlusion here.
+        o.emission = vec3<f32>(0.0);
+        o.occlusion = 1.0;
+        return o;
+    }
     let size = max(props.detail.x, 0.01);
     let n1 = terrain_noise(in.world.xz / size);
     let n2 = terrain_noise(in.world.xz / (size * 0.23) + vec2<f32>(17.0, 3.0));

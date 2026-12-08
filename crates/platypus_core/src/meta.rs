@@ -18,6 +18,8 @@ pub fn kind(ext: &str) -> Option<&'static str> {
         // A shader graph is a shader too (compiled to WGSL when a material loads it).
         "wgsl" | "shadergraph" => "shader",
         "mat" => "material",
+        // Heights, holes and painted layers (`Terrain.load`, the editor's Terrain panel).
+        "terrain" => "data",
         // A baked vertex animation (`VertexAnimation.bakeCached`).
         "vat" => "animation",
         _ => return None,

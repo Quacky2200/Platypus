@@ -2605,8 +2605,14 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `terrain_facade.ts`: a mesh and a `MeshCollider` from the heights, the built-in shader `builtin:terrain` colouring sand,
   grass, rock and snow by height and slope with noise, no splat map); `examples/terrain` (an island in the sea, rocks on
   it, balls rolling down) (`M11-WAT-01` covers the shader)
-- [ ] Terrain, rest: heights from a heightmap image, painted splat layers with textures, holes, level of detail (chunks)
-  and a heightfield collider, the editor's sculpt and paint brushes
+- [x] Terrain, rest: heights from a heightmap image, painted splat layers with textures, holes, level of detail (chunks)
+  and a heightfield collider, the editor's sculpt and paint brushes (2026-12-08: `setHeightsFromImage` (16-bit grey kept,
+  `TerrainCore.heightmap`); `useLayers` / `paint` / `layerAt`: a splat map in the `splat` texture slot weighing four
+  layer textures carried in the material's main, detail, emission and occlusion maps; `setHole` (a triangle-mesh collider
+  then, as a heightfield can't have holes); 32-cell chunks with three LOD levels and skirts; `MeshCollider.setHeightfield`
+  over rapier's heightfield; `sculpt` (raise, lower, smooth, flatten); `toJson` / `fromJson` / `Terrain.load` of
+  `.terrain` files; the editor's Terrain panel (File > New Terrain, opening `.terrain`): a 32 x 32 map from above to
+  brush, saved for `Terrain.load`. `M11-TER-02..06`. The panel's brushes work on the map, not in the 3D Scene view)
 - [x] Rendering: grass and foliage (`Grass.create(width, length, density, heightAt, keep)`, `setWind` / `setColors` /
   `setFade`, `Grass.scatter(count, width, length, seed, heightAt, keep, place)`; TypeScript in `grass_facade.ts`: tufts of
   blade triangles merged into a mesh per 16 m chunk on the built-in shader `builtin:grass`: gusting wind bending tips,

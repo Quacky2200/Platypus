@@ -9,6 +9,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 platypus_animation = { path = "../platypus_animation" }
 platypus_core = { path = "../platypus_core" }
 ts_api = { workspace = true, features = ["glam"] }

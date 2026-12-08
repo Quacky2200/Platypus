@@ -68,6 +68,17 @@ pub(crate) enum ShapeTag {
     Edge2D,
 }
 
+/// A heightfield (`M11-TER-03`): `columns` x `rows` cells over `width` x `length` metres centred
+/// on the collider, `(columns + 1) * (rows + 1)` heights row by row along z, each row across x.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Heightfield {
+    pub columns: u32,
+    pub rows: u32,
+    pub width: f64,
+    pub length: f64,
+    pub heights: Vec<f64>,
+}
+
 #[derive(Clone)]
 pub(crate) enum ColShape {
     Box {
@@ -84,6 +95,8 @@ pub(crate) enum ColShape {
         points: Vec<V3>,
         indices: Vec<f64>,
         convex: bool,
+        /// A grid of heights instead of triangles (`MeshCollider.setHeightfield`, terrain).
+        heightfield: Option<Heightfield>,
     },
     Character {
         radius: f64,
@@ -642,9 +655,29 @@ fn spec(shape: &ColShape, scale: V3, depth: f64) -> Option<Spec> {
             }
         }
         ColShape::Mesh {
+            heightfield: Some(h),
+            ..
+        } => {
+            if h.columns == 0 || h.rows == 0 {
+                return None;
+            }
+            Spec {
+                name: "heightfield",
+                dims: h.heights.iter().map(|y| y * scale.y).collect(),
+                indices: Some(vec![
+                    f64::from(h.columns),
+                    f64::from(h.rows),
+                    h.width * abs(scale.x),
+                    h.length * abs(scale.z),
+                ]),
+                rotation: identity,
+            }
+        }
+        ColShape::Mesh {
             points,
             indices,
             convex,
+            ..
         } => {
             let pts = flat3(points.iter().map(|p| V3 {
                 x: p.x * scale.x,

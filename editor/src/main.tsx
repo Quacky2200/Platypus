@@ -12,6 +12,7 @@ import { Console } from "./Console.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { projectSettings } from "./ProjectSettings.tsx";
 import { newShaderGraphFile, shaderGraph } from "./ShaderGraph.tsx";
+import { newTerrainFile, terrainEditor } from "./TerrainEditor.tsx";
 import { Dock, type DockPanel } from "./Dock.tsx";
 import {
   type DockNode,
@@ -387,6 +388,7 @@ function App() {
     if (kind === "scene") guardUnsaved(() => openPath(path));
     else if (kind === "model" || kind === "prefab") placeFile(path, null, null);
     else if (path.endsWith(".shadergraph")) shaderGraph(path);
+    else if (path.endsWith(".terrain")) terrainEditor(path);
     else Editor.openFile(joinPath(Editor.project, path), 1, 1);
   };
   /** A new object at the root, made by `make` (and again on redo), selected. */
@@ -514,6 +516,16 @@ function App() {
             const path = newShaderGraphFile("shaders");
             if (path) shaderGraph(path);
             else console.error(`New Shader Graph: ${Editor.lastError}`);
+          },
+        },
+        {
+          label: "New Terrain",
+          action: () => {
+            // In `terrain/`, opened in the Terrain panel (sculpt and paint brushes).
+            if (!Editor.exists("terrain")) Editor.createDir("terrain");
+            const path = newTerrainFile("terrain");
+            if (path) terrainEditor(path);
+            else console.error(`New Terrain: ${Editor.lastError}`);
           },
         },
         {

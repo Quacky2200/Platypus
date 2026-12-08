@@ -85,6 +85,7 @@ fn default_shape(tag: ShapeTag) -> ColShape {
             points: Vec::new(),
             indices: Vec::new(),
             convex: false,
+            heightfield: None,
         },
         ShapeTag::Character => ColShape::character(0.5, 2.0),
         ShapeTag::Box2D => ColShape::Box2D { size: v(1.0, 1.0) },
@@ -269,6 +270,7 @@ fn save(h: u32) -> Map<String, Value> {
                     points,
                     indices,
                     convex,
+                    heightfield,
                 } => {
                     m.insert(
                         "points".into(),
@@ -276,6 +278,13 @@ fn save(h: u32) -> Map<String, Value> {
                     );
                     m.insert("indices".into(), json!(indices));
                     m.insert("convex".into(), json!(convex));
+                    if let Some(h) = heightfield {
+                        m.insert(
+                            "heightfield".into(),
+                            json!({ "columns": h.columns, "rows": h.rows, "width": h.width,
+                                "length": h.length, "heights": h.heights }),
+                        );
+                    }
                 }
                 ColShape::Character {
                     radius,
@@ -497,6 +506,21 @@ fn load_shape(h: u32, key: &str, v: &Value) -> Option<bool> {
                     .collect::<Option<Vec<_>>>()?
             }
             (ColShape::Mesh { convex, .. }, "convex") => *convex = v.as_bool()?,
+            (ColShape::Mesh { heightfield, .. }, "heightfield") => {
+                let n = |k: &str| v.get(k).and_then(Value::as_f64);
+                *heightfield = Some(crate::comp::Heightfield {
+                    columns: n("columns")? as u32,
+                    rows: n("rows")? as u32,
+                    width: n("width")?,
+                    length: n("length")?,
+                    heights: v
+                        .get("heights")?
+                        .as_array()?
+                        .iter()
+                        .map(Value::as_f64)
+                        .collect::<Option<Vec<_>>>()?,
+                });
+            }
             (ColShape::Character { radius, .. }, "radius") => *radius = v.as_f64()?,
             (ColShape::Character { height, .. }, "height") => *height = v.as_f64()?,
             (ColShape::Character { slope_limit, .. }, "slopeLimit") => *slope_limit = v.as_f64()?,

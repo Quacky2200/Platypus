@@ -182,3 +182,70 @@ fn water_shows_the_floor_under_it_fading_with_depth_and_foams_at_the_shore() {
         );
     }
 }
+
+// M11-TER-04
+//
+// The terrain shader with painted layers: a floor whose splat map is all layer 2 (rock, tinted
+// red here) draws red where the height bands would draw it green.
+#[test]
+fn painted_terrain_layers_colour_the_ground_by_their_splat_map() {
+    use platypus_render::{TextureData, TextureFilter, TextureWrap};
+    let gpu = shared_gpu();
+    let mut world = WorldRenderer::new(&gpu);
+    let source = shader::builtin("builtin:terrain").unwrap();
+    let props = world
+        .set_shader(&gpu, 2, source, "builtin:terrain")
+        .expect("the terrain shader compiles");
+    // A 2 x 2 splat map, all weight on the third layer (blue channel).
+    assert!(world.set_texture(
+        &gpu,
+        5,
+        &TextureData {
+            width: 2,
+            height: 2,
+            rgba: [0u8, 0, 255, 0].repeat(4),
+            filter: TextureFilter::Bilinear,
+            wrap: TextureWrap::Clamp,
+            mipmaps: false,
+            anisotropy: 1,
+            srgb: false,
+        }
+    ));
+    let values = |layers: f32| {
+        shader::pack(
+            &props,
+            &[
+                ("sand".into(), [0.8, 0.7, 0.5, 1.0]),
+                ("grass".into(), [0.1, 0.6, 0.1, 1.0]),
+                ("rock".into(), [0.8, 0.05, 0.05, 1.0]),
+                ("snow".into(), [0.9, 0.9, 0.95, 1.0]),
+                ("levels".into(), [-5.0, 50.0, 0.0, 1.0]),
+                ("detail".into(), [6.0, 0.0, 0.0, 0.0]),
+                ("layers".into(), [layers, 0.0, 0.0, 0.0]),
+                ("tiling".into(), [4.0, 4.0, 4.0, 4.0]),
+            ],
+        )
+    };
+    let floor = |material: u32| {
+        let mut v = pool(false);
+        v.meshes = vec![MeshInstance {
+            mesh: primitive_id("plane").unwrap(),
+            model: Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0))
+                * Mat4::from_scale(Vec3::splat(2.0)),
+            color: [1.0; 4],
+            material,
+            ..Default::default()
+        }];
+        v
+    };
+    let centre = Vec3::new(0.0, -1.0, 0.0);
+    world.set_material(&gpu, 8, 2, &values(0.0), [Some(5), None]);
+    let banded = at(&render(&mut world, &gpu, floor(8)), centre);
+    assert!(banded[1] > banded[0], "grass by the bands: {banded:?}");
+    world.set_material(&gpu, 8, 2, &values(1.0), [Some(5), None]);
+    let painted = at(&render(&mut world, &gpu, floor(8)), centre);
+    assert!(
+        painted[0] > painted[1] * 2,
+        "the painted rock layer: {painted:?}"
+    );
+}

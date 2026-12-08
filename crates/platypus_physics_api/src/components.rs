@@ -733,6 +733,7 @@ pub mod components_api {
                     points: Vec::new(),
                     indices: Vec::new(),
                     convex: false,
+                    heightfield: None,
                 },
             ))
         }
@@ -842,6 +843,39 @@ pub mod components_api {
                     points: points.to_vec(),
                     indices: indices.to_vec(),
                     convex: convex || (keep && false),
+                    heightfield: None,
+                };
+            });
+        }
+
+        /// Makes it a heightfield (terrain): `columns` x `rows` cells over `width` x `length`
+        /// metres centred on its object, `(columns + 1) * (rows + 1)` heights row by row along z,
+        /// each row across x. Cheaper and steadier than the same ground as triangles.
+        pub fn set_heightfield(
+            self,
+            heights: &[f64],
+            columns: f64,
+            rows: f64,
+            width: f64,
+            length: f64,
+        ) {
+            let (columns, rows) = (columns.max(1.0) as u32, rows.max(1.0) as u32);
+            if heights.len() != ((columns + 1) * (rows + 1)) as usize {
+                eprintln!("MeshCollider.setHeightfield: the heights don't fill the grid");
+                return;
+            }
+            comp::col_edit(self.0, |sh| {
+                *sh = ColShape::Mesh {
+                    points: Vec::new(),
+                    indices: Vec::new(),
+                    convex: false,
+                    heightfield: Some(comp::Heightfield {
+                        columns,
+                        rows,
+                        width: width.abs(),
+                        length: length.abs(),
+                        heights: heights.to_vec(),
+                    }),
                 };
             });
         }
