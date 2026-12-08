@@ -4,7 +4,7 @@ Work plan by milestone. Each task lists the tests from [TESTS.md](TESTS.md) that
 
 Legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
-## Resume point (2026-12-07)
+## Resume point (2026-12-08)
 
 - Target: tick every open M11 item (user: "iterate to tick all M11 off"), working in order on branch `engine-core`,
   one commit per step, docs by a Sonnet subagent after each.
@@ -14,9 +14,10 @@ Legend: `[ ]` to do · `[~]` in progress · `[x]` done
   (custom `lighting`, shader textures 10/11, shared pipeline cache + warm-up, shader graphs + editor panel), M11.h
   (compact compute skinning + auto switch, baked animation follow-ups and `.vat` files), M11.a (async physics
   `Physics.asyncSimulation`, skinning prep on the pool, the render thread `render_thread.rs`, on by default:
-  `decisions.md` asks the user to confirm that default).
-- Next, in order: the M11.i rest items (animation, decals, cookies, water, terrain, rendering, cameras, cinematics,
-  localization, physics, audio, shipping), then the full sweep, merge-on-target, clean-branches.
+  `decisions.md` asks the user to confirm that default), M11.i animation, decals and cookies rests.
+- Next, in order: the M11.i rest items water, terrain, rendering, cameras, cinematics, localization, physics, audio,
+  shipping; then the full sweep, merge-on-target, clean-branches.
+- Goldens: `WEB_UI_UPDATE_GOLDEN=1` re-blesses `tests/golden/*.png` (look at the picture first).
 - Benchmarks: `bash` the scratchpad `ab.sh` pattern: release host, windowless `--bench` on `examples/draw-calls`
   `-- --blocks 100000`, `examples/crowd` with `--bench-input crowd1000.json`, `examples/threads --frames 400`; A/B
   switches `PLATYPUS_MOVED_CHECK=0`, `PLATYPUS_SHOWN_CACHE=0`, `PLATYPUS_RENDER_THREAD=0`, `PLATYPUS_ASYNC_PHYSICS=1`,
