@@ -522,13 +522,28 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   not meant to be turned or scaled. `examples/water` has buoys and a crate riding calm, breeze and storm seas. Tests `M11-WAT-01`, `M11-WAT-02`.
 - **Terrain (`Terrain`).** A TypeScript facade (`terrain_facade.ts` in `platypus_render_api`, anchored by `terrain.rs`), compiled only into games that
   use it. `Terrain.create(width, length, resolution)` makes a mesh `width` x `length` metres with `resolution` quads a side, centred on its object,
-  with a `MeshRenderer`, a `MeshCollider` of the same triangles and a `Material` on the engine's shader `builtin:terrain` (`world-rendering.md`,
-  "Terrain"). Members: `gameObject`, `material`, `width`, `length`, `resolution`; `setHeights(fn(x, z))` (metres from its centre; rebuilds);
+  with a `MeshRenderer`, a `MeshCollider` and a `Material` on the engine's shader `builtin:terrain` (`world-rendering.md`,
+  "Terrain"). The mesh is cut into 32-cell chunks, each an `LODGroup` of three levels (every 1, 2 and 4 cells; transition heights 0.3, 0.1 and 0), with
+  skirts hanging two cells down along the chunk edges (not beside holes) to hide the seams. The collider is a heightfield
+  (`MeshCollider.setHeightfield(heights, columns, rows, width, length)`: rows along z, columns along x, centred; physics shape `"heightfield"` with
+  option 5 `[columns, rows, width, length]`, saved as `"heightfield"`); a terrain with holes uses a triangle-mesh collider instead, because a
+  heightfield can't have holes. Members: `gameObject`, `material`, `width`, `length`, `resolution`; `setHeights(fn(x, z))` (metres from its centre; rebuilds);
   `setHeight(i, j, h)` for one grid point, then `rebuild()` (mesh, normals and collider); `heightAt(x, z)` (world); `setLayers(sand, grass, rock, snow)`;
   `setLevels(sandTop, snowStart, rockSlopeDegrees, blend)`. `Terrain.noise(x, z)` and `Terrain.fractal(x, z, octaves)` give 0 to 1, for making hills.
   `heightAt` reads the mesh's own two triangles per cell, so placed things sit exactly on the ground and its collider; beyond the edge it gives the edge's
-  height. Place the terrain by moving `gameObject`; it is not meant to be turned or scaled. Limits: no heightmap image yet, no painted splat layers or
-  textures, no holes, one mesh (no LOD chunks), and a triangle-mesh collider, not a heightfield. `examples/terrain` is an island in the sea from `Water`,
+  height. Place the terrain by moving `gameObject`; it is not meant to be turned or scaled.
+  - `setHeightsFromImage(src, height, low?)` reads a grey PNG or JPEG (8 or 16 bits, `TerrainCore.heightmap`) bilinearly at the grid points; its top
+    row is the -z edge; black is `low` (0), white `low + height` metres; false when unreadable. `heightOf(i, j)` and `gridAt(x, z)` read the grid.
+  - `sculpt(x, z, radius, strength, mode)` with mode `raise`, `lower`, `smooth` or `flatten` and a `(1 - d²)²` falloff; it rebuilds only the touched chunks.
+  - `setHole(i, j, on)` / `isHole(i, j)`: a hole cell has no mesh.
+  - `useLayers(textures, tiling)` turns on painted layers: a splat map texture (twice the resolution, at most 512) goes in `builtin:terrain`'s `splat`
+    slot (binding 10); four layer textures ride in the material's main, detail, emission and occlusion maps, each tinted by its band colour and repeating
+    every `tiling[k]` metres. `paint(x, z, radius, layer, strength)` adds weight to a layer and renormalises; `layerAt(x, z, layer)` reads it. The ground
+    starts as layer 1 (grass).
+  - `toJson()`, `Terrain.fromJson(text)` and `Terrain.load(src)` (`TerrainCore.readText`) write and read `.terrain` files: width, length, resolution,
+    heights, holes, `splatSize`, `splat`. `.terrain` is a data asset (`platypus_core` `meta.rs`); the editor's Terrain panel saves them (`editor.md`).
+
+  `examples/terrain` is an island in the sea from `Water`,
   rocks set with `heightAt` and balls rolling down it. Test `M11-WAT-01` (the shader's properties).
 - **Grass (`Grass`).** A TypeScript facade (`grass_facade.ts` in `platypus_render_api`, anchored by `grass.rs`), compiled only into games that
   use it. `Grass.create(width, length, density, heightAt, keep)` scatters `density` tufts a square metre over `width` x `length` metres around the

@@ -473,6 +473,17 @@ node or property name, a built-in input such as `uv` or `time`, or numbers separ
 Graph makes a file in `shaders`; double-clicking a `.shadergraph` in the Project browser opens it. The graph
 format and what it compiles to are in [world-rendering.md](world-rendering.md#custom-shaders).
 
+### Terrain panel
+
+[TerrainEditor.tsx](../editor/src/TerrainEditor.tsx) edits a `.terrain` file. File > New Terrain makes
+`terrain/New Terrain.terrain` (flat, 100 m, 64 cells); opening a `.terrain` file shows the panel: a 32 x 32 map from
+above (heights dark to light, or the top painted layer while a paint brush is chosen, holes black), ten brushes
+(Raise, Lower, Smooth, Flatten, Paint sand / grass / rock / snow, Cut hole, Fill hole), a radius and a strength.
+Press and drag across the cells; Save writes the file for `Terrain.load`. The strokes are the facade's own
+(`sculpt`, `paint`, `setHole`): while the panel is open it makes a `Terrain` object in the editor's runtime and destroys it on close. The
+model, [terrain-edit.ts](../editor/src/terrain-edit.ts), is tested natively. The brushes work on the map, not in the
+3D Scene view.
+
 ### Prefabs and placing models
 
 `assetKind(path)` ([placement.ts](../editor/src/placement.ts)) sorts a project file by its name: `.prefab.json` is a

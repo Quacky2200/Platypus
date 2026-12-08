@@ -118,7 +118,9 @@ Physics:
   (`collider`, `other`, `sensor`, `speed`).
 - `PhysicsCollider` options: `shape`, `position`, `rotation`, `friction` (0.5), `restitution` (0),
   `density` (1), `sensor`. `setFriction`, `setRestitution`, `setSensor` and `setOffset` change it later.
-  A shape can also be `{ renderMesh: { mesh, convex, scale } }`.
+  A shape can also be `{ renderMesh: { mesh, convex, scale } }`. Shape `"heightfield"` takes the heights row by
+  row along z as `dims` and option 5 `[columns, rows, width, length]` (cells and metres, centred); script
+  `MeshCollider.setHeightfield` makes it (terrain).
 - `physics.createJoint(kind, a, b | null, anchorA, anchorB, params)` returns a `PhysicsJoint`
   (`remove()`); kinds are `fixed`, `ball`, `hinge`, `spring` and `rope`.
 - `physics.setGravity(v)`, `physics.body(id)`.

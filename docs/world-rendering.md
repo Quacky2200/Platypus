@@ -407,7 +407,13 @@ is used: group 1 is at the 16-sampled-texture limit with custom textures.
 - `levels`: sand's top and snow's bottom (world metres), the cosine of the slope where rock starts, and the width of each fade (metres).
 - `detail`: the noise's size (metres), how strongly it shades the colour, and how far it moves the bands (metres).
 
-There is no vertex stage and no splat map. `surface` uses the mesh's own normal (the script works it out from the
+- `layers`: x is 1 when painted layers replace the bands. `tiling`: metres per repeat of each of the four layer textures.
+- `splat` (texture slot, binding 10): the splat map, its uv across the whole terrain.
+
+There is no vertex stage. With `layers.x` on (`Terrain.useLayers`, `M11-TER-04`), `surface` weighs four layers by the splat map (weights divided by their
+sum). Each layer is a texture (the material's main, detail, emission and occlusion maps; white without one) sampled by world xz over `tiling`
+metres and multiplied by its band's colour (`sand`, `grass`, `rock`, `snow`). Smoothness is 0.15 plus 0.3 of the fourth weight, metallic 0, and emission
+and occlusion are left off since those maps hold layers. Otherwise (the bands): `surface` uses the mesh's own normal (the script works it out from the
 heights). Grass is the base. Sand mixes in below `levels.x` and snow above `levels.y`, by world height plus a
 wobble from value noise (a hash of the cell, smoothed). Rock mixes in where `in.normal.y` falls below `levels.z`, at any
 height, with a little noise on the slope. The colour is then shaded by two noise octaves. Smoothness differs per band
