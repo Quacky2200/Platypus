@@ -517,9 +517,9 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   use it. `Water.create(size, resolution)` makes a square grid `size` metres across with `resolution` quads a side, a `MeshRenderer` and a
   transparent, double-sided `Material` on the engine's shader `builtin:water` (`world-rendering.md`, "Water"). Members: `gameObject`,
   `material`, `setWaves(height, length, speed, directionDegrees)`, `setColors(deep, shallow)`, `setFoam(color, amount)`,
-  `setLook(smoothness, opacity, choppiness)` and `heightAt(x, z)`. `heightAt` sums the shader's four waves in TypeScript at `Time.time`
+  `setLook(smoothness, opacity, choppiness)`, `setOptics(murk, refraction, shoreFoam)` (defaults 0.6, 1, 0.3: how the scene under it shows through, bent and fading to the deep colour, with shore foam; `world-rendering.md`, "The scene grab"), `useReflections()` (a `Mirror` on the water object, one way; costs a scene render), `setUnderwaterFog(color, density, depth)` (a `FogVolume` box on a child object "Underwater", `depth` metres deep; density 0 disables it) and `heightAt(x, z)`. `heightAt` sums the shader's four waves in TypeScript at `Time.time`
   (the sideways sway is left out) and adds the object's height, so buoys and crates can float. Place the water by moving `gameObject`; it is
-  not meant to be turned or scaled. `examples/water` has buoys and a crate riding calm, breeze and storm seas. Test `M11-WAT-01`.
+  not meant to be turned or scaled. `examples/water` has buoys and a crate riding calm, breeze and storm seas. Tests `M11-WAT-01`, `M11-WAT-02`.
 - **Terrain (`Terrain`).** A TypeScript facade (`terrain_facade.ts` in `platypus_render_api`, anchored by `terrain.rs`), compiled only into games that
   use it. `Terrain.create(width, length, resolution)` makes a mesh `width` x `length` metres with `resolution` quads a side, centred on its object,
   with a `MeshRenderer`, a `MeshCollider` of the same triangles and a `Material` on the engine's shader `builtin:terrain` (`world-rendering.md`,

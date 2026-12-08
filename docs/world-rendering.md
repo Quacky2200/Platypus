@@ -370,6 +370,7 @@ shader (`m.params.y > 1.5`) fades it where the surface turns away from the eye a
 - `foam`: rgb colour and amount in alpha.
 - `waves`: height, length (metres), speed (1 is how deep-water waves travel) and direction (radians).
 - `look`: smoothness, opacity and choppiness.
+- `optics`: murk (per metre of water crossed), refraction strength and shore-foam depth (metres).
 
 `vertex` lifts the grid with four Gerstner waves. Their turns from the direction are 0, 0.6, -0.9 and 1.7 rad,
 their lengths x1, 0.61, 0.37 and 0.23, their heights x0.5, 0.28, 0.14 and 0.08. Each travels at the deep-water
@@ -378,6 +379,24 @@ the analytic normal of the same sum. The colour mixes `deep` and `shallow` by fr
 covers the highest crests. Alpha is `opacity`, rising to 1 at grazing angles and in foam. The engine's lighting
 gives the sun's highlight and the sky's reflection. Test `M11-WAT-01`; `examples/water` shows calm, breeze and
 storm seas.
+
+With the scene grab (below) the water shows what is under it. The lookup into `scene` is bent by the wave normal times
+`optics.y` (refraction); something in front of the water, nearer than its surface, is not bent. The water crossed
+along the view ray is the grab's distance minus the surface's. `exp(-crossed * optics.x)` of the scene comes through, as
+emission divided by the pre-exposure, and the albedo fades out as it does; the rest is the water's own colour. Foam
+also forms where the water crossed is under `optics.z` metres (the shore). Without a grab (a mirror or probe render, or
+a view with no `scene` slot) the water is see-through by opacity as before. Test `M11-WAT-02`.
+
+### The scene grab
+
+[scene_grab.rs](../crates/platypus_render/src/world/scene_grab.rs). A see-through (blended) mesh whose custom material's
+shader names one of its two textures `scene` (group 1, binding 10 or 11) makes the frame's world pass two passes:
+the opaque meshes, the grid and 2D shapes; then a grab pass; then the see-through things and the gizmo lines. The grab
+pass copies the resolved HDR colour (rgb) and each pixel's distance from its view's camera (a, in metres; 0 where nothing
+was drawn) into an `Rgba16Float` texture, view by view (up to 16; with MSAA it reads the multisampled depth). Such a
+frame forces the HDR target on and keeps its depth. The texture is bound in the `scene` slot (an empty 1x1 where there
+is no grab, such as mirror and probe renders), and the bind groups of these materials are made each frame. No new binding
+is used: group 1 is at the 16-sampled-texture limit with custom textures.
 
 ## Terrain
 
@@ -469,6 +488,9 @@ reflected:
 4. Other views have `mirror` cleared, so they see the sky (or probe) in the mirror instead.
 
 Each mirror costs one more render of the scene. The mirror must be a flat plane through the object's origin.
+
+The lookup in `fs_mesh` is offset by how far the shading normal leans off the surface's own normal, so normal maps and
+water waves ripple the reflection; a flat mirror is unchanged.
 
 ## Reflection probes
 
@@ -1373,7 +1395,7 @@ then decodes the cooked texture and uses `set_texture`. How cooking makes them:
   (by its centre), with no blending between probes; the cube mips are a box blur, not a GGX
   prefilter. The sky is one fixed 128-texel map, and only specular reflections use probes.
 - There is no screen-space reflection.
-- Water has no refraction or depth colour, no shore foam and no under-water fog.
+- Water's refraction and depth colour read the opaque scene only (other see-through things are not in the grab); no caustics.
 - Skinning is four bones per vertex, in the vertex shader (or a compute pass, opt-in: see Compute skinning). A moving skeleton's matrices are built every frame,
   seen or not (the frustum test needs its bone box); only drawn ones are uploaded.
 - Frustum culling is conservative: meshes are tested by the bounding box of their mesh, quads by the unit
