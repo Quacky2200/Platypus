@@ -54,7 +54,7 @@ into a `RenderTexture`. With render scale below 1 they run at the scaled size, t
 | `colorGrading` | `exposure` (stops), `contrast`, `saturation`, `hue_shift` (degrees), `balance` (vec2: temperature, tint), `lift`, `gamma`, `gain` (vec3) | Exposure and balance in light, the rest in gamma space. |
 | `crt` | `curvature` 0.3, `scanlines` 0.35, `mask` 0.25, `line_height` 3 | Bulging glass with cut corners, scanlines, a phosphor mask. |
 | `posterize` | `levels` 4, `softness` 0.12 | Cel bands on brightness, hue kept. |
-| `ambientOcclusion` | `radius` 0.5 m, `intensity` 1, `bias` 0.1, `power` 1.5 | Three passes. The first takes twelve golden-angle samples per pixel in a disc `radius` metres wide, turned per pixel; positions are rebuilt from depth, each sample is weighted by the cosine and a distance falloff, and the result is kept in the picture's alpha. Then a depth-aware blur along x and along y, the last of which darkens the picture. Reads depth. Starts on the HDR picture (its `hdr` default is on). The picture's alpha comes out 1. It darkens the whole picture, not only the ambient light. |
+| `ambientOcclusion` | `radius` 0.5 m, `intensity` 1, `bias` 0.1, `power` 1.5, `ambient_only` 1 | By default (`ambient_only` 1) it is not a pass over the picture: the world pass takes it over (`world/ambient.rs`, `docs/world-rendering.md`, "Ambient-only occlusion") and the mesh shader darkens only its ambient light and reflections. With `ambient_only` 0 it is three passes over the picture. The first takes twelve golden-angle samples per pixel in a disc `radius` metres wide, turned per pixel; positions are rebuilt from depth, each sample is weighted by the cosine and a distance falloff, and the result is kept in the picture's alpha. Then a depth-aware blur along x and along y, the last of which darkens the whole picture, direct light too. Reads depth. Starts on the HDR picture (its `hdr` default is on). The picture's alpha comes out 1. |
 
 The table is `EFFECTS` in `postfx.rs`: name, parameter slots (a `vec4` each, at most 8) with defaults, passes,
 whether it reads depth, its default `hdr` (`EffectDef::hdr`; `ambientOcclusion` is the one that starts in the HDR stage), and the WGSL. The enum `PostEffectKind` follows its order (a test, `M7-FX-01`, keeps
@@ -91,7 +91,7 @@ private WGSL variable set before `effect` runs. The renderer adds the bindings a
 A shader that does not compile (no `effect`, a type error) is logged once (`post-process shader skipped`) and
 left out; the other passes still run. WGSL reserved words cannot be names: `pass`, for one, fails to compile as a variable.
 
-`examples/postfx` has ambient occlusion on `[`. Test `M11-AO-01` (golden).
+`examples/postfx` has ambient occlusion on `[`. Tests `M11-AO-01` (golden, `ambient_only` 0) and `M11-AO-02` (ambient only).
 
 ## How it runs
 

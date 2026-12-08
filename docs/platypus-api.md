@@ -539,7 +539,8 @@ draws, the app reads per-thread registries and a command queue. **No change to `
   - `useLayers(textures, tiling)` turns on painted layers: a splat map texture (twice the resolution, at most 512) goes in `builtin:terrain`'s `splat`
     slot (binding 10); four layer textures ride in the material's main, detail, emission and occlusion maps, each tinted by its band colour and repeating
     every `tiling[k]` metres. `paint(x, z, radius, layer, strength)` adds weight to a layer and renormalises; `layerAt(x, z, layer)` reads it. The ground
-    starts as layer 1 (grass).
+    starts as layer 1 (grass). `grassMask(layer, threshold)` gives a `keep` for `Grass.create` / `Grass.scatter`: grass only where that layer is painted
+    at least `threshold` strongly, with a noisy edge; it keeps everything before `useLayers`.
   - `toJson()`, `Terrain.fromJson(text)` and `Terrain.load(src)` (`TerrainCore.readText`) write and read `.terrain` files: width, length, resolution,
     heights, holes, `splatSize`, `splat`. `.terrain` is a data asset (`platypus_core` `meta.rs`); the editor's Terrain panel saves them (`editor.md`).
 
@@ -826,7 +827,7 @@ units, soft shadow levels, fog volumes) are declared natively too, and `render_s
   unions in the declarations). The per-field natives (`heightFogDensity`, `skyZenith`, ...) are still there.
 - **`Camera`**: `fog` (show the fog, on), `exposure` / `sceneBrightness` (EV100, read back from the GPU a frame or two late, NaN
   before: the app calls `camera::set_exposure`), `resetExposure()`, `aperture` / `shutterSpeed` / `iso` and `physicalExposure`.
-- **`Light`**: `type` takes `area` (a rectangle light) and `areaSize` (width along the object's x, then height; `docs/world-rendering.md`, "Meshes and lights"), `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`, `cookie` (a Texture the light shines through: a spot light's fills its cone, a directional light's repeats every `cookieSize` metres, default 10, and slides by `cookieScroll` (a v2, metres a second along the light's right and up); a point light's is a cube, six faces in one image, 3 across and 2 down; cookies tint the fog's light shafts too; `docs/world-rendering.md`, "Light cookies"); `Light.illuminanceAt(point, normal?)` and
+- **`Light`**: `type` takes `area` (a rectangle light), `tube` (a rod along the object's x, shining all round) and `disc` (front only), and `areaSize` (a rectangle's width along the object's x, then height; a tube's length and radius; a disc's diameter in x; `docs/world-rendering.md`, "Meshes and lights"), `volumetricIntensity`, `spotShape` (`cone` | `pyramid`), `aspectRatio`, `cookie` (a Texture the light shines through: a spot light's fills its cone, a directional light's repeats every `cookieSize` metres, default 10, and slides by `cookieScroll` (a v2, metres a second along the light's right and up); a point light's is a cube, six faces in one image, 3 across and 2 down; cookies tint the fog's light shafts too; `docs/world-rendering.md`, "Light cookies"); `Light.illuminanceAt(point, normal?)` and
   `Light.measureIlluminance(point, normal?)` (native, `crates/platypus_render_api/src/light_meter.rs`: the sum over every light, the
   shadowed form casting a physics ray to each, so `platypus_render_api` depends on `platypus_physics_api`; `measureIlluminance` is a
   `#[promise]` that resolves after the next physics step, through `Physics.afterNextStep`, as the TypeScript tier does;

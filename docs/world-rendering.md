@@ -177,8 +177,18 @@ like Unity's Standard shader:
   facing in `spot.w` (as a pyramid's). The mesh shader's `area_light` uses the representative-point method: the diffuse light comes
   from the rectangle's point nearest the surface, the highlight from where the mirror ray meets the rectangle's plane (clamped onto
   the rectangle, so glossy floors show its shape), mixed by smoothness. The strength is `area / (area + d²)` times the range fade,
-  so it stays finite up close. The fog treats it as a point that lights only its front half. Spot falloff and cookies skip it, it has
-  no shadow slots, and baking treats it as a point at its centre. Test `M11-AREA-01` (golden).
+  so it stays finite up close. The fog treats it as a point that lights only its front half. Spot falloff and cookies skip it, and
+  baking treats it as a point at its centre. Test `M11-AREA-01` (golden).
+  - **Diffuse.** A rectangle's diffuse light is its exact polygon form factor (the edge integral, the diffuse case of LTC), so a
+    big panel lights a wall by how much of the sky it covers. There are no LTC specular tables (group 1 has no texture slot free), so the
+    highlight stays Karis's representative point.
+  - **Shadows.** Rectangles and discs cast shadows from one 150 degree map at their centre, facing along `direction` (`shadows.rs`);
+    past that the front half's edge is unshadowed. Tubes get a six-face cube, as a point light does (`local_shadow`).
+  - **Tube and disc.** `LightKind::Tube` is GPU kind 4: a glowing rod along the object's x (its axis in `direction`), `areaSize` its
+    length and radius. It shines all round; its representative point lies on the axis and its strength is that of a point light at the
+    tube's surface (`tube_light`). `LightKind::Disc` is kind 5: `areaSize.x` is the diameter; it shines from the front only; its
+    representative point is the rectangle's and its strength follows its area (`disc_light`). The fog's facing test follows the kind.
+    In the app they are the `tube` and `disc` light types (`world_view.rs`); scripts' `Light.type`.
 - Light from all around comes from the environment (below): `albedo * ambient_light(n)` for the diffuse
   and `env_brdf_approx(f0, roughness, N.V) * reflected` for the specular. `env_brdf_approx` is Karis's
   analytic fit of the split-sum environment BRDF, so there is no lookup texture.
@@ -798,7 +808,9 @@ Forward decals (`world/decals.rs`, `world.wgsl`): an image projected onto the me
   up the image) on the shading normal, by the coverage.
 - **Data.** A uniform at group 0 binding 8 (16 bytes plus 112 a decal, up to `MAX_DECALS` = 64; the fragment stage's
   storage buffers are spent). Two atlases: the sRGB colour atlas is binding 9 (also visible to compute, for cookies in
-  fog), the linear normals atlas binding 10. Both are 2048 square, in 256 slots (256 pixels each) with 5 mips
+  fog). It is one 2048 square, 5-mip, 2-layer `Rgba8Unorm` texture (a `D2Array`): layer 0 holds the colours, written and
+  mipped through `Rgba8UnormSrgb` views and decoded in the shader by `atlas_colour` (cookies too), layer 1 the linear normal
+  maps. Binding 10 is the ambient occlusion texture now. Each layer has 256 slots (256 pixels each) with 5 mips
   (down to 16 pixels a slot). A slot is drawn from the renderer's own texture by a blit on first use, from the mip
   nearest the slot's size. When an atlas is full, a slot no current decal uses is reused. The shader picks the mip from the
   pixel's world size (`fwidth` of the world position) over the decal's texel size.
@@ -816,6 +828,22 @@ Forward decals (`world/decals.rs`, `world.wgsl`): an image projected onto the me
 sprayed where rays land, each decal placed with `Quaternion.lookRotation(-normal, up)`. Tests: `M11-DCL-01` (atlas
 slots and uniform size), `M11-DCL-02` (golden: colour and textured decals, none on the turned-away side) and
 `M11-DCL-03` (a script's `Decal` reaching every view as a box; `world_view.rs`).
+
+## Ambient-only occlusion
+
+The built-in `ambientOcclusion` effect (`docs/postprocessing.md`) with `ambient_only` on (the default) darkens only the ambient light and
+reflections, so a sunlit wall's foot stays sunlit. It is not a pass over the picture; `ao_params` / `ao_on` in `world/mod.rs` find it in the
+view's `post`.
+
+- **Phases.** The world pass runs in phases: Depth (only with AO: the depth pre-pass as its own pass), Main, and Blend (with a scene grab).
+  Without AO the pre-pass is part of Main. The background fill is drawn in the first phase, because it clears the camera's depth.
+- **Openness.** `world/ambient.rs` works at half the target's resolution into an `R8Unorm` texture each frame. Twelve samples in a disc
+  `radius` metres wide around each point's world position (rebuilt from depth, the normal from neighbouring depths) count by how far above
+  the surface they lie and fade with distance; then a depth-aware 5 x 5 blur. A view without AO gets a white texture.
+- **Shader.** The mesh shader multiplies its `occlusion` (which scales ambient light and reflections only) by that texture, group 0 binding 10.
+- **`ambient_only` 0** keeps the old three-pass screen effect.
+
+Test `M11-AO-02`.
 
 ## Light cookies
 
