@@ -2669,8 +2669,11 @@ per-object CPU work, not the draw count, is what grows. Steps:
 - [x] Dolly tracks: `VirtualCamera.setTrack(spline)` / `track` / `clearTrack`, `trackPosition` (0 to 1 by distance),
   `autoDolly` (the point nearest `follow`), `trackContainer` (the track's space); still damped and facing `lookAt`; the
   track itself isn't saved with the scene (`M11-CAM-02`)
-- [ ] Cameras, rest: framing composers (dead zones, screen position), blends per pair of shots, 2D confiners from
-  colliders, saving a shot's track with the scene
+- [x] Cameras, rest: framing composers (dead zones, screen position), blends per pair of shots, 2D confiners from
+  colliders, saving a shot's track with the scene (2026-12-08: `VirtualCamera.screenPosition` / `deadZone` /
+  `aimDamping`, `confiner2D` (a `BoxCollider2D`, less an orthographic camera's half view, or a `PolygonCollider2D`),
+  `CameraBrain.setBlend(from, to, seconds)` / `setBlendTo` (not saved), the dolly track saved as its `Spline`;
+  `M11-CAM-03..06`)
 - [x] Cinematics: `Timeline` (`platypus_engine_api/src/timeline.rs`): position and rotation keys per object (eased with
   `Tween` ease names), activation windows (props, or a `VirtualCamera`'s object for a cut), sounds and events; `play` /
   `pause` / `stop`, `time` (setting it scrubs: keys and activations follow, events and sounds don't fire), `duration`,

@@ -3737,18 +3737,62 @@ pub fn update_sprite_animators(dt: f64) {
                 default: Dv::None,
                 doc: r#"The object whose space the track's points are in (none: the world)."#,
             },
+            Field {
+                ts: r#"screenPosition"#,
+                rs: r#"screen_position"#,
+                ty: r#"v2"#,
+                default: Dv::Tuple(&[0.5, 0.5]),
+                doc: r#"Where on the screen `lookAt` is framed, 0 to 1 across and down (0.5, 0.5: the middle; 0.33 keeps a runner on the left third)."#,
+            },
+            Field {
+                ts: r#"deadZone"#,
+                rs: r#"dead_zone"#,
+                ty: r#"v2"#,
+                default: Dv::Tuple(&[0.0, 0.0]),
+                doc: r#"A box round `screenPosition`, as a share of the screen's width and height, in which `lookAt` moves without the camera turning."#,
+            },
+            Field {
+                ts: r#"aimDamping"#,
+                rs: r#"aim_damping"#,
+                ty: r#"f64"#,
+                default: Dv::Float(0.0),
+                doc: r#"Seconds the camera takes to turn back to framing `lookAt` (0: at once)."#,
+            },
+            Field {
+                ts: r#"confiner2D"#,
+                rs: r#"confiner_2d"#,
+                ty: r#"object"#,
+                default: Dv::None,
+                doc: r#"An object with a `BoxCollider2D` or `PolygonCollider2D` whose shape the camera stays in (a 2D level's bounds); an orthographic camera keeps its whole view inside a box."#,
+            },
         ],
         skip_save: &[],
-        save_if_changed: &[],
+        save_if_changed: &[
+            r#"screenPosition"#,
+            r#"deadZone"#,
+            r#"aimDamping"#,
+            r#"confiner2D"#,
+        ],
         set_hook: &[],
         extra_fields: &[
             r#"pub at: Option<[f64; 3]>,"#,
             r#"pub velocity: [f64; 3],"#,
             r#"pub track: u32,"#,
+            r#"/// The rotation it last aimed with (the dead zone and aim damping start from it)."#,
+            r#"pub aim: Option<[f64; 4]>,"#,
         ],
-        extra_defaults: &[r#"at: None,"#, r#"velocity: [0.0; 3],"#, r#"track: 0,"#],
-        extra_save: None,
-        extra_load: None,
+        extra_defaults: &[
+            r#"at: None,"#,
+            r#"velocity: [0.0; 3],"#,
+            r#"track: 0,"#,
+            r#"aim: None,"#,
+        ],
+        extra_save: Some(
+            r#"if d.track != 0 { m.insert("track".into(), platypus_kinds::asset_ref("Spline", u64::from(d.track))); }"#,
+        ),
+        extra_load: Some(
+            r#""track" => platypus_kinds::asset_handle(v, "Spline").map(|h| d.track = h as u32)"#,
+        ),
         extra_handles: &[r#"Spline = SplineRef"#],
         extra_records: &[],
         extra_value_types: &[],
@@ -3757,7 +3801,8 @@ pub fn update_sprite_animators(dt: f64) {
             r#"
         /// Puts it on a dolly track: instead of sitting at `offset` from `follow`, it rides `spline`
         /// (in `trackContainer`'s space), at `trackPosition` or, with `autoDolly`, the point nearest
-        /// `follow`. It still eases there with `damping` and faces `lookAt`. Not saved with the scene.
+        /// `follow`. It still eases there with `damping` and faces `lookAt`. Saved with the scene
+        /// (the spline goes in the file).
         pub fn set_track(self, spline: SplineRef) {
             with_virtual_camera(self, |d| d.track = spline.0);
         }
@@ -3813,6 +3858,10 @@ pub fn update_sprite_animators(dt: f64) {
             r#"pub trauma: f64,"#,
             r#"pub shake_amplitude: f64,"#,
             r#"pub clock: f64,"#,
+            r#"/// Blend times per pair of shots (from, to: virtual cameras, 0 for any; seconds)."#,
+            r#"pub blends: Vec<(u32, u32, f64)>,"#,
+            r#"/// The blend time of the cut under way."#,
+            r#"pub cut_time: f64,"#,
         ],
         extra_defaults: &[
             r#"current: 0,"#,
@@ -3821,6 +3870,8 @@ pub fn update_sprite_animators(dt: f64) {
             r#"trauma: 0.0,"#,
             r#"shake_amplitude: 0.0,"#,
             r#"clock: 0.0,"#,
+            r#"blends: Vec::new(),"#,
+            r#"cut_time: 0.0,"#,
         ],
         extra_save: None,
         extra_load: None,
@@ -3868,9 +3919,99 @@ fn dolly_point(d: &VirtualCameraData) -> Option<V3> {
     })
 }
 
+/// `p` (world x and y) kept inside object `o`'s `BoxCollider2D` (less `view_half`, the camera's
+/// half view, so all of it stays inside) or `PolygonCollider2D` (`M11-CAM-04`); as it was
+/// without either.
+fn confined_2d(o: ObjectId, p: V3, view_half: (f64, f64)) -> V3 {
+    use platypus_scene::api::scene_api as scene;
+    let base = scene::position(o);
+    let scale = scene::lossy_scale(o);
+    let rot = scene::rotation(o);
+    let to_world = |x: f64, y: f64| {
+        let w = base.add(rot.rotate(V3 { x: x * scale.x, y: y * scale.y, z: 0.0 }));
+        (w.x, w.y)
+    };
+    let boxed = platypus_physics_api::BoxCollider2DRef::find_on(o);
+    if boxed.0 != 0 {
+        let (size, off) = (boxed.size(), boxed.offset());
+        let (cx, cy) = to_world(off.x, off.y);
+        let hx = (size.x * scale.x.abs() / 2.0 - view_half.0).max(0.0);
+        let hy = (size.y * scale.y.abs() / 2.0 - view_half.1).max(0.0);
+        return V3 { x: p.x.clamp(cx - hx, cx + hx), y: p.y.clamp(cy - hy, cy + hy), z: p.z };
+    }
+    let poly = platypus_physics_api::PolygonCollider2DRef::find_on(o);
+    if poly.0 == 0 {
+        return p;
+    }
+    let off = poly.offset();
+    let pts: Vec<(f64, f64)> = poly.points().iter().map(|q| to_world(q.x + off.x, q.y + off.y)).collect();
+    if pts.len() < 3 {
+        return p;
+    }
+    // Inside (an even-odd ray to the right): as it is.
+    let mut inside = false;
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        if (a.1 > p.y) != (b.1 > p.y) && p.x < a.0 + (p.y - a.1) / (b.1 - a.1) * (b.0 - a.0) {
+            inside = !inside;
+        }
+    }
+    if inside {
+        return p;
+    }
+    // Outside: the nearest point of its outline.
+    let mut best = (f64::INFINITY, p.x, p.y);
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let t = (((p.x - a.0) * ex + (p.y - a.1) * ey) / (ex * ex + ey * ey).max(1e-12)).clamp(0.0, 1.0);
+        let (qx, qy) = (a.0 + ex * t, a.1 + ey * t);
+        let d2 = (qx - p.x).powi(2) + (qy - p.y).powi(2);
+        if d2 < best.0 {
+            best = (d2, qx, qy);
+        }
+    }
+    V3 { x: best.1, y: best.2, z: p.z }
+}
+
+/// How a virtual camera aims at `target` from `at` (`M11-CAM-03`): so the target sits at its
+/// `screenPosition`, holding its last aim while the target stays in its `deadZone`, turning back
+/// over `aimDamping` seconds.
+fn framed(d: &VirtualCameraData, at: V3, target: V3, dt: f64, fov: f64) -> Option<platypus_math::Q> {
+    use platypus_math::Q;
+    let dir = target.sub(at);
+    if dir.magnitude() < 1e-6 {
+        return None;
+    }
+    let tan_v = (fov.clamp(1.0, 179.0).to_radians() / 2.0).tan();
+    let tan_h = tan_v * platypus_engine_api::screen::screen_api::aspect().max(1e-3);
+    let sp = d.screen_position;
+    // The way the target should lie from the camera, in its own space (forward -z), turned onto
+    // the way it does lie.
+    let local = V3 { x: (sp.x - 0.5) * 2.0 * tan_h, y: (0.5 - sp.y) * 2.0 * tan_v, z: -1.0 }.normalized();
+    let want = Q::look_rotation(dir, V3::UP).mul(Q::from_to_rotation(local, V3 { x: 0.0, y: 0.0, z: -1.0 }));
+    let Some(prev) = d.aim.map(|a| Q { x: a[0], y: a[1], z: a[2], w: a[3] }) else {
+        return Some(want);
+    };
+    // Where the target shows with the last aim: inside the dead zone, no turn.
+    let local = prev.inverse().rotate(dir);
+    if local.z < -1e-6 {
+        let sx = 0.5 + (local.x / -local.z) / (2.0 * tan_h);
+        let sy = 0.5 - (local.y / -local.z) / (2.0 * tan_v);
+        if (sx - sp.x).abs() <= d.dead_zone.x / 2.0 && (sy - sp.y).abs() <= d.dead_zone.y / 2.0 {
+            return Some(prev);
+        }
+    }
+    if d.aim_damping > 0.0 {
+        return Some(prev.slerp(want, 1.0 - (-dt.max(0.0) / d.aim_damping).exp()));
+    }
+    Some(want)
+}
+
 /// Where a virtual camera wants to be this frame: position, rotation and field of view (its
-/// position eased towards its goal with `damping`).
-fn virtual_camera_pose(r: VirtualCameraRef, d: &VirtualCameraData, dt: f64, clock: f64) -> (V3, platypus_math::Q, f64) {
+/// position eased towards its goal with `damping`). `view_half`: the half width and height an
+/// orthographic camera sees (zero for a perspective one), for 2D confiners.
+fn virtual_camera_pose(r: VirtualCameraRef, d: &VirtualCameraData, dt: f64, clock: f64, view_half: (f64, f64)) -> (V3, platypus_math::Q, f64) {
     use platypus_math::mathf_api::smooth_damp;
     use platypus_scene::api::scene_api as scene;
     let live = |o: Option<ObjectId>| o.filter(|o| platypus_scene::api::with_scene(|s| s.contains(*o)).unwrap_or(false));
@@ -3904,6 +4045,9 @@ fn virtual_camera_pose(r: VirtualCameraRef, d: &VirtualCameraData, dt: f64, cloc
             z: at.z.clamp(d.confine_min.z.min(d.confine_max.z), d.confine_min.z.max(d.confine_max.z)),
         };
     }
+    if let Some(c) = live(d.confiner_2d) {
+        at = confined_2d(c, at, view_half);
+    }
     with_virtual_camera(r, |d| {
         d.at = Some([at.x, at.y, at.z]);
         d.velocity = velocity;
@@ -3919,10 +4063,13 @@ fn virtual_camera_pose(r: VirtualCameraRef, d: &VirtualCameraData, dt: f64, cloc
         });
     }
     let rotation = match live(d.look_at) {
-        Some(l) => {
-            let dir = scene::position(l).sub(shown);
-            if dir.magnitude() > 1e-6 { platypus_math::Q::look_rotation(dir, V3::UP) } else { scene::rotation(d.object) }
-        }
+        Some(l) => match framed(d, at, scene::position(l), dt, d.field_of_view) {
+            Some(q) => {
+                with_virtual_camera(r, |d| d.aim = Some([q.x, q.y, q.z, q.w]));
+                q
+            }
+            None => scene::rotation(d.object),
+        },
         None => scene::rotation(d.object),
     };
     (shown, rotation, d.field_of_view)
@@ -3938,13 +4085,22 @@ pub fn late_update_camera_brains(dt: f64) {
         return;
     }
     let clock = brains.first().map_or(0.0, |(_, b)| b.clock) + dt;
+    // What the first brain's camera sees across, when orthographic (2D confiners keep it in).
+    let view_half = brains
+        .first()
+        .and_then(|(_, b)| platypus_engine_api::camera::camera_on(b.object))
+        .filter(|c| c.orthographic())
+        .map_or((0.0, 0.0), |c| {
+            let h = f64::from(c.orthographic_size());
+            (h * platypus_engine_api::screen::screen_api::aspect(), h)
+        });
     // Every live shot's pose this frame (followers keep easing even while not shown).
     let mut shots: Vec<(VirtualCameraRef, f64, V3, platypus_math::Q, f64)> = Vec::new();
     for (r, d) in virtual_cameras() {
         if !platypus_scene::api::with_scene(|s| s.active(d.object)).unwrap_or(false) {
             continue;
         }
-        let (p, q, fov) = virtual_camera_pose(r, &d, dt, clock);
+        let (p, q, fov) = virtual_camera_pose(r, &d, dt, clock, view_half);
         shots.push((r, d.priority, p, q, fov));
     }
     for (b, d) in brains {
@@ -3958,15 +4114,19 @@ pub fn late_update_camera_brains(dt: f64) {
         let now_fov = camera.and_then(|c| platypus_engine_api::camera::with_camera(c, |c| f64::from(c.fov))).unwrap_or(fov);
         let mut data = d.clone();
         if data.current != shot.0 {
-            // A cut: blend from where the camera is now (a hard cut on the first shot).
-            data.from = (data.current != 0 && data.blend_time > 0.0).then(|| {
+            // A cut: its own blend time if one was set for this pair (`M11-CAM-05`: this shot
+            // to that, else any shot to that), else `blendTime`.
+            let pair = |from: u32, to: u32| data.blends.iter().find(|b| b.0 == from && b.1 == to).map(|b| b.2);
+            data.cut_time = pair(data.current, shot.0).or_else(|| pair(0, shot.0)).unwrap_or(data.blend_time);
+            // Blend from where the camera is now (a hard cut on the first shot).
+            data.from = (data.current != 0 && data.cut_time > 0.0).then(|| {
                 let (pos, rot) = (scene::position(d.object), scene::rotation(d.object));
                 ([pos.x, pos.y, pos.z], [rot.x, rot.y, rot.z, rot.w], now_fov)
             });
             data.blend = 0.0;
             data.current = shot.0;
         }
-        data.blend = if data.blend_time > 0.0 { (data.blend + dt / data.blend_time).min(1.0) } else { 1.0 };
+        data.blend = if data.cut_time > 0.0 { (data.blend + dt / data.cut_time).min(1.0) } else { 1.0 };
         let k = if data.blend_ease == "linear" { data.blend } else { data.blend * data.blend * (3.0 - 2.0 * data.blend) };
         let (mut pos, mut rot, mut f) = (p, q, fov);
         if let Some((fp, fr, ff)) = data.from.filter(|_| data.blend < 1.0) {
@@ -3987,8 +4147,9 @@ pub fn late_update_camera_brains(dt: f64) {
             rot = platypus_math::Q::angle_axis(camera_noise(t, 13.0) * s * 20.0, rot.rotate(V3 { x: 0.0, y: 0.0, z: -1.0 })).mul(rot);
         }
         data.clock = clock;
-        let (current, from, blend, trauma) = (data.current, data.from, data.blend, data.trauma);
+        let (current, from, blend, trauma, cut_time) = (data.current, data.from, data.blend, data.trauma, data.cut_time);
         with_camera_brain(b, |d| {
+            d.cut_time = cut_time;
             d.current = current;
             d.from = from;
             d.blend = blend;
@@ -4006,6 +4167,24 @@ pub fn late_update_camera_brains(dt: f64) {
         ),
         api: Some(
             r#"
+        /// Cuts from shot `from` to shot `to` blend over `seconds` (0: a hard cut) instead of
+        /// `blendTime` (a slow pan from the overview to the close-up, a snap back). Not saved
+        /// with the scene.
+        pub fn set_blend(self, from: VirtualCameraRef, to: VirtualCameraRef, seconds: f64) {
+            with_camera_brain(self, |d| {
+                d.blends.retain(|b| !(b.0 == from.0 && b.1 == to.0));
+                d.blends.push((from.0, to.0, seconds.max(0.0)));
+            });
+        }
+
+        /// Cuts from any shot to `to` blend over `seconds` (a pair's own `setBlend` wins).
+        pub fn set_blend_to(self, to: VirtualCameraRef, seconds: f64) {
+            with_camera_brain(self, |d| {
+                d.blends.retain(|b| !(b.0 == 0 && b.1 == to.0));
+                d.blends.push((0, to.0, seconds.max(0.0)));
+            });
+        }
+
         /// Shakes the camera (an explosion, a landing): `amplitude` metres at full strength,
         /// fading over about `seconds`. Shakes add up, to at most full strength.
         pub fn shake(self, amplitude: f64, seconds: f64) {

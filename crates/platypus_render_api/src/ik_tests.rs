@@ -435,4 +435,108 @@ fn a_virtual_camera_on_a_dolly_track_rides_it_or_keeps_level_with_its_target() {
     shot.clear_track();
     late_update_camera_brains(0.016);
     assert!(near(scene::position(cam_go), v3(7.0, 3.0, 1.0)));
+    // M11-CAM-06: the track saves with the shot (the spline in the file) and loads back.
+    shot.set_track(track);
+    let saved = save_virtual_camera(shot);
+    assert_eq!(saved["track"]["$handle"], "Spline");
+    let copy = attach_virtual_camera(scene::create());
+    assert!(load_virtual_camera(copy, &saved).is_empty());
+    assert_eq!(copy.track(), track);
+}
+
+/// Where world point `p` shows on a camera at `at` turned by `rotation` (0 to 1 across and down)
+/// with a vertical field of view of `fov` degrees on a 16:9 screen.
+fn on_screen(at: V3, rotation: platypus_math::Q, p: V3, fov: f64) -> (f64, f64) {
+    let local = rotation.inverse().rotate(p.sub(at));
+    let tan_v = (fov.to_radians() / 2.0).tan();
+    let tan_h = tan_v * 16.0 / 9.0;
+    (
+        0.5 + (local.x / -local.z) / (2.0 * tan_h),
+        0.5 - (local.y / -local.z) / (2.0 * tan_v),
+    )
+}
+
+// M11-CAM-03..05
+#[test]
+fn framing_dead_zones_2d_confiners_and_blends_per_pair_of_shots() {
+    let mut s = platypus_scene::Scene::new();
+    let _scope = platypus_scene::api::enter(&mut s);
+    crate::reset();
+    platypus_engine_api::camera::reset();
+    platypus_engine_api::screen::set_size(1600, 900);
+    let target = scene::create();
+    let shot_go = scene::create();
+    let shot = attach_virtual_camera(shot_go);
+    with_virtual_camera(shot, |d| {
+        (d.follow, d.look_at, d.offset, d.damping, d.field_of_view) =
+            (Some(target), Some(target), v3(0.0, 0.0, 10.0), 0.0, 60.0);
+        d.screen_position = platypus_math::V2 { x: 0.25, y: 0.6 };
+    });
+    let cam_go = scene::create();
+    let brain = attach_camera_brain(cam_go);
+    late_update_camera_brains(0.016);
+    // M11-CAM-03: framed at a quarter across and a little below the middle.
+    let at = scene::position(cam_go);
+    let (sx, sy) = on_screen(at, scene::rotation(cam_go), scene::position(target), 60.0);
+    assert!(
+        (sx - 0.25).abs() < 1e-3 && (sy - 0.6).abs() < 1e-3,
+        "framed at {sx}, {sy}"
+    );
+    // A dead zone: the target moving a little inside it doesn't turn the camera; past it, it
+    // does. (The camera follows, so move the target across the line of sight: the shot stays.)
+    // (Without `follow` the shot stands at its own object: put that where the camera is.)
+    scene::set_position(shot_go, at);
+    with_virtual_camera(shot, |d| {
+        d.dead_zone = platypus_math::V2 { x: 0.2, y: 0.2 };
+        d.follow = None;
+    });
+    let before = scene::rotation(cam_go);
+    scene::set_position(target, v3(0.3, 0.0, 0.0));
+    late_update_camera_brains(0.016);
+    let after = scene::rotation(cam_go);
+    assert!(
+        (before.x - after.x).abs() + (before.y - after.y).abs() < 1e-9,
+        "inside the dead zone: no turn"
+    );
+    scene::set_position(target, v3(4.0, 0.0, 0.0));
+    late_update_camera_brains(0.016);
+    let (sx, _) = on_screen(
+        scene::position(cam_go),
+        scene::rotation(cam_go),
+        v3(4.0, 0.0, 0.0),
+        60.0,
+    );
+    assert!((sx - 0.25).abs() < 1e-3, "past it: framed again at {sx}");
+    // M11-CAM-04: a 2D confiner box 10 m wide keeps the camera within 5 m of its middle.
+    let bounds = scene::create();
+    let boxed = platypus_physics_api::BoxCollider2DRef::attach(bounds);
+    boxed.set_size(platypus_math::V2 { x: 10.0, y: 6.0 });
+    with_virtual_camera(shot, |d| {
+        (d.follow, d.offset) = (Some(target), v3(20.0, 0.0, 10.0));
+        d.confiner_2d = Some(bounds);
+    });
+    late_update_camera_brains(0.016);
+    let p = scene::position(cam_go);
+    assert!(
+        (p.x - 5.0).abs() < 1e-6 && (p.z - 10.0).abs() < 1e-6,
+        "confined: {p:?}"
+    );
+    // M11-CAM-05: a pair's own blend time: a hard cut to the second shot where `blendTime`
+    // would take a second.
+    let other_go = scene::create();
+    let other = attach_virtual_camera(other_go);
+    with_virtual_camera(other, |d| {
+        (d.offset, d.priority, d.damping) = (v3(0.0, 8.0, 0.0), 5.0, 0.0);
+        d.follow = Some(target);
+    });
+    with_virtual_camera(shot, |d| d.priority = 0.0);
+    with_camera_brain(brain, |d| d.blend_time = 1.0);
+    brain.set_blend(shot, other, 0.0);
+    late_update_camera_brains(0.016);
+    assert_eq!(brain.active_camera(), other);
+    assert!(!brain.is_blending(), "cut at once");
+    // Back to the first shot: no pair set that way, so `blendTime`.
+    with_virtual_camera(other, |d| d.priority = -5.0);
+    late_update_camera_brains(0.016);
+    assert!(brain.is_blending(), "the usual blend back");
 }
