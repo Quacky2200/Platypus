@@ -14,9 +14,12 @@ Legend: `[ ]` to do · `[~]` in progress · `[x]` done
   (custom `lighting`, shader textures 10/11, shared pipeline cache + warm-up, shader graphs + editor panel), M11.h
   (compact compute skinning + auto switch, baked animation follow-ups and `.vat` files), M11.a (async physics
   `Physics.asyncSimulation`, skinning prep on the pool, the render thread `render_thread.rs`, on by default:
-  `decisions.md` asks the user to confirm that default), M11.i animation, decals and cookies rests.
-- Next, in order: the M11.i rest items water, terrain, rendering, cameras, cinematics, localization, physics, audio,
-  shipping; then the full sweep, merge-on-target, clean-branches.
+  `decisions.md` asks the user to confirm that default), M11.i animation, decals, cookies, water, terrain and
+  rendering rests.
+- Next, in order: the M11.i rest items cameras, cinematics, localization, physics, audio, shipping; then the full sweep,
+  merge-on-target, clean-branches.
+- Limits found: group 1's fragment textures are at the 16 of `downlevel_defaults` (web-ui's `Gpu` asks for those): new
+  per-material textures don't fit; the world pass is phases (`Depth` with AO, `Main`, `Blend` with a scene grab).
 - Goldens: `WEB_UI_UPDATE_GOLDEN=1` re-blesses `tests/golden/*.png` (look at the picture first).
 - Benchmarks: `bash` the scratchpad `ab.sh` pattern: release host, windowless `--bench` on `examples/draw-calls`
   `-- --blocks 100000`, `examples/crowd` with `--bench-input crowd1000.json`, `examples/threads --frames 400`; A/B
