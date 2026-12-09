@@ -2705,8 +2705,13 @@ per-object CPU work, not the draw count, is what grows. Steps:
   stiffness, grip)`, `setEngine` / `setBrake` / `setSteering` (degrees) per wheel, `wheelGrounded` / `wheelPosition` /
   `wheelSpin`, `speed` along the chassis's forward, `destroy`); `examples/vehicle` (a ramp, cones, a chase camera)
   (`M11-VEH-01`)
-- [ ] Physics, rest: convex decomposition for dynamic concave colliders, a centre-of-mass setting on `Rigidbody` (a low
-  one keeps tall vehicles upright), anti-roll bars and wheel side-slip read-outs (skid sounds)
+- [x] Physics, rest: convex decomposition for dynamic concave colliders, a centre-of-mass setting on `Rigidbody` (a low
+  one keeps tall vehicles upright), anti-roll bars and wheel side-slip read-outs (skid sounds) (2026-12-09:
+  `platypus_physics/src/mass.rs`: a mesh collider on a dynamic body (or one turned dynamic) is a V-HACD decomposition,
+  cached per mesh; `Rigidbody.centerOfMass` / `resetCenterOfMass` shift each collider's centre so the sum lands there,
+  kept through mass and collider changes, saved with the scene; `Vehicle.addAntiRollBar(left, right, stiffness)` and
+  `wheelSideSlip(i)`; fixed: a parked vehicle asleep never drove off (driving or steering wakes it);
+  `examples/vehicle` uses all three (`M11-PHY-01..02`, `M11-VEH-02`)
 - [x] Fixed: `GameObject.createPrimitive` gives the collider Unity does (box, sphere, capsule for the capsule and the
   cylinder, a mesh for the plane and the quad), with no hook installed; a hook still takes its place (tests). Examples no
   longer add their own, and remove it where the primitive is only for show (wheels, a pond, a player's body) (`M11-PRIM-01`)

@@ -131,6 +131,22 @@ pub mod vehicle_api {
             super::wheel(self, wheel).map_or(V3::ZERO, |w| v3_of(w.center))
         }
 
+        /// How fast a wheel's tyre slides sideways over the ground, metres a second (0 off the
+        /// ground): past a few, play a skid sound or leave marks.
+        pub fn wheel_side_slip(self, wheel: f64) -> f64 {
+            super::wheel(self, wheel).map_or(0.0, |w| f64::from(w.side_slip))
+        }
+
+        /// Ties wheels `left` and `right` (one axle) with an anti-roll bar of `stiffness` newtons
+        /// per metre (a few thousand for a car): when the body leans in a turn it pushes the
+        /// outside down and the inside up, so it rolls less. False for a wheel it hasn't.
+        pub fn add_anti_roll_bar(self, left: f64, right: f64, stiffness: f64) -> bool {
+            st(|s| {
+                s.physics
+                    .add_anti_roll_bar(self.0, left as usize, right as usize, stiffness as f32)
+            })
+        }
+
         /// How far a wheel has turned about its axle, in degrees (for its mesh's spin).
         pub fn wheel_spin(self, wheel: f64) -> f64 {
             super::wheel(self, wheel).map_or(0.0, |w| f64::from(w.spin).to_degrees())

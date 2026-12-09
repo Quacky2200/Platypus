@@ -271,6 +271,29 @@ pub mod components_api {
             comp::rb_set_mass(self.0, kg);
         }
 
+        /// Where its mass is centred, in its own space: worked out from its colliders unless set.
+        /// A low one keeps a tall vehicle on its wheels; `resetCenterOfMass()` hands it back to
+        /// the colliders.
+        #[property]
+        pub fn center_of_mass(self) -> V3 {
+            let set = rbg(self.0, |r| r.center_of_mass);
+            let body = comp::rb_body(self.0);
+            let actual = (body != 0)
+                .then(|| st(|s| s.physics.center_of_mass(body)))
+                .flatten()
+                .map(|c| v3_from_f32(c.to_array()));
+            actual.or(set).unwrap_or(V3::ZERO)
+        }
+
+        pub fn set_center_of_mass(self, at: V3) {
+            comp::rb_set_center_of_mass(self.0, Some(at));
+        }
+
+        /// Works the centre of mass out from the colliders again.
+        pub fn reset_center_of_mass(self) {
+            comp::rb_set_center_of_mass(self.0, None);
+        }
+
         /// Slows movement through the air (linear damping).
         #[property]
         pub fn drag(self) -> f64 {

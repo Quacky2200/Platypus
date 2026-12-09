@@ -5,9 +5,10 @@
 // wheels and steered by its front ones. W drives, S brakes and then backs up, A / D steer. There is
 // a ramp to jump and a field of cones to knock over; a chase camera (`VirtualCamera` and
 // `CameraBrain`) follows. The wheels' meshes go where the vehicle says (`wheelPosition`) and spin
-// with them (`wheelSpin`).
+// with them (`wheelSpin`). Anti-roll bars and a low `centerOfMass` keep it level; the HUD shows when
+// the tyres skid (`wheelSideSlip`).
 
-const hud = { speed: 0, grounded: 4 };
+const hud = { speed: 0, grounded: 4, slip: 0 };
 let refresh = () => {};
 
 const WHEELS = [
@@ -64,8 +65,12 @@ class Drive extends Component {
       await Time.nextFrame();
       const car = Vehicle.create(rb);
       if (car.wheelCount === 0 && WHEELS.length > 0) {
-        // Moderate grip: the tyres slide before the car rolls over (it has a high centre of mass).
+        // Moderate grip: the tyres slide before the car rolls over.
         for (const w of WHEELS) car.addWheel(w.at, 0.35, 0.35, 28, 4);
+        // An anti-roll bar on each axle and a centre of mass down at the axles keep it flatter.
+        car.addAntiRollBar(0, 1, 9000);
+        car.addAntiRollBar(2, 3, 9000);
+        rb.centerOfMass = new Vector3(0, -0.3, 0);
       }
       if (car.wheelCount > 0) this.car = car;
     }
@@ -99,6 +104,7 @@ class Drive extends Component {
     });
     hud.speed = car.speed;
     hud.grounded = [0, 1, 2, 3].filter((i) => car.wheelGrounded(i)).length;
+    hud.slip = Math.max(car.wheelSideSlip(0), car.wheelSideSlip(1), car.wheelSideSlip(2), car.wheelSideSlip(3));
     refresh();
   }
 }
@@ -115,6 +121,7 @@ function Hud() {
       <text style={{ color: "#ffffff", fontSize: 18, fontWeight: 700 }}>Vehicle</text>
       <text style={{ color: "#f0c674", fontSize: 20 }}>{`${Math.round(hud.speed * 3.6)} km/h`}</text>
       <text style={{ color: "#c8d4e4", fontSize: 13 }}>{`${hud.grounded} of 4 wheels on the ground`}</text>
+      <text style={{ color: hud.slip > 2 ? "#e76f51" : "#c8d4e4", fontSize: 13 }}>{hud.slip > 2 ? "Skidding!" : `Side slip ${hud.slip.toFixed(1)} m/s`}</text>
       <text style={{ color: "#8f9bb0", fontSize: 12 }}>W drive  ·  S brake / back up  ·  A D steer</text>
     </box>
   );

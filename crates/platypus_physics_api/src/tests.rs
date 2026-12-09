@@ -1102,3 +1102,198 @@ fn a_heightfield_collider_holds_a_ball_at_the_grounds_height_and_saves() {
     assert!((kind.load)(copy, &saved).is_empty());
     assert_eq!((kind.save)(copy)["heightfield"], saved["heightfield"]);
 }
+
+/// A U-shaped trough, 4 m wide, 2 m tall and 2 m deep, open at the top: its hollow is 2.4 m wide
+/// and its floor 0.6 m thick, its base at y 0. A closed mesh: the U's outline extruded along z.
+fn trough() -> ColShape {
+    let outline = [
+        (-2.0, 0.0),
+        (2.0, 0.0),
+        (2.0, 2.0),
+        (1.2, 2.0),
+        (1.2, 0.6),
+        (-1.2, 0.6),
+        (-1.2, 2.0),
+        (-2.0, 2.0),
+    ];
+    let mut points = Vec::new();
+    for z in [1.0, -1.0] {
+        points.extend(outline.iter().map(|&(x, y)| point(x, y, z)));
+    }
+    // The faces: the U split into its floor and two posts, front then back (turned round).
+    let front: [[usize; 3]; 6] = [
+        [0, 1, 4],
+        [0, 4, 5],
+        [1, 2, 3],
+        [1, 3, 4],
+        [0, 5, 6],
+        [0, 6, 7],
+    ];
+    let mut tris: Vec<[usize; 3]> = front.to_vec();
+    tris.extend(front.iter().map(|t| [t[0] + 8, t[2] + 8, t[1] + 8]));
+    for a in 0..8 {
+        let b = (a + 1) % 8;
+        tris.push([a, a + 8, b + 8]);
+        tris.push([a, b + 8, b]);
+    }
+    ColShape::Mesh {
+        points,
+        indices: tris.iter().flatten().map(|&i| i as f64).collect(),
+        convex: false,
+        heightfield: None,
+    }
+}
+
+// M11-PHY-01
+//
+// A concave mesh collider on a moving body is a convex decomposition, not a triangle mesh or a
+// hull: a trough made static first and then given a Rigidbody (the body turned dynamic) rests on
+// the floor, and a ball dropped into it settles on its floor, inside the hollow, not on a lid
+// across the top.
+#[test]
+fn a_concave_mesh_on_a_moving_body_keeps_its_hollow() {
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    floor();
+    let tub = make("trough");
+    place(tub, 0.0, 0.6, 0.0);
+    comp::col_attach(tub, trough());
+    comp::rb_attach(tub, false);
+    crate::RigidbodyRef(comp::find_rb(tub, false)).set_mass(50.0);
+    run(60);
+    let base = pos(tub).y;
+    assert!(
+        base > 0.3 && base < 0.8,
+        "the trough stands on the floor: {base}"
+    );
+    let ball = make("ball");
+    place(ball, 0.0, base + 4.0, 0.0);
+    comp::rb_attach(ball, false);
+    comp::col_attach(ball, ColShape::Sphere { radius: 0.3 });
+    run(240);
+    let rest = pos(ball).y - base;
+    assert!(
+        rest < 1.5,
+        "the ball sits in the hollow (its floor at 0.6 m, the rim at 2 m): {rest}"
+    );
+    assert!(rest > 0.5, "not through the floor: {rest}");
+}
+
+// M11-PHY-02
+//
+// `Rigidbody.centerOfMass`: a tall box tipped 20 degrees falls over with its centre of mass in the
+// middle, but rights itself with one set near its base; the property reads back what was set, and
+// `resetCenterOfMass` returns it to the middle.
+#[test]
+fn a_low_center_of_mass_rights_a_tall_box_that_would_fall() {
+    let tipped = |low: bool| {
+        let mut scene = setup();
+        let _scope = platypus_scene::api::enter(&mut scene);
+        floor();
+        let post = make("post");
+        let tilt = Quat::from_rotation_z(20f32.to_radians());
+        // Its lowest edge just on the floor (top at 0.5).
+        platypus_scene::api::with_scene(|s| s.set_world(post, Vec3::new(0.0, 2.0, 0.0), tilt));
+        let rb = crate::RigidbodyRef(comp::rb_attach(post, false));
+        comp::col_attach(
+            post,
+            ColShape::Box {
+                size: point(0.5, 3.0, 0.5),
+            },
+        );
+        if low {
+            rb.set_center_of_mass(point(0.0, -1.4, 0.0));
+            let c = rb.center_of_mass();
+            assert!(
+                (c.y + 1.4).abs() < 1e-4 && c.x.abs() < 1e-4,
+                "reads back {c:?}"
+            );
+        }
+        run(300);
+        let up = platypus_scene::api::with_scene(|s| s.world(post).rotation * Vec3::Y).unwrap();
+        let c = rb.center_of_mass();
+        rb.reset_center_of_mass();
+        assert!(rb.center_of_mass().y.abs() < 1e-4, "back in the middle");
+        (up.y, c)
+    };
+    let (fallen, _) = tipped(false);
+    assert!(
+        fallen < 0.5,
+        "a tall box tipped past its edge falls: up.y {fallen}"
+    );
+    let (upright, c) = tipped(true);
+    assert!(
+        upright > 0.95,
+        "a low centre of mass rights it: up.y {upright}"
+    );
+    assert!(
+        (c.y + 1.4).abs() < 1e-3,
+        "the centre stays where it was set: {c:?}"
+    );
+}
+
+/// A car of `M11-VEH-01`'s build with a tall, heavy body (it leans in turns), driven at speed into
+/// a hard left turn; the most it leaned (the sine of the roll) and the most its wheels slid.
+fn hard_turn(bars: bool) -> (f32, f64, f64) {
+    use crate::vehicle::VehicleRef;
+    let mut scene = setup();
+    let _scope = platypus_scene::api::enter(&mut scene);
+    add_collider(0, "box", vec![400.0, 0.5, 400.0], None);
+    let car = make("car");
+    place(car, 0.0, 1.8, 0.0);
+    let rb = comp::rb_attach(car, false);
+    comp::col_attach(
+        car,
+        ColShape::Box {
+            size: point(1.6, 1.4, 3.0),
+        },
+    );
+    crate::RigidbodyRef(rb).set_mass(900.0);
+    run(1);
+    let v = VehicleRef::create(crate::RigidbodyRef(rb));
+    for (x, z) in [(-0.8, -1.2), (0.8, -1.2), (-0.8, 1.2), (0.8, 1.2)] {
+        v.add_wheel(point(x, -0.6, z), 0.35, 0.4, 20.0, 10.0);
+    }
+    if bars {
+        assert!(v.add_anti_roll_bar(0.0, 1.0, 20000.0));
+        assert!(v.add_anti_roll_bar(2.0, 3.0, 20000.0));
+    }
+    assert!(!v.add_anti_roll_bar(0.0, 9.0, 1.0), "no wheel 9");
+    run(90);
+    for i in 0..4 {
+        v.set_engine(f64::from(i), 1500.0);
+    }
+    run(150);
+    let straight = (0..4)
+        .map(|i| v.wheel_side_slip(f64::from(i)))
+        .fold(0.0, f64::max);
+    v.set_steering(0.0, 30.0);
+    v.set_steering(1.0, 30.0);
+    let (mut roll, mut slip) = (0.0f32, 0.0f64);
+    for _ in 0..90 {
+        run(1);
+        let right = platypus_scene::api::with_scene(|s| s.world(car).rotation * Vec3::X).unwrap();
+        roll = roll.max(right.y.abs());
+        for i in 0..4 {
+            slip = slip.max(v.wheel_side_slip(f64::from(i)));
+        }
+    }
+    (roll, slip, straight)
+}
+
+// M11-VEH-02
+//
+// Anti-roll bars and side slip: in a hard turn at speed a tall car leans less with a bar on each
+// axle than without, and its tyres report sliding sideways, where driving straight they barely do.
+#[test]
+fn anti_roll_bars_keep_a_car_flatter_and_wheels_report_side_slip() {
+    let (free, slip, straight) = hard_turn(false);
+    let (barred, _, _) = hard_turn(true);
+    assert!(straight < 0.3, "driving straight, no slide: {straight}");
+    assert!(slip > 0.5, "sliding in the turn: {slip}");
+    assert!(free > 0.02, "it leans in the turn: {free}");
+    assert!(
+        barred < free * 0.7,
+        "the bars keep it flatter: {barred} against {free}"
+    );
+}

@@ -237,6 +237,9 @@ fn save(h: u32) -> Map<String, Value> {
                     }),
                 );
             }
+            if let Some(c) = r.center_of_mass {
+                m.insert("centerOfMass".into(), vec3_json(c));
+            }
         }
         Data::Col(k) => {
             if k.shape.is_2d() {
@@ -406,6 +409,7 @@ fn load_rb(h: u32, props: &Props, w: &mut Vec<String>) {
                 .as_bool()
                 .map(|x| comp::rb_set_gravity_scale(h, if x { 1.0 } else { 0.0 })),
             "gravityScale" => v.as_f64().map(|x| comp::rb_set_gravity_scale(h, x)),
+            "centerOfMass" => vec3(v).map(|c| comp::rb_set_center_of_mass(h, Some(c))),
             "isKinematic" => v
                 .as_bool()
                 .map(|x| comp::rb_set_kind(h, if x { "kinematic" } else { "dynamic" })),

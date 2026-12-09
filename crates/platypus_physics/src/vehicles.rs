@@ -21,11 +21,24 @@ pub struct WheelState {
     pub spin: f32,
     /// How far the spring is out, metres.
     pub suspension: f32,
+    /// How fast the tyre slides sideways over the ground, metres a second (0 off the ground): the
+    /// chassis's velocity at the contact along the axle. Skid sounds and marks start past a few.
+    pub side_slip: f32,
+}
+
+/// An anti-roll bar: two wheels (one axle's) whose springs it ties together.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AntiRoll {
+    pub left: usize,
+    pub right: usize,
+    /// Newtons per metre of difference between the two springs.
+    pub stiffness: f32,
 }
 
 pub(crate) struct Vehicle {
     pub body: ScriptId,
     pub controller: DynamicRayCastVehicleController,
+    pub anti_roll: Vec<AntiRoll>,
 }
 
 /// The settings of one wheel.
@@ -51,8 +64,41 @@ impl Physics {
         let mut controller = DynamicRayCastVehicleController::new(handle);
         // Rapier's forward is +x by default; the engine's is along z.
         controller.index_forward_axis = 2;
-        self.vehicles.insert(id, Vehicle { body, controller });
+        self.vehicles.insert(
+            id,
+            Vehicle {
+                body,
+                controller,
+                anti_roll: Vec::new(),
+            },
+        );
         Ok(())
+    }
+
+    /// Ties wheels `left` and `right` (one axle) with an anti-roll bar of `stiffness` newtons per
+    /// metre: when one spring is further out than the other (the body leaning in a turn), it pushes
+    /// that wheel's side down and the other's up, keeping the body level. False for a wheel it
+    /// hasn't.
+    pub fn add_anti_roll_bar(
+        &mut self,
+        id: ScriptId,
+        left: usize,
+        right: usize,
+        stiffness: f32,
+    ) -> bool {
+        let Some(v) = self.vehicles.get_mut(&id) else {
+            return false;
+        };
+        let count = v.controller.wheels().len();
+        if left >= count || right >= count || left == right {
+            return false;
+        }
+        v.anti_roll.push(AntiRoll {
+            left,
+            right,
+            stiffness: stiffness.max(0.0),
+        });
+        true
     }
 
     pub fn remove_vehicle(&mut self, id: ScriptId) -> bool {
@@ -113,16 +159,29 @@ impl Physics {
         let Some(v) = self.vehicles.get(&id) else {
             return Vec::new();
         };
+        let body = self
+            .bodies
+            .get(&v.body)
+            .and_then(|h| self.world.bodies.get(*h));
         v.controller
             .wheels()
             .iter()
             .map(|w| {
                 let center = w.center();
+                let info = w.raycast_info();
+                let side_slip = match body {
+                    Some(b) if info.is_in_contact => b
+                        .velocity_at_point(info.contact_point_ws)
+                        .dot(w.axle().normalize_or_zero())
+                        .abs(),
+                    _ => 0.0,
+                };
                 WheelState {
-                    grounded: w.raycast_info().is_in_contact,
+                    grounded: info.is_in_contact,
                     center: [center.x, center.y, center.z],
                     spin: w.rotation,
-                    suspension: w.raycast_info().suspension_length,
+                    suspension: info.suspension_length,
+                    side_slip,
                 }
             })
             .collect()
@@ -155,6 +214,16 @@ impl Physics {
             let Some(&chassis) = self.bodies.get(&v.body) else {
                 continue;
             };
+            // A parked car falls asleep, and rapier's wheels push a sleeping chassis without waking
+            // it: its speed would pile up while it stood still. Driving or steering wakes it.
+            let driven = v
+                .controller
+                .wheels()
+                .iter()
+                .any(|w| w.engine_force != 0.0 || w.steering != 0.0);
+            if driven && let Some(body) = world.bodies.get_mut(chassis) {
+                body.wake_up(true);
+            }
             // The wheels' rays see everything but the chassis itself.
             let filter = QueryFilter::default().exclude_rigid_body(chassis);
             let queries = world.broad_phase.as_query_pipeline_mut(
@@ -164,6 +233,29 @@ impl Physics {
                 filter,
             );
             v.controller.update_vehicle(dt, queries);
+            if !v.anti_roll.is_empty()
+                && let Some(body) = world.bodies.get_mut(chassis)
+            {
+                anti_roll(v, body, dt);
+            }
+        }
+    }
+}
+
+/// The anti-roll bars' pushes for this step: the wheel whose spring is further out is pushed down,
+/// the other up, by the difference times the bar's stiffness (the Unity wiki's anti-roll bar).
+fn anti_roll(v: &Vehicle, body: &mut RigidBody, dt: f32) {
+    let wheels = v.controller.wheels();
+    let up = body.rotation() * Vector::Y;
+    for bar in &v.anti_roll {
+        let (l, r) = (&wheels[bar.left], &wheels[bar.right]);
+        let (li, ri) = (l.raycast_info(), r.raycast_info());
+        let force = (li.suspension_length - ri.suspension_length) * bar.stiffness;
+        if li.is_in_contact {
+            body.apply_impulse_at_point(-up * force * dt, li.hard_point_ws, true);
+        }
+        if ri.is_in_contact {
+            body.apply_impulse_at_point(up * force * dt, ri.hard_point_ws, true);
         }
     }
 }

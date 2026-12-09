@@ -36,6 +36,8 @@ pub(crate) struct Rb {
     pub freeze_rotation: bool,
     pub continuous: bool,
     pub two_d: bool,
+    /// The centre of mass the script set, in the body's space (none: from its colliders).
+    pub center_of_mass: Option<V3>,
 }
 
 impl Rb {
@@ -50,6 +52,7 @@ impl Rb {
             freeze_rotation: false,
             continuous: false,
             two_d,
+            center_of_mass: None,
         }
     }
 }
@@ -440,7 +443,7 @@ pub(crate) fn send_mass(object: ObjectId) {
         Some((p.body, rb, p.colliders.is_empty()))
     });
     if let Some((body, rb, bare)) = info
-        && let Some(mass) = with_rb(rb, |r| r.mass)
+        && let Some((mass, com)) = with_rb(rb, |r| (r.mass, r.center_of_mass))
     {
         let mut args = vec![
             num(f64::from(body)),
@@ -451,6 +454,18 @@ pub(crate) fn send_mass(object: ObjectId) {
             args.push(v3(world_scale(object)));
         }
         op("set", args);
+        if let Some(c) = com {
+            set_body(body, "centerOfMass", v3(c));
+        }
+    }
+}
+
+/// Sets (or, with none, clears) a Rigidbody's centre of mass, in its body's space.
+pub(crate) fn rb_set_center_of_mass(h: u32, com: Option<V3>) {
+    with_rb(h, |r| r.center_of_mass = com);
+    let body = rb_body(h);
+    if body != 0 {
+        set_body(body, "centerOfMass", com.map_or(Value::Null, v3));
     }
 }
 

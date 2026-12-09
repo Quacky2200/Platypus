@@ -9,6 +9,7 @@
 //! need back (moved bodies, collision events, query results) as one batch per tick.
 
 pub mod cloth;
+mod mass;
 mod rewind;
 pub mod vehicles;
 
@@ -238,6 +239,8 @@ pub struct Physics {
     characters: HashMap<ScriptId, (KinematicCharacterController, Option<Vector>)>,
     /// Raycast vehicles by script id (`vehicles.rs`).
     vehicles: HashMap<ScriptId, vehicles::Vehicle>,
+    /// Centres of mass set by scripts and convex decompositions (`mass.rs`).
+    mass: mass::MassState,
     /// Joints by script id.
     joints: HashMap<ScriptId, ImpulseJointHandle>,
     /// Movement axes Platypus holds in place itself (the value each is held at), instead of
@@ -274,6 +277,7 @@ impl Physics {
             colliders: HashMap::new(),
             characters: HashMap::new(),
             vehicles: HashMap::new(),
+            mass: mass::MassState::default(),
             rays: Vec::new(),
             joints: HashMap::new(),
             pins: HashMap::new(),
@@ -741,8 +745,13 @@ impl Physics {
                         "collider {id}: mesh indices are missing or out of range"
                     ));
                 }
-                ColliderBuilder::trimesh(points(), indices)
-                    .map_err(|e| format!("collider {id}: {e}"))?
+                if self.is_dynamic(parent) {
+                    // A moving body gets convex pieces (`mass.rs`).
+                    ColliderBuilder::new(self.decomposed(&points(), &indices))
+                } else {
+                    ColliderBuilder::trimesh(points(), indices)
+                        .map_err(|e| format!("collider {id}: {e}"))?
+                }
             }
             // A grid of heights (`M11-TER-03`): `dims` row by row along z, each row across x;
             // option 5 is [columns, rows, width, length] (cells), centred on the collider.
@@ -798,6 +807,7 @@ impl Physics {
             self.flag_hooks_of(handle);
         }
         self.colliders.insert(id, handle);
+        self.keep_center_of_mass(parent);
         Ok(())
     }
 
@@ -813,6 +823,8 @@ impl Physics {
         match a.str(1)? {
             "mass" => return self.set_mass(id, a.num(2)?.max(0.0), a.vec3(3).ok()),
             "constraints" => return self.set_constraints(id, a.list(2)?),
+            // [x y z] in the body's space, or null: from the colliders (`mass.rs`).
+            "centerOfMass" => return self.set_center_of_mass(id, a.vec3(2).ok()),
             _ => {}
         }
         if a.str(1)? == "position"
@@ -856,6 +868,9 @@ impl Physics {
             "sleep" => body.sleep(),
             "wake" => body.wake_up(true),
             other => return Err(format!("unknown body property `{other}`")),
+        }
+        if a.str(1)? == "kind" && a.str(2)? == "dynamic" {
+            self.decompose_meshes(id);
         }
         Ok(())
     }
@@ -912,6 +927,7 @@ impl Physics {
         // Worked out now, so an impulse right after (a script's `Awake`) sees the new mass.
         self.world.bodies[handle].recompute_mass_properties_from_colliders(&self.world.colliders);
         self.world.bodies[handle].wake_up(true);
+        self.keep_center_of_mass(Some(handle));
         Ok(())
     }
 
