@@ -3698,6 +3698,14 @@ declare namespace Localization
 declare namespace Localization :: const font: string;
 declare namespace Localization :: function fontFor(locale: string): string;
 declare namespace Localization :: function format(key: string, values: readonly string[]): string;
+declare namespace Localization :: function formatDate(date: DateTime, options?: { style?: string; locale?: string }): string;
+declare namespace Localization :: function formatDate(date: DateTime, style?: string, locale?: string): string;
+declare namespace Localization :: function formatNumber(value: number, decimals?: number, locale?: string): string;
+declare namespace Localization :: function formatNumber(value: number, options?: { decimals?: number; locale?: string }): string;
+declare namespace Localization :: function formatPercent(fraction: number, decimals?: number, locale?: string): string;
+declare namespace Localization :: function formatPercent(fraction: number, options?: { decimals?: number; locale?: string }): string;
+declare namespace Localization :: function formatTime(date: DateTime, options?: { seconds?: boolean; locale?: string }): string;
+declare namespace Localization :: function formatTime(date: DateTime, seconds?: boolean, locale?: string): string;
 declare namespace Localization :: function get(key: string): string;
 declare namespace Localization :: function has(key: string): boolean;
 declare namespace Localization :: function load(json: string): number;

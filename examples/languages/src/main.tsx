@@ -6,7 +6,8 @@
 // `onChanged` says the language changed. The greeting fills a `{name}` placeholder, the coin line
 // picks its plural form (`Localization.plural`: French has a "none" form here, English doesn't),
 // "Credits" is missing in German and falls back to English, and Japanese asks for its own font
-// (`Localization.setFont`). L cycles the languages too.
+// (`Localization.setFont`). A number, a percentage and today's date are written each language's
+// way (`formatNumber`, `formatPercent`, `formatDate`, `formatTime`). L cycles the languages too.
 
 import "./main.css";
 
@@ -51,6 +52,9 @@ function Menu() {
           <text style={text(16, "#ffffff")}>+</text>
         </box>
       </box>
+      <text style={text(14, "#a3b8cc")}>
+        {`${Localization.formatNumber(1234567.5, 2)} · ${Localization.formatPercent(0.25)} · ${Localization.formatDate(DateTime.now, "long")} ${Localization.formatTime(DateTime.now)}`}
+      </text>
       {["start", "options", "credits", "quit"].map((k) => (
         <box key={k} className="btn wide">
           <text style={text(18, "#ffffff")}>{t(k)}</text>

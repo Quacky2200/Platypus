@@ -34,6 +34,7 @@ mod input_interaction;
 pub mod layers;
 pub mod lightmapping;
 pub mod loading;
+pub mod locale_formats;
 pub mod localization;
 pub mod log;
 pub mod mods;

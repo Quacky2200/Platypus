@@ -2694,7 +2694,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
   Arabic, Hebrew, Lithuanian, Latvian, Romanian; `plural` picks `.one` / `.two` / `.few` / `.many` / `.other`, an explicit
   `.zero` still wins for 0; `pluralForm(count)`), and `Localization.loadFile(path)` reading a table from the game's assets
   (packs and mods included) (`M11-LOC-02..03`)
-- [ ] Localization, rest: right-to-left layout, number and date formats per locale
+- [x] Localization, rest: right-to-left layout, number and date formats per locale (2026-12-09: web-ui 9128781 hands
+  each element's inherited `direction` to Taffy 0.15's own rtl layout (`web_ui_dom/src/tree/direction.rs`: rows from
+  the right, grid columns and block children mirrored; logical margins and rtl scrolling still left-based, see web-ui
+  `docs/differences.md`); `Localization.formatNumber` / `formatPercent` / `formatDate(date, short|medium|long|full)` /
+  `formatTime(date, seconds)` from CLDR-style tables for twelve languages (`locale_formats.rs`), shown in
+  `examples/languages` (`M11-LOC-04..06`)
 - [x] Physics: raycast vehicles (`platypus_physics/src/vehicles.rs` over rapier's `DynamicRayCastVehicleController`,
   script `Vehicle` in `platypus_physics_api/src/vehicle.rs`: `Vehicle.create(rigidbody)`, `addWheel(at, radius, suspension,
   stiffness, grip)`, `setEngine` / `setBrake` / `setSteering` (degrees) per wheel, `wheelGrounded` / `wheelPosition` /

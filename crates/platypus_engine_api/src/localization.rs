@@ -152,9 +152,65 @@ pub fn set_locale(locale: &str) {
 
 /// A game in several languages: `Localization.load(json)`, then `Localization.get("start")`.
 /// See docs/platypus-api.md, "Localization".
-#[ts_api(namespace = "Localization")]
+#[ts_api(
+    namespace = "Localization",
+    values(DateTime = Dt [epochMilliseconds: f64, utc: f64])
+)]
 pub mod localization_api {
     use super::*;
+    use crate::datetime::Dt;
+    use crate::locale_formats::Fields;
+
+    /// `locale`, or the current one when it is empty.
+    fn locale_or_current(locale: &str) -> String {
+        if locale.is_empty() {
+            super::locale()
+        } else {
+            locale.to_owned()
+        }
+    }
+
+    fn fields(t: Dt) -> Fields {
+        use crate::datetime::date_time_api as d;
+        Fields {
+            year: d::year(t) as i64,
+            month: d::month(t) as u32,
+            day: d::day(t) as u32,
+            weekday: d::day_of_week(t) as u32,
+            hour: d::hour(t) as u32,
+            minute: d::minute(t) as u32,
+            second: d::second(t) as u32,
+        }
+    }
+
+    /// `value` as the language writes numbers: `1,234.5` in English, `1.234,5` in German,
+    /// `1 234,5` in French; `decimals` digits after the point (as many as needed up to three
+    /// unless given), in `locale` (the current one unless given).
+    #[optional(decimals, locale)]
+    pub fn format_number(value: f64, decimals: f64, locale: &str) -> String {
+        crate::locale_formats::format_number(value, decimals, &locale_or_current(locale))
+    }
+
+    /// `fraction` as a percentage the language's way (`26%`, `26 %`, `%26`), `decimals` after the
+    /// point (none unless given).
+    #[optional(decimals, locale)]
+    pub fn format_percent(fraction: f64, decimals: f64, locale: &str) -> String {
+        crate::locale_formats::format_percent(fraction, decimals, &locale_or_current(locale))
+    }
+
+    /// The date of `date` the language's way: `style` `short` (`12/9/2026`, `09.12.2026`),
+    /// `medium` (the default: `Dec 9, 2026`), `long` (`9 décembre 2026`) or `full` (with the
+    /// weekday).
+    #[optional(style, locale)]
+    pub fn format_date(date: Dt, style: &str, locale: &str) -> String {
+        crate::locale_formats::format_date(&fields(date), style, &locale_or_current(locale))
+    }
+
+    /// The time of day of `date` the language's way (`3:05 PM`, `15:05`), with seconds if asked.
+    #[optional(seconds, locale)]
+    pub fn format_time(date: Dt, seconds: bool, locale: &str) -> String {
+        crate::locale_formats::format_time(&fields(date), seconds, &locale_or_current(locale))
+    }
 
     /// Adds the strings of a JSON table (`{ "en": { "start": "Start" }, "fr": { .. } }`; keys
     /// already there are replaced); how many strings it had. False-y (0, with a log line) when
