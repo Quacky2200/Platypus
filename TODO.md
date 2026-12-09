@@ -2679,8 +2679,12 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `pause` / `stop`, `time` (setting it scrubs: keys and activations follow, events and sounds don't fire), `duration`,
   `speed`, `looping`, `onFinished`; run in `time::advance` after tweens; `examples/cameras` has a cutscene on C
   (`M11-TL-01`)
-- [ ] Cinematics, rest: animation clip tracks (an `Animator` state or clip over a span), a timeline file format the
-  editor can make, blending between keyframed and gameplay transforms
+- [x] Cinematics, rest: animation clip tracks (an `Animator` state or clip over a span), a timeline file format the
+  editor can make, blending between keyframed and gameplay transforms (2026-12-09: `Timeline.clip(object, clip, start,
+  end, speed)`, `animatorState(object, state, time)`, `blend(object, in, out)` (from and back to the pose it had when
+  playing began), `namedEvent` / `onEvent`; `.timeline` JSON (`timeline/file.rs`: objects by name or root path, clips by
+  name) with `fromJson` / `load` / `toJson`; the editor's Timeline panel (File > New Timeline, model
+  `timeline-edit.ts`) (`M11-TL-02..05`)
 - [x] Localization (`platypus_engine_api/src/localization.rs`, `Localization.load` / `locale` (the system language
   until set) / `defaultLocale` / `get` / `has` / `format` (`{0}`, `{name}`) / `plural` (`.zero` / `.one` / `.other`) /
   `onChanged` / `setFont` / `font`): regional locales fall back to their language, then to the default, and a missing key

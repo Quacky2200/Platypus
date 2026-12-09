@@ -13,6 +13,7 @@ import { Inspector } from "./Inspector.tsx";
 import { projectSettings } from "./ProjectSettings.tsx";
 import { newShaderGraphFile, shaderGraph } from "./ShaderGraph.tsx";
 import { newTerrainFile, terrainEditor } from "./TerrainEditor.tsx";
+import { newTimelineFile, timelineEditor } from "./TimelineEditor.tsx";
 import { Dock, type DockPanel } from "./Dock.tsx";
 import {
   type DockNode,
@@ -389,6 +390,7 @@ function App() {
     else if (kind === "model" || kind === "prefab") placeFile(path, null, null);
     else if (path.endsWith(".shadergraph")) shaderGraph(path);
     else if (path.endsWith(".terrain")) terrainEditor(path);
+    else if (path.endsWith(".timeline")) timelineEditor(path);
     else Editor.openFile(joinPath(Editor.project, path), 1, 1);
   };
   /** A new object at the root, made by `make` (and again on redo), selected. */
@@ -526,6 +528,16 @@ function App() {
             const path = newTerrainFile("terrain");
             if (path) terrainEditor(path);
             else console.error(`New Terrain: ${Editor.lastError}`);
+          },
+        },
+        {
+          label: "New Timeline",
+          action: () => {
+            // In `timelines/`, opened in the Timeline panel; games play it with `Timeline.load`.
+            if (!Editor.exists("timelines")) Editor.createDir("timelines");
+            const path = newTimelineFile("timelines");
+            if (path) timelineEditor(path);
+            else console.error(`New Timeline: ${Editor.lastError}`);
           },
         },
         {

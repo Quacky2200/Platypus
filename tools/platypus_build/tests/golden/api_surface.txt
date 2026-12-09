@@ -2262,12 +2262,18 @@ declare class TimeUntil :: readonly fraction: number;
 declare class TimeUntil :: readonly seconds: number;
 declare class Timeline
 declare class Timeline :: active(object: GameObject, start: number, end: number): Timeline;
+declare class Timeline :: animatorState(object: GameObject, state: string, time: number): Timeline;
+declare class Timeline :: blend(object: GameObject, blendIn: number, blendOut: number): Timeline;
+declare class Timeline :: clip(object: GameObject, clip: AnimationClip, start: number, end: number, options?: { speed?: number }): Timeline;
+declare class Timeline :: clip(object: GameObject, clip: AnimationClip, start: number, end: number, speed?: number): Timeline;
 declare class Timeline :: constructor();
 declare class Timeline :: constructor(options: { time?: number; duration?: number; speed?: number; looping?: boolean });
 declare class Timeline :: destroy(): void;
 declare class Timeline :: duration: number;
 declare class Timeline :: event(time: number, f: () => void): Timeline;
 declare class Timeline :: looping: boolean;
+declare class Timeline :: namedEvent(time: number, name: string): Timeline;
+declare class Timeline :: onEvent(name: string, f: () => void): Timeline;
 declare class Timeline :: onFinished(f: () => void): Timeline;
 declare class Timeline :: pause(): void;
 declare class Timeline :: play(): void;
@@ -2281,8 +2287,11 @@ declare class Timeline :: sound(time: number, path: string, volume?: number): Ti
 declare class Timeline :: speed: number;
 declare class Timeline :: static create(): Timeline;
 declare class Timeline :: static create(options: { time?: number; duration?: number; speed?: number; looping?: boolean }): Timeline;
+declare class Timeline :: static fromJson(text: string): Timeline;
+declare class Timeline :: static load(src: string): Timeline;
 declare class Timeline :: stop(): void;
 declare class Timeline :: time: number;
+declare class Timeline :: toJson(): string;
 declare class Transform
 declare class Transform :: detachChildren(): void;
 declare class Transform :: eulerAngles: Vector3;

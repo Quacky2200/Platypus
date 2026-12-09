@@ -159,3 +159,10 @@ fn the_editor_terrain_brush_model_passes() {
     let failures = run_editor_test("terrain-edit.test.ts", "edte_", 972_000);
     assert!(failures.is_empty(), "\n{failures}");
 }
+
+// M11-TL-05
+#[test]
+fn the_editor_timeline_model_passes() {
+    let failures = run_editor_test("timeline-edit.test.ts", "edtl_", 973_000);
+    assert!(failures.is_empty(), "\n{failures}");
+}
