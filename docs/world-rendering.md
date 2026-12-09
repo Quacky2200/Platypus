@@ -1165,11 +1165,15 @@ editor know them. A `VirtualCamera` is a shot. A `CameraBrain` goes on the real 
 | `trackPosition` | 0 | On a dolly track: where along it the camera rides, 0 at the start to 1 at the end, by distance. |
 | `autoDolly` | off | On a dolly track: ride to the point nearest `follow` instead of `trackPosition`. |
 | `trackContainer` | none | The object whose space the track's points are in. With none, the world. |
+| `screenPosition` | (0.5, 0.5) | Where `lookAt` sits on the screen, 0 to 1 across and down (the framing composer). |
+| `deadZone` | (0, 0) | Width and height, as a share of the screen, of a box around `screenPosition`: the aim holds while the target stays inside. |
+| `aimDamping` | 0 | Seconds the aim takes to turn back once the target leaves the dead zone. |
+| `confiner2D` | none | An object with a `BoxCollider2D` (an orthographic camera's whole view stays inside) or `PolygonCollider2D` the camera's x and y stay in. |
 
 A shot can ride a `Spline` as a dolly. `setTrack(spline)` puts it on the track, `track()` returns it and `clearTrack()` takes it
 off, back to sitting at `offset`. On a track the goal is the point at `trackPosition` (or, with `autoDolly`, the point nearest
 `follow`) in place of `follow` plus `offset`. The camera is still damped and still faces `lookAt`. Tween `trackPosition` for a
-dolly move. The track is not saved with the scene, so set it again when the scene loads (`dolly_point` in `components.rs`).
+dolly move. The track is saved with the scene as its `Spline` (`dolly_point` in `components.rs`).
 
 Followers keep easing even when they are not shown, so a cut to one finds it in place.
 
@@ -1178,6 +1182,9 @@ object's position and rotation and the `Camera`'s field of view. When the shot c
 `blendTime` (1 s; 0 is a cut; the first shot is always a cut). `blendEase` is `easeInOut` (smoothstep) or `linear`.
 `shake(amplitude, seconds)` adds trauma that fades at 1.5 a second. The offset scales with trauma squared, with a small roll.
 `activeCamera()` returns the shot shown and `isBlending()` says whether a blend is running.
+`setBlend(from, to, seconds)` gives the cut from one shot to another its own blend time (0 is a hard cut), and `setBlendTo(to,
+seconds)` does so for a cut from any shot; a pair's own time wins. Both replace `blendTime` for that cut and are not saved with
+the scene.
 
 The brains run last of the camera late updates, after `CameraFollow` and `CameraOrbit`
 (`late_update_camera_brains`, `native_render.rs`). Both components are in the World2d renderer tier. The shots are computed by

@@ -311,8 +311,11 @@ cube that leaps and rolls over and over with a `TweenSequence`. Tests `M11-TWN-*
 
 `Timeline` (`crates/platypus_engine_api/src/timeline.rs`, Unity's Timeline in small) is a cutscene on one clock. `Timeline.create()`,
 then chain `positionKey(go, time, position, ease?)`, `rotationKey(...)`, `active(go, start, end)` (a prop, or a `VirtualCamera`'s
-object to cut to its shot), `event(time, fn)`, `sound(time, path, volume?)` and `onFinished(fn)`. Control it with `play()`,
-`pause()`, `stop()` and `destroy()`; read or set `time` (scrubbing fires no events), `duration`, `speed`, `looping` and `playing`.
+object to cut to its shot), `clip(go, clip, start, end, speed?)`, `animatorState(go, state, time)`, `blend(go, in, out)` (ease a
+keyed object in from, and back to, its pose before playing), `event(time, fn)`, `namedEvent(time, name)` / `onEvent(name, fn)`,
+`sound(time, path, volume?)` and `onFinished(fn)`. `Timeline.load(path)`, `fromJson(text)` and `toJson()` read and write
+`.timeline` files. Control it with `play()`,
+`pause()`, `stop()` and `destroy()`; read or set `time` (scrubbing moves keys, activations and clips; events, states and sounds do not fire), `duration`, `speed`, `looping` and `playing`.
 It runs in `time::advance` right after the tweens, on game time. See [animation-3d.md](animation-3d.md#timelines); `M11-TL-01`.
 
 ### Localization

@@ -107,12 +107,38 @@ animated (or rest) pose, and weight 0 gives it back. The comparison allows for f
   it sits at the first, after the last at the last.
 - `active(go, start, end)`: the object is on in that window and off otherwise. Use it for a prop, or for a `VirtualCamera`'s
   object to cut to its shot: the `CameraBrain` shows the live shot with the highest priority.
+- `clip(go, clip, start, end, speed?)`: the object is posed by the clip from `start` until `end`, `speed` times as fast (1 by
+  default). `animatorState(go, state, time)` switches the object's `Animator` to a state when playing reaches `time`.
+- `blend(go, in, out)`: a keyed object eases in over `in` seconds after its first key from the pose it had when playing began,
+  and hands back to that pose over `out` seconds before its last key, so a cutscene starts and ends where gameplay was.
 - `event(time, fn)` calls a function at a time. `sound(time, path, volume?)` plays a sound.
+  `namedEvent(time, name)` is an event a file can name; `onEvent(name, fn)` answers it.
 - `onFinished(fn)` is called when it reaches the end.
 
 Playback: `play()` (from the start again once finished), `pause()`, `stop()` (back to 0, objects put where the start says) and
-`destroy()`. Properties: `time` (setting it scrubs: keys and activations follow, but events and sounds do not fire), `duration`
-(the last moment of any track unless set), `speed`, `looping` (wraps, firing the events it passes again) and `playing`.
+`destroy()`. Properties: `time` (setting it scrubs: keys, activations and clips follow, but events, Animator states and sounds
+do not fire), `duration` (the last moment of any track unless set), `speed`, `looping` (wraps, firing the events it passes
+again) and `playing`.
+
+`.timeline` files (`timeline/file.rs`): `Timeline.load(path)` reads one, `Timeline.fromJson(text)` takes the text and
+`toJson()` writes it back (functions given to `event` are not saved; named events are). Objects are named, or given as a path
+of names from a root (`"Stage/Door"`); clips are named. A rotation key is a quaternion (`value`) or Euler degrees (`euler`).
+A track whose object or clip is missing is left out and logged.
+
+```json
+{ "duration": 4, "speed": 1, "looping": false,
+  "tracks": [
+    { "type": "position", "object": "Hero", "keys": [{ "time": 0, "value": [0, 0, 0], "ease": "linear" }] },
+    { "type": "rotation", "object": "Stage/Door", "keys": [{ "time": 1, "euler": [0, 90, 0] }] },
+    { "type": "active", "object": "ShotA", "start": 0, "end": 2 },
+    { "type": "clip", "object": "Hero", "clip": "Wave", "start": 1, "end": 3, "speed": 1 },
+    { "type": "state", "object": "Hero", "state": "Run", "time": 3 },
+    { "type": "sound", "time": 0.5, "path": "sounds/door.ogg", "volume": 1 },
+    { "type": "event", "time": 4, "name": "done" } ],
+  "blends": [{ "object": "Hero", "in": 0.5, "out": 0.5 }] }
+```
+
+The editor edits these files in its Timeline panel ([editor.md](editor.md#timeline-panel)).
 
 Timelines run once a frame in `time::advance`, after the tweens, on game time. An event at time 0 fires on the first frame.
 Test `M11-TL-01`.

@@ -484,6 +484,15 @@ Press and drag across the cells; Save writes the file for `Terrain.load`. The st
 model, [terrain-edit.ts](../editor/src/terrain-edit.ts), is tested natively. The brushes work on the map, not in the
 3D Scene view.
 
+### Timeline panel
+
+[TimelineEditor.tsx](../editor/src/TimelineEditor.tsx) edits a `.timeline` file. File > New Timeline makes a file in `timelines/`;
+opening a `.timeline` file shows the panel: a track list (position, rotation, active, clip, state, sound, event), a form for
+the chosen track (object name or path, span or moment, clip / state / sound fields), its keys (time, value as "x, y, z" or
+"x, y, z, w", ease) and the per-object blends (in and out seconds). Save writes the JSON that `Timeline.load` reads (format in
+[animation-3d.md](animation-3d.md#timelines)). The model, [timeline-edit.ts](../editor/src/timeline-edit.ts), is plain data
+and tested natively. `.timeline` files get data metas (`platypus_core/src/meta.rs`).
+
 ### Prefabs and placing models
 
 `assetKind(path)` ([placement.ts](../editor/src/placement.ts)) sorts a project file by its name: `.prefab.json` is a
