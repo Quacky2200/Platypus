@@ -137,11 +137,25 @@ pub enum AudioCommand {
         settings: [f64; 5],
     },
     /// The limiter of a track with the full chain (0: the master): its ceiling in dB (`None`
-    /// turns it off) and release seconds.
+    /// turns it off), release seconds and lookahead seconds (0: none).
     Limiter {
         track: u32,
         ceiling: Option<f64>,
         release: f64,
+        lookahead: f64,
+    },
+    /// Ducks a track with the full chain under `source` (another such track; `None` stops):
+    /// amount dB, threshold dB, attack and release seconds.
+    Duck {
+        track: u32,
+        source: Option<u32>,
+        settings: [f64; 4],
+    },
+    /// The music's tempo from the next beat (1), bar (2) or now (0).
+    MusicTempo {
+        music: u32,
+        bpm: f64,
+        at: u8,
     },
     /// A music player: a clock at `bpm` beats a minute, playing on `bus` (the master if none).
     MusicCreate {
@@ -159,6 +173,8 @@ pub enum AudioCommand {
         stems: Vec<(String, SoundRef, f64, f64)>,
         at: u8,
         fade: f64,
+        /// A transition segment played first, and the bars it lasts.
+        via: Option<(SoundRef, f64)>,
     },
     /// A stem of the playing section, by name, to `volume` over `fade` seconds.
     MusicStem {
@@ -295,10 +311,28 @@ impl AudioCommand {
                 track,
                 ceiling,
                 release,
+                lookahead,
             } => (
                 "limiter",
-                vec![json!(track), json!(ceiling), json!(release)],
+                vec![
+                    json!(track),
+                    json!(ceiling),
+                    json!(release),
+                    json!(lookahead),
+                ],
             ),
+            AudioCommand::Duck {
+                track,
+                source,
+                settings,
+            } => {
+                let mut args = vec![json!(track), id(*source)];
+                args.extend(settings.iter().map(|v| json!(v)));
+                ("duck", args)
+            }
+            AudioCommand::MusicTempo { music, bpm, at } => {
+                ("musicTempo", vec![json!(music), json!(bpm), json!(at)])
+            }
             AudioCommand::MusicCreate {
                 music,
                 bpm,
@@ -314,21 +348,23 @@ impl AudioCommand {
                 stems,
                 at,
                 fade,
+                via,
             } => {
                 let stems = stems
                     .iter()
                     .map(|(name, sound, volume, bars)| json!([name, sound.0, volume, bars]))
                     .collect::<Vec<_>>();
-                (
-                    "musicPlay",
-                    vec![
-                        json!(music),
-                        json!(section),
-                        Value::Array(stems),
-                        json!(at),
-                        json!(fade),
-                    ],
-                )
+                let mut args = vec![
+                    json!(music),
+                    json!(section),
+                    Value::Array(stems),
+                    json!(at),
+                    json!(fade),
+                ];
+                if let Some((sound, bars)) = via {
+                    args.extend([json!(sound.0), json!(bars)]);
+                }
+                ("musicPlay", args)
             }
             AudioCommand::MusicStem {
                 music,
@@ -445,11 +481,12 @@ fn set_compressor(track: u32, settings: [f64; 5]) {
     push_command(AudioCommand::Compressor { track, settings });
 }
 
-fn set_limiter(track: u32, ceiling: Option<f64>, release: f64) {
+fn set_limiter(track: u32, ceiling: Option<f64>, release: f64, lookahead: f64) {
     push_command(AudioCommand::Limiter {
         track,
         ceiling,
         release,
+        lookahead,
     });
 }
 
@@ -886,14 +923,16 @@ pub mod audio_api {
     }
 
     /// Holds the whole mix under `ceiling` dB, so a pile of loud sounds never clips (the
-    /// master volume comes after it).
-    #[optional(ceiling = -1, release = 0.05)]
-    pub fn set_master_limiter(ceiling: f64, release: f64) {
-        super::set_limiter(0, Some(ceiling), release);
+    /// master volume comes after it). With a `lookahead` (seconds, at most 0.02; 0.005 is
+    /// usual) it turns down ahead of a peak instead of at it, which keeps hard hits clean, and
+    /// the mix is that much late.
+    #[optional(ceiling = -1, release = 0.05, lookahead = 0)]
+    pub fn set_master_limiter(ceiling: f64, release: f64, lookahead: f64) {
+        super::set_limiter(0, Some(ceiling), release, lookahead);
     }
 
     pub fn remove_master_limiter() {
-        super::set_limiter(0, None, 0.05);
+        super::set_limiter(0, None, 0.05, 0.0);
     }
 
     /// How far the master's compressor and limiter are turning the mix down, in dB.
@@ -1137,15 +1176,44 @@ pub mod audio_api {
             super::set_compressor(self.0, [-18.0, 1.0, 0.01, 0.15, 0.0]);
         }
 
-        /// Holds the bus under `ceiling` dB (0 is full scale): peaks are caught at once and
-        /// let go over `release` seconds. Needs a bus made with `effects`.
-        #[optional(ceiling = -1, release = 0.05)]
-        pub fn set_limiter(self, ceiling: f64, release: f64) {
-            super::set_limiter(self.0, Some(ceiling), release);
+        /// Holds the bus under `ceiling` dB (0 is full scale): peaks are caught at once (or, with
+        /// a `lookahead` of up to 0.02 seconds, turned down ahead of them, the bus that much
+        /// late) and let go over `release` seconds. Needs a bus made with `effects`.
+        #[optional(ceiling = -1, release = 0.05, lookahead = 0)]
+        pub fn set_limiter(self, ceiling: f64, release: f64, lookahead: f64) {
+            super::set_limiter(self.0, Some(ceiling), release, lookahead);
         }
 
         pub fn remove_limiter(self) {
-            super::set_limiter(self.0, None, 0.05);
+            super::set_limiter(self.0, None, 0.05, 0.0);
+        }
+
+        /// Ducks this bus under `source` (dialogue under which the music dips): while `source`
+        /// is louder than `threshold` dB this bus is turned down by `amount` dB, over `attack`
+        /// seconds, and back over `release`. Both buses need `effects`.
+        #[optional(amount = 9, threshold = -30, attack = 0.05, release = 0.4)]
+        pub fn duck_under(
+            self,
+            source: BusRef,
+            amount: f64,
+            threshold: f64,
+            attack: f64,
+            release: f64,
+        ) {
+            push_command(AudioCommand::Duck {
+                track: self.0,
+                source: Some(source.0),
+                settings: [amount, threshold, attack, release],
+            });
+        }
+
+        /// Stops ducking (it comes back over the release time).
+        pub fn stop_ducking(self) {
+            push_command(AudioCommand::Duck {
+                track: self.0,
+                source: None,
+                settings: [0.0, 0.0, 0.0, 0.4],
+            });
         }
 
         /// How far its compressor and limiter are turning it down, in dB (0 or less).

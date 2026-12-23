@@ -207,6 +207,9 @@ pub struct Audio<B: Backend = DefaultBackend> {
     loaded: Vec<Loaded>,
     /// Music players (`musicCreate`).
     music: HashMap<ScriptId, music::Music>,
+    /// Mixing to a device as time passes (offline mixes render on demand): music beats are
+    /// carried forward between the clock's updates.
+    realtime: bool,
 }
 
 /// What the mixer tells scripts each frame (see [`Audio::meters`]).
@@ -222,7 +225,9 @@ pub struct Meters {
 impl Audio<DefaultBackend> {
     /// Opens the default output device.
     pub fn new() -> Result<Self, String> {
-        Self::with_settings(AudioManagerSettings::default())
+        let mut audio = Self::with_settings(AudioManagerSettings::default())?;
+        audio.realtime = true;
+        Ok(audio)
     }
 }
 
@@ -249,6 +254,7 @@ where
             decodes: decode::Decodes::default(),
             loaded: Vec::new(),
             music: HashMap::new(),
+            realtime: false,
         })
     }
 
@@ -687,10 +693,36 @@ where
                         makeup_db,
                     });
             }
-            // `limiter track ceiling|null release`
+            // `limiter track ceiling|null release lookahead`
             "limiter" => {
                 let release = a.opt_num(2).unwrap_or(0.05);
-                self.dynamics(a.id(0)?)?.set_limiter(a.opt_num(1), release);
+                let lookahead = a.opt_num(3).unwrap_or(0.0);
+                self.dynamics(a.id(0)?)?
+                    .set_limiter(a.opt_num(1), release, lookahead);
+            }
+            // `duck track source|null amount threshold attack release`: `track` dips by `amount`
+            // dB while `source` (a track with the full chain too) is over `threshold` dB.
+            "duck" => {
+                let source = match a.opt_id(1) {
+                    Some(s) => Some(self.dynamics(s)?.clone()),
+                    None => None,
+                };
+                let amount = a.opt_num(2).unwrap_or(9.0);
+                let threshold = a.opt_num(3).unwrap_or(-30.0);
+                let attack = a.opt_num(4).unwrap_or(0.05);
+                let release = a.opt_num(5).unwrap_or(0.4);
+                self.dynamics(a.id(0)?)?.set_duck(
+                    source.as_ref(),
+                    amount,
+                    threshold,
+                    attack,
+                    release,
+                );
+            }
+            // `musicTempo id bpm at`: the clock's speed from the boundary on.
+            "musicTempo" => {
+                let at = a.opt_num(2).unwrap_or(2.0) as u8;
+                self.music_tempo(a.id(0)?, f64::from(a.num(1)?), at)?;
             }
             "musicCreate" => {
                 let bpm = f64::from(a.num(1)?);
@@ -718,7 +750,11 @@ where
                     .collect::<Vec<_>>();
                 let at = a.opt_num(3).unwrap_or(2.0) as u8;
                 let fade = f64::from(a.opt_num(4).unwrap_or(0.0));
-                self.music_play(a.id(0)?, &stems, at, fade)?;
+                // A transition segment played first: its sound and how many bars it lasts.
+                let via = a
+                    .opt_id(5)
+                    .map(|s| (s, a.opt_num(6).map_or(1.0, f64::from)));
+                self.music_play(a.id(0)?, &stems, at, fade, via)?;
             }
             "musicStem" => {
                 let fade = f64::from(a.opt_num(3).unwrap_or(0.0));

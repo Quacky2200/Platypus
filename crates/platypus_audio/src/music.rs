@@ -7,7 +7,8 @@
 //! on the next beat or bar, all its stems at the same tick, and the section before fades out
 //! from that tick, so changes land in time with the music.
 
-use std::time::Duration;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use kira::backend::Backend;
 use kira::clock::{ClockHandle, ClockSpeed, ClockTime};
@@ -28,6 +29,21 @@ pub(crate) struct Music {
     stems: Vec<(String, Instance)>,
     /// Stingers playing (or waiting for their beat): kept until they finish.
     stingers: Vec<Instance>,
+    /// The beat as last published and when it was first seen, for [`estimate`].
+    seen: Cell<(f64, Option<Instant>)>,
+}
+
+/// The longest a published beat is carried forward, seconds: a few audio blocks.
+const MAX_CARRY: f64 = 0.05;
+
+/// Kira publishes a clock's time as each audio block starts, so between blocks it stands still
+/// (~10 ms on a device): the beat `published` seen `since` seconds ago is carried forward by the
+/// time since at `beat_seconds` a beat, at most [`MAX_CARRY`].
+pub fn estimate(published: f64, since: f64, beat_seconds: f64) -> f64 {
+    if beat_seconds <= 0.0 {
+        return published;
+    }
+    published + since.clamp(0.0, MAX_CARRY) / beat_seconds
 }
 
 /// When a change asked for `at` (0 now, 1 the next beat, 2 the next bar) lands.
@@ -83,6 +99,7 @@ where
                 track,
                 stems: Vec::new(),
                 stingers: Vec::new(),
+                seen: Cell::new((f64::NAN, None)),
             },
         ) {
             for (_, s) in old.stems {
@@ -92,16 +109,18 @@ where
         Ok(())
     }
 
-    /// `musicPlay id section [[name, sound, volume, bars], ..] at fade`: the stems start together
-    /// at the boundary, fading in over `fade`; the playing ones fade out from it. A stem with
-    /// `bars` loops over its first that many bars (cutting a file's padding or tail, so it stays
-    /// on the clock); 0 loops the whole file.
+    /// `musicPlay id section [[name, sound, volume, bars], ..] at fade [via bars]`: the stems
+    /// start together at the boundary, fading in over `fade`; the playing ones fade out from it. A
+    /// stem with `bars` loops over its first that many bars (cutting a file's padding or tail, so
+    /// it stays on the clock); 0 loops the whole file. With `via` (a sound and how many bars it
+    /// lasts) that transition segment plays once from the boundary and the stems start after it.
     pub(crate) fn music_play(
         &mut self,
         id: ScriptId,
         stems: &[(String, ScriptId, f32, f64)],
         at: u8,
         fade: f64,
+        via: Option<(ScriptId, f64)>,
     ) -> Result<(), String> {
         let music = self
             .music
@@ -124,6 +143,29 @@ where
         for (_, s) in std::mem::take(&mut music.stems) {
             stop(s, fade_from(start, fade));
         }
+        // A transition segment: once from the boundary, the section on the tick it ends.
+        let start = match via {
+            Some((segment, bars)) => {
+                let segment_start = start;
+                let first = match start {
+                    StartTime::ClockTime(t) => t.ticks,
+                    // Now: the segment starts at once, the section on the beat after its bars.
+                    _ => music.clock.time().ticks + 1,
+                };
+                let ticks = first + (bars.max(0.0) * music.beats_per_bar as f64).round() as u64;
+                let section = StartTime::ClockTime(ClockTime {
+                    clock: music.clock.id(),
+                    ticks,
+                    fraction: 0.0,
+                });
+                let s = self.start_stem(segment, track, 1.0, segment_start, 0.0, None)?;
+                if let Some(m) = self.music.get_mut(&id) {
+                    m.stingers.push(s);
+                }
+                section
+            }
+            None => start,
+        };
         let mut started = Vec::new();
         for (name, sound, volume, bars) in stems {
             let end = (bars * bar_seconds).max(0.0);
@@ -320,6 +362,36 @@ where
         Ok(())
     }
 
+    /// `musicTempo id bpm at`: the clock runs at `bpm` from the boundary on; stems started
+    /// after it loop over bars of the new tempo.
+    pub(crate) fn music_tempo(&mut self, id: ScriptId, bpm: f64, at: u8) -> Result<(), String> {
+        let music = self
+            .music
+            .get_mut(&id)
+            .ok_or_else(|| format!("no music {id}"))?;
+        let bpm = bpm.clamp(1.0, 1000.0);
+        // A clock's own speed can't wait for its own time, so the change waits for as long as
+        // the boundary is away at the old tempo.
+        let realtime = self.realtime;
+        let start = match boundary(&music.clock, at, music.beats_per_bar) {
+            StartTime::ClockTime(t) => {
+                let beats = (t.ticks as f64 - music.beat(realtime, Instant::now())).max(0.0);
+                StartTime::Delayed(Duration::from_secs_f64(beats * music.beat_seconds))
+            }
+            other => other,
+        };
+        music.clock.set_speed(
+            ClockSpeed::TicksPerMinute(bpm),
+            Tween {
+                start_time: start,
+                duration: Duration::ZERO,
+                ..Default::default()
+            },
+        );
+        music.beat_seconds = 60.0 / bpm;
+        Ok(())
+    }
+
     pub(crate) fn music_remove(&mut self, id: ScriptId) {
         if let Some(m) = self.music.remove(&id) {
             for (_, s) in m.stems {
@@ -329,15 +401,56 @@ where
     }
 
     /// Beats since each player's first section started (whole beats plus the fraction); a
-    /// paused player keeps reporting the beat it holds.
+    /// paused player keeps reporting the beat it holds. On a device the published beat is carried
+    /// forward by the time since it was published ([`estimate`]); offline mixes render on demand,
+    /// so theirs is exact.
     pub fn music_beats(&self) -> Vec<(ScriptId, f64)> {
+        let now = Instant::now();
         self.music
             .iter()
             .filter(|(_, m)| m.clock.ticking() || m.paused)
-            .map(|(&id, m)| {
-                let t = m.clock.time();
-                (id, t.ticks as f64 + t.fraction)
-            })
+            .map(|(&id, m)| (id, m.beat(self.realtime, now)))
             .collect()
+    }
+}
+
+impl Music {
+    /// The beat now: as published, carried forward on a device ([`estimate`]).
+    fn beat(&self, realtime: bool, now: Instant) -> f64 {
+        let t = self.clock.time();
+        let beat = t.ticks as f64 + t.fraction;
+        if !realtime || !self.clock.ticking() {
+            return beat;
+        }
+        let (last, at) = self.seen.get();
+        let at = match at {
+            Some(at) if last == beat => at,
+            _ => {
+                self.seen.set((beat, Some(now)));
+                now
+            }
+        };
+        estimate(
+            beat,
+            now.duration_since(at).as_secs_f64(),
+            self.beat_seconds,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // M11-MUS-08
+    #[test]
+    fn a_published_beat_is_carried_forward_by_the_time_since_up_to_a_few_blocks() {
+        // 120 bpm: half a second a beat.
+        let e = super::estimate(4.0, 0.01, 0.5);
+        assert!((e - 4.02).abs() < 1e-9, "10 ms on: {e}");
+        assert_eq!(super::estimate(4.0, 0.0, 0.5), 4.0, "just published");
+        assert!(
+            (super::estimate(4.0, 2.0, 0.5) - 4.1).abs() < 1e-9,
+            "a stalled clock (paused audio thread) isn't run on"
+        );
+        assert_eq!(super::estimate(4.0, -1.0, 0.5), 4.0);
     }
 }

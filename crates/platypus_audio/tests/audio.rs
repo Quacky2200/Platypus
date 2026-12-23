@@ -827,3 +827,207 @@ fn paused_music_holds_its_clock_and_stems_and_resumes_in_step() {
     assert!((l - 0.5).abs() < 1e-3, "playing again: {l}");
     assert!(a.music_beats()[0].1 > still, "and counting");
 }
+
+/// 0.1 s at 0.1 then 0.1 s at 0.9, through a bus with the full chain and a -6 dB limiter looking
+/// `lookahead` seconds ahead: the mix, and the frame where the loud part arrives.
+fn limited_step(lookahead: f64) -> (Vec<[f32; 2]>, usize) {
+    let mut a = audio();
+    let mut frames = vec![[0.1, 0.1]; (0.1 * RATE as f32) as usize];
+    frames.extend(vec![[0.9, 0.9]; (0.1 * RATE as f32) as usize]);
+    a.load_frames(1, RATE, frames);
+    op(
+        &mut a,
+        "bus",
+        vec![num(5.0), Value::Null, num(1.0), num(2.0)],
+    );
+    op(
+        &mut a,
+        "limiter",
+        vec![num(5.0), num(-6.0), num(0.05), num(lookahead)],
+    );
+    op(
+        &mut a,
+        "play",
+        vec![num(1.0), num(1.0), num(5.0), arr(&[1.0, 1.0, 0.0, 0.0])],
+    );
+    let out = a.backend_mut().render(2400);
+    let step = out.iter().position(|f| f[0] > 0.3).expect("the loud part");
+    (out, step)
+}
+
+// M11-DYN-03
+#[test]
+fn a_lookahead_limiter_turns_down_before_a_peak_and_never_past_its_ceiling() {
+    let (plain, at) = limited_step(0.0);
+    assert!(
+        (plain[at - 1][0] - 0.1).abs() < 1e-4,
+        "without lookahead the quiet part is untouched up to the peak"
+    );
+    // 5 ms is 40 frames at 8 kHz.
+    let (ahead, step) = limited_step(0.005);
+    assert_eq!(step, at + 40, "the track is the lookahead late");
+    assert!(
+        peak(&ahead) <= 0.502,
+        "never past the ceiling: {}",
+        peak(&ahead)
+    );
+    assert!(ahead[step][0] > 0.49, "at the ceiling, not under it");
+    let before = ahead[step - 1][0];
+    assert!(
+        before < 0.07,
+        "already turned down when the peak arrives: {before}"
+    );
+    let earlier = ahead[step - 20][0];
+    assert!(
+        earlier < 0.1 && earlier > before,
+        "sloping down ahead of it: {earlier}"
+    );
+    assert!(
+        (ahead[step - 45][0] - 0.1).abs() < 1e-4,
+        "untouched before the lookahead"
+    );
+}
+
+// M11-DYN-04
+#[test]
+fn a_bus_ducks_under_another_while_it_is_loud_and_comes_back() {
+    let mut a = audio();
+    a.load_frames(1, RATE, tone(4.0));
+    a.load_frames(2, RATE, tone(0.5));
+    for bus in [5.0, 6.0] {
+        op(
+            &mut a,
+            "bus",
+            vec![num(bus), Value::Null, num(1.0), num(2.0)],
+        );
+    }
+    // Music on 5 dips 12 dB while the "dialogue" on 6 is over -30 dB.
+    op(
+        &mut a,
+        "duck",
+        vec![
+            num(5.0),
+            num(6.0),
+            num(12.0),
+            num(-30.0),
+            num(0.01),
+            num(0.05),
+        ],
+    );
+    op(
+        &mut a,
+        "play",
+        vec![num(1.0), num(1.0), num(5.0), arr(&[1.0, 1.0, 0.0, 0.0])],
+    );
+    a.backend_mut().render(800);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.5).abs() < 1e-3, "no dialogue, no dip: {l}");
+    op(
+        &mut a,
+        "play",
+        vec![num(2.0), num(2.0), num(6.0), arr(&[1.0, 1.0, 0.0, 0.0])],
+    );
+    a.backend_mut().render(800);
+    let [l, _] = level(&a.backend_mut().render(400));
+    // 0.5 dialogue plus 0.5 music 12 dB down (0.126).
+    assert!((l - 0.626).abs() < 0.01, "the music dips under it: {l}");
+    assert!(
+        reduction(&a, 5) < -11.0,
+        "its meter shows the dip: {}",
+        reduction(&a, 5)
+    );
+    // The dialogue ends (0.5 s long, 0.35 s from here): the music comes back over the release
+    // (0.05 s), all of it 0.5 s later.
+    a.backend_mut().render(6800);
+    let [l, _] = level(&a.backend_mut().render(400));
+    assert!((l - 0.5).abs() < 1e-3, "back up: {l}");
+    // A source without the full chain is refused.
+    op(&mut a, "bus", vec![num(7.0), Value::Null, num(1.0)]);
+    assert!(a.apply("duck", &[num(5.0), num(7.0)]).is_err());
+    op(&mut a, "duck", vec![num(5.0), Value::Null]);
+}
+
+// M11-MUS-06
+#[test]
+fn a_transition_segment_plays_between_two_sections_on_the_clock() {
+    let mut a = audio();
+    a.load_frames(1, RATE, tone(0.8));
+    a.load_frames(2, RATE, vec![[0.25, 0.25]; (0.8 * RATE as f32) as usize]);
+    // A one-bar fill (0.4 s at 600 bpm, four beats) at 0.75.
+    a.load_frames(3, RATE, vec![[0.75, 0.75]; (0.4 * RATE as f32) as usize]);
+    op(
+        &mut a,
+        "musicCreate",
+        vec![num(1.0), num(600.0), num(4.0), Value::Null],
+    );
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "calm".into(),
+            Value::Array(vec![stem("pad", 1.0, 1.0)]),
+            num(2.0),
+            num(0.0),
+        ],
+    );
+    a.backend_mut().render(800); // to 0.1 s
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "fight".into(),
+            Value::Array(vec![stem("pad", 2.0, 1.0)]),
+            num(2.0),
+            num(0.0),
+            num(3.0),
+            num(1.0),
+        ],
+    );
+    a.backend_mut().render(2000); // to 0.35 s
+    let [l, _] = level(&a.backend_mut().render(200)); // to 0.375 s
+    assert!((l - 0.5).abs() < 1e-3, "the calm section to the bar: {l}");
+    a.backend_mut().render(400); // to 0.425 s
+    let [l, _] = level(&a.backend_mut().render(2400)); // to 0.725 s
+    assert!((l - 0.75).abs() < 1e-3, "the fill alone for its bar: {l}");
+    a.backend_mut().render(800); // to 0.825 s
+    let [l, _] = level(&a.backend_mut().render(400)); // to 0.875 s
+    assert!((l - 0.25).abs() < 1e-3, "then the new section: {l}");
+}
+
+// M11-MUS-07
+#[test]
+fn a_tempo_change_lands_on_the_bar_and_the_beats_count_at_the_new_speed() {
+    let mut a = audio();
+    a.load_frames(1, RATE, tone(2.0));
+    op(
+        &mut a,
+        "musicCreate",
+        vec![num(1.0), num(300.0), num(4.0), Value::Null],
+    );
+    op(
+        &mut a,
+        "musicPlay",
+        vec![
+            num(1.0),
+            "only".into(),
+            Value::Array(vec![stem("bed", 1.0, 1.0)]),
+            num(0.0),
+            num(0.0),
+        ],
+    );
+    a.backend_mut().render(1600); // to 0.2 s: beat 1
+    // The clock's time is published as a block starts: bring it up to date.
+    a.backend_mut().render(1);
+    // Twice as fast from the bar at 0.8 s (beat 4).
+    op(&mut a, "musicTempo", vec![num(1.0), num(600.0), num(2.0)]);
+    a.backend_mut().render(4000); // to 0.7 s
+    a.backend_mut().render(1);
+    let b = beats(&a, 1);
+    assert!((b - 3.5).abs() < 0.1, "the old tempo until the bar: {b}");
+    a.backend_mut().render(3999); // to 1.2 s: half a beat, then 0.4 s at 0.1 s a beat
+    a.backend_mut().render(1);
+    let b = beats(&a, 1);
+    assert!((b - 8.0).abs() < 0.15, "four more beats in 0.4 s: {b}");
+}

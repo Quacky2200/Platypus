@@ -2729,9 +2729,15 @@ per-object CPU work, not the draw count, is what grows. Steps:
   `paused` (the clock, stems and stingers held together, a paused player still reporting its beat); `examples/sine-circle-demo`
   plays its song as a 120 bpm `Music`, its transitions lasting whole beats on the song's clock, the curve jumping or
   its depth leaping on bars (`M11-MUS-04..05`)
-- [ ] Audio, rest: a lookahead limiter (this one catches peaks at once, which can distort hard transients), ducking
+- [x] Audio, rest: a lookahead limiter (this one catches peaks at once, which can distort hard transients), ducking
   (sidechain: music under dialogue), tempo changes, transition segments between
   sections, `Music` beats read a block late (kira publishes its clock as each block starts, ~10 ms on a device)
+  (2026-12-23: `setLimiter(ceiling, release, lookahead)` (at most 20 ms: the window's smallest needed gain, averaged,
+  so it slopes down before a peak and never passes the ceiling; the track is that much late); `Bus.duckUnder(source,
+  amount, threshold, attack, release)` / `stopDucking` (by the source's level a block before); `Music.setTempo(bpm,
+  at)` (the clock's speed after a delay to the boundary: a clock can't wait for its own time); `Music.addTransition(from
+  | "*", to, src, bars)`: a segment once from the boundary, the section when it ends; on a device the beat is carried
+  forward from when it was published, at most 50 ms (`M11-DYN-03..04`, `M11-MUS-06..09`)
 - [x] Shipping: crash report upload (`project.json` `crashReports: { "url" }`, http(s) only: the crash dialog shows "Send
   report", which posts `{ game, reason, report }` as JSON with `fetch` (`crash_send.tsx`, a stub where the host has no
   networking), only on the player's click) (`M11-CRS-01..03`)

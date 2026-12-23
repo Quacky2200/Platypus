@@ -51,6 +51,8 @@ struct Player {
     beat: f64,
     paused: bool,
     removed: bool,
+    /// Transition segments by (from, to) section ("*": any): the sound and the bars it lasts.
+    transitions: HashMap<(String, String), (SoundRef, f64)>,
     on_beat: Listeners<(f64,)>,
     on_bar: Listeners<(f64,)>,
 }
@@ -133,6 +135,16 @@ pub fn set_beats(beats: &[(u32, f64)]) {
     }
 }
 
+/// The sound of a stem or segment file, loaded once (streamed).
+fn stem_sound(src: &str) -> SoundRef {
+    if let Some(s) = st(|s| s.sounds.get(src).copied()) {
+        return s;
+    }
+    let sound = load_sound(src, Some(true));
+    st(|s| s.sounds.insert(src.to_owned(), sound));
+    sound
+}
+
 /// Forgets every player (a test, or a reload).
 pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::default());
@@ -176,12 +188,7 @@ pub mod music_api {
         /// (the default) loops the whole file.
         #[optional(volume = 1, bars = 0)]
         pub fn add_stem(self, section: &str, name: &str, src: &str, volume: f64, bars: f64) {
-            let sound = st(|s| s.sounds.get(src).copied());
-            let sound = sound.unwrap_or_else(|| {
-                let sound = load_sound(src, Some(true));
-                st(|s| s.sounds.insert(src.to_owned(), sound));
-                sound
-            });
+            let sound = super::stem_sound(src);
             with(self, |p| {
                 p.sections
                     .entry(section.to_owned())
@@ -210,22 +217,64 @@ pub mod music_api {
                         })
                         .collect::<Vec<_>>()
                 });
+                // A transition segment from the playing section (or any) to this one.
+                let via = stems.as_ref().and(
+                    [p.section.as_str(), "*"]
+                        .iter()
+                        .find_map(|from| {
+                            p.transitions.get(&((*from).to_owned(), section.to_owned()))
+                        })
+                        .copied()
+                        .filter(|_| !p.section.is_empty() && p.section != section),
+                );
                 if stems.is_some() {
                     p.section = section.to_owned();
                 }
-                stems
+                stems.map(|s| (s, via))
             });
             match stems {
-                Some(stems) => push_command(AudioCommand::MusicPlay {
+                Some((stems, via)) => push_command(AudioCommand::MusicPlay {
                     music: self.0,
                     section: section.to_owned(),
                     stems,
                     at: at_code(at, 2),
                     fade,
+                    via,
                 }),
                 None => {
                     crate::log::log_api::warning(&format!("Music.play: no section `{section}`"))
                 }
+            }
+        }
+
+        /// A transition segment: switching from section `from` (`"*"`: any) to `to`, the file
+        /// at `src` (a fill, a riser) plays once from the boundary, lasting `bars` bars, and
+        /// `to` starts when it ends.
+        #[optional(bars = 1)]
+        pub fn add_transition(self, from: &str, to: &str, src: &str, bars: f64) {
+            let sound = super::stem_sound(src);
+            with(self, |p| {
+                p.transitions
+                    .insert((from.to_owned(), to.to_owned()), (sound, bars.max(0.0)))
+            });
+        }
+
+        /// Changes the tempo to `bpm` `at` the next `"bar"` (the default), `"beat"` or `"now"`:
+        /// the beats and bars count on at the new speed, and stems started after it loop over
+        /// bars of it (play a section recorded at that tempo with it).
+        #[optional(at)]
+        pub fn set_tempo(self, bpm: f64, at: &str) {
+            let bpm = bpm.clamp(1.0, 1000.0);
+            let live = with(self, |p| {
+                p.bpm = bpm;
+                true
+            });
+            if live {
+                push_command(AudioCommand::MusicTempo {
+                    music: self.0,
+                    bpm,
+                    at: at_code(at, 2),
+                });
             }
         }
 
@@ -488,6 +537,66 @@ mod tests {
         assert!(!music.playing());
         music.remove();
         assert_eq!(music.bpm(), 0.0, "forgotten");
+        crate::audio::reset();
+    }
+
+    fn via_of(cmds: &[AudioCommand]) -> Option<Option<(SoundRef, f64)>> {
+        match cmds.last() {
+            Some(AudioCommand::MusicPlay { via, .. }) => Some(*via),
+            _ => None,
+        }
+    }
+
+    // M11-MUS-09
+    #[test]
+    fn a_transition_plays_between_its_sections_and_tempo_changes_reach_the_mixer() {
+        crate::audio::reset();
+        let music = MusicRef::create(100.0, 4.0, BusRef(0));
+        for s in ["calm", "fight", "boss"] {
+            music.add_stem(s, "bed", &format!("music/{s}.ogg"), 1.0, 0.0);
+        }
+        music.add_transition("calm", "fight", "music/riser.ogg", 2.0);
+        music.add_transition("*", "boss", "music/gong.ogg", 1.0);
+        music.play("calm", "", 0.0);
+        assert_eq!(
+            via_of(&take_commands()),
+            Some(None),
+            "the first section: no transition"
+        );
+        music.play("fight", "", 0.0);
+        let via = via_of(&take_commands()).flatten();
+        assert_eq!(
+            via.map(|v| v.1),
+            Some(2.0),
+            "calm to fight through the riser"
+        );
+        music.play("calm", "", 0.0);
+        assert_eq!(
+            via_of(&take_commands()),
+            Some(None),
+            "none back the other way"
+        );
+        music.play("boss", "", 0.0);
+        let via = via_of(&take_commands()).flatten();
+        assert_eq!(
+            via.map(|v| v.1),
+            Some(1.0),
+            "any section to the boss: the gong"
+        );
+        assert_ne!(via.map(|v| v.0), None);
+        music.play("boss", "", 0.0);
+        assert_eq!(via_of(&take_commands()), Some(None), "not into itself");
+
+        music.set_tempo(140.0, "beat");
+        assert!(matches!(
+            take_commands().last(),
+            Some(AudioCommand::MusicTempo {
+                bpm: 140.0,
+                at: 1,
+                ..
+            })
+        ));
+        assert_eq!(music.bpm(), 140.0);
         crate::audio::reset();
     }
 }
