@@ -566,7 +566,7 @@ draws, the app reads per-thread registries and a command queue. **No change to `
 ### Mods (`Mods`)
 
 `platypus_engine_api::mods`: content mods, folders of assets laid over the game's own (how the host mounts them: [platypus-build.md](platypus-build.md, "Content mods")).
-`Mods.list()` is JSON, `[{ id, name, version, description, folder, enabled }]` in mount order (a later one wins). `Mods.enabledCount` is how many
+`Mods.list()` is JSON, `[{ id, name, version, description, folder, enabled, script, scriptStatus }]` in mount order (a later one wins). `script` is the mod's `mod.json` `script` ("" for a data mod); `scriptStatus` is "" (no script, or not run), `running`, `not allowed` (the game's `project.json` doesn't set `scriptMods`) or why it was left out (see [platypus-build.md](platypus-build.md), "Content mods"). `Mods.enabledCount` is how many
 are on. `Mods.setEnabled(id, on)` turns one on or off at once in the list, remembers it for the next start and returns false for an id that
 isn't a mod. `Mods.addFolder(id, folder)` adds a folder after the others (a Steam Workshop item's: `Mods.addFolder("workshop:" + item.id, item.folder)`).
 A change reaches assets loaded after it; ones already loaded stay as they were. Tests `M11-MOD-01`..`02`; `examples/mods`.

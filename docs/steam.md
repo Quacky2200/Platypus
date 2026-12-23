@@ -158,6 +158,11 @@ const top = JSON.parse(await Steam.downloadScores("HIGH_SCORES", "global", 1, 10
 - Pass the arguments positionally: an options object for these two functions does not compile yet (a reported
   compiler gap).
 
+- `Steam.uploadScoreWithDetails(board, score, details, keepBest = true, ascending = false)` also keeps up to 64 whole numbers
+  with the entry (a lap's splits, the car used); downloaded entries then carry `details` (numbers) and `file` (a handle, 0 for none).
+- `Steam.attachScoreFile(board, name)` attaches the player's cloud file `name` (a replay, a ghost) to their entry, shared so others
+  can fetch it; it resolves with `{}`. `Steam.downloadScoreFile(file)` takes an entry's `file` and resolves with the file's text.
+
 ### Steam Cloud
 
 ```ts
@@ -170,6 +175,9 @@ const files = JSON.parse(Steam.cloudFiles()) as { name: string; size: number }[]
 Files are text. Steam keeps a local copy and syncs it itself, so reads and writes are plain calls. `cloudEnabled`
 is true when the player's account and the app both have Cloud on. The app's Steamworks settings must give it cloud
 quota (bytes and files), or writes fail. It runs over `ISteamRemoteStorage`.
+
+`Steam.cloudWriteBytes(name, data: Uint8Array)` and `Steam.cloudReadBytes(name)` do the same for binary files (a picture, a packed
+replay); a missing file reads as empty. `SaveGame` already keeps its slots in Steam Cloud ([platypus-api.md](platypus-api.md)).
 
 ### Workshop items
 
@@ -184,6 +192,19 @@ The items the player is subscribed to; ids are strings (they don't fit a double)
 game does with them is its own (`Mods.addFolder` lays them over the game's assets, [platypus-api.md](platypus-api.md#mods-mods)). Without
 Steam the list is empty. It runs over `ISteamUGC` (interface versions v016 to v021, tried newest first). Newer versions add a trailing
 `bool includeLocallyDisabled` to the count and list calls; it is always passed, as false. Not run against real Steam.
+
+Publishing and subscribing (promises, rejecting with Steam's reason):
+
+- `Steam.publishWorkshopItem(item, title, description, folder, preview, visibility, note)` makes a new item (`item` ""), or updates
+  the one with that id. `folder` holds its files, `preview` is a picture file, `visibility` is `public`, `friends`, `private` or
+  `unlisted`, `note` is the change note; empty fields stay as they are. It resolves with JSON `{ id, needsAgreement }`: when
+  `needsAgreement` is true the player must accept the Workshop's agreement before others see the item (`Steam.openOverlay` can show it).
+- `Steam.publishProgress()` is how far the upload has got, 0 to 1 (1 when nothing is uploading).
+- `Steam.subscribeWorkshopItem(id)` / `unsubscribeWorkshopItem(id)` subscribe the player to an item (or drop it) from inside the game;
+  Steam downloads or removes the files, and `workshopItems()` lists it once they are there. Both resolve with `{}`.
+
+All of these run over `ISteamUGC` and the leaderboard and Remote Storage flat API, decoded per platform layout; `MemoryBackend` has them,
+but they have not run against a real Steam app.
 
 ### Lobbies
 
@@ -438,7 +459,7 @@ fetch it. See [platypus-build.md](platypus-build.md).
 - **Checked with one account.** A lobby with a second member, chat between two players, an invite arriving and a
   "Join Game" request are tested on the in-memory world, not on the real Steam: it needs two accounts. The same
   player's own lobby, own chat message, own data change and a connection to their own Steam id are checked for real.
-- **Leaderboards and Cloud** have not run against a real Steam app: they need the game's own app id with a
+- **Leaderboards (details, attached files), Cloud (bytes) and Workshop publishing and subscribing** have not run against a real Steam app: they need the game's own app id with a
   leaderboard configured (Spacewar has none for you), and cloud quota in its Steamworks settings.
 - **The overlay** is checked only to be off when Steam did not start the game; whether it draws over Platypus's
   renderers, and the invite dialog, are not.
