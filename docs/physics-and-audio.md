@@ -198,7 +198,10 @@ The result is returned so `step_physics` can still call `__platypus_physics`.
 - `BoxCollider`, `SphereCollider`, `CapsuleCollider` (`size`/`radius`/`height`, `center`), `MeshCollider`
   (`points` and `indices`, or `sharedMesh` for a render mesh; `convex` makes a hull, which can move
   with a Rigidbody), all with `isTrigger` and a `PhysicsMaterial` (`friction`, `restitution`). Changes
-  send `physics.colliderSet` or rebuild the collider.
+  send `physics.colliderSet` or rebuild the collider. A non-convex mesh collider on a dynamic body (or on one turned dynamic
+  later) becomes a V-HACD convex decomposition (`platypus_physics/src/mass.rs`), made once per mesh and cached.
+- `Rigidbody.centerOfMass` (body space) / `resetCenterOfMass()`: unset, the mass is centred as the colliders give it. Set, each
+  collider's own centre is shifted so the sum lands there; this is redone after mass and collider changes, and saved with the scene.
 - `CharacterController`: a capsule on a kinematic body (`radius`, `height`, `slopeLimit`, `stepOffset`)
   moved with `move(motion)` or `simpleMove(speed)` (which adds gravity). `isGrounded` and `velocity`
   come from the last step. It is a handle-level character underneath (`makeCharacter`).
@@ -347,6 +350,10 @@ an offline mixer renders and drops that much audio, so sounds still progress and
 (track 0) and every bus made with `effects`. It runs after the reverb and echo, so their tails are held under the ceiling too.
 It is linked stereo: it follows the louder channel, so the picture stays put. A compressor (threshold dB, ratio, attack, release,
 makeup dB; a ratio of 1 is off) feeds a brickwall limiter (a ceiling in dB, instant attack so nothing passes the ceiling, a release).
+With a lookahead (up to 20 ms, 5 ms is usual) the limiter takes the smallest gain any frame in the window needs, averaged over
+the window, so it slopes down before a peak and never lets one past the ceiling; the track is that much late. A bus can also duck
+under another (both with the full chain): while the source is over a threshold, judged by its level a block before, the bus is
+turned down by an amount over the attack and back over the release.
 Both are off and skipped until set. The effect reports how far it turned the last block down (dB, 0 or less, makeup left out).
 Settings cross to the audio thread through atomics and take effect on the next block; the envelopes smooth the change.
 
@@ -355,8 +362,9 @@ A track made without effects answers with an error. A track's volume, the master
 so the limiter's ceiling is before the master volume.
 
 Script API ([platypus_engine_api audio.rs](../crates/platypus_engine_api/src/audio.rs)): `Bus.setCompressor` / `removeCompressor` /
-`setLimiter` / `removeLimiter` / `gainReduction`, and for the master `audio.setMasterCompressor` / `removeMasterCompressor` /
-`setMasterLimiter` / `removeMasterLimiter` / `masterGainReduction`. `Mixer::meters()` gives each track's reduction every frame
+`setLimiter(ceiling, release, lookahead)` / `removeLimiter` / `gainReduction`, `duckUnder(source, amount, threshold, attack, release)` /
+`stopDucking`, and for the master `audio.setMasterCompressor` / `removeMasterCompressor` /
+`setMasterLimiter(ceiling, release, lookahead)` / `removeMasterLimiter` / `masterGainReduction`. `Mixer::meters()` gives each track's reduction every frame
 (`Meters::reduction`); the host hands it to `platypus_engine_api::audio::set_reduction`, which `gainReduction` reads.
 
 Tests `M11-DYN-01` (limiter) and `M11-DYN-02` (compressor).
@@ -381,6 +389,11 @@ a time. A section is a set of stems (pads, bass, drums, ...), looping streamed f
 - `stinger(src, at, volume)`: a one-shot (a hit, a fanfare) played once, not looped, on the music's track. `at` is `"beat"` (the
   default), `"bar"` or `"now"`, so it lands in time. If the clock isn't ticking, it starts, and the stinger plays on tick 0.
   Stems loop only when they are started as stems.
+- `setTempo(bpm, at)`: `at` is `"bar"` (the default), `"beat"` or `"now"`. The clock's speed changes at the boundary (done as a
+  delay to it, since kira's clock can't wait for its own time); beats and bars count on at the new speed, and stems started after it
+  loop over bars of the new tempo, so play a section recorded at that tempo.
+- `addTransition(from, to, src, bars)`: `from` may be `"*"` (any section). Switching from `from` to `to`, the file at `src` (a fill,
+  a riser) plays once from the boundary for `bars` bars, and the `to` section starts when it ends.
 - `stop({ fade, at })`: fades out from `at` (default now). The clock keeps counting, so the next `play` still lands on the beat.
   `remove()` stops at once and forgets the player.
 - Reads: `section`, `playing`, `beat` (with the fraction, -1 before the first section), `bar`, `beatInBar`, `bpm`, `beatsPerBar`.
@@ -390,7 +403,8 @@ Mixer ops: `musicCreate`, `musicPlay`, `musicStem`, `musicStop`, `musicRemove`. 
 (`Meters::music`) and each track's reduction. The host sets the reductions directly and sends the beats through `Native::music_beats`,
 so the `onBeat` / `onBar` closures run inside the scene's script scope. Each file is loaded once however many sections use it.
 
-Known limits: kira publishes clock time only as an audio block starts, so beats read up to a block late (about 10 ms on a device).
+Known limits: kira publishes clock time only as an audio block starts. On a device the beat is carried forward from when kira last
+published it (at most 50 ms), so it is no longer a block late; tempo changes use that beat too.
 Stems in a section should be the same length, or they drift apart as they loop.
 
 Tests `M11-MUS-01` (mixer: starts, bar boundary, levels) and `M11-MUS-02` (script API: stems, defaults, carried levels, beats).
@@ -424,6 +438,11 @@ car on raycast wheels: rapier's `DynamicRayCastVehicleController` over a dynamic
 - `setEngine(i, force)`, `setBrake(i, force)` and `setSteering(i, degrees)` (positive turns left) are set each frame, per wheel.
 - `wheelGrounded(i)`, `wheelPosition(i)` (world) and `wheelSpin(i)` (degrees) place the wheels' meshes. `wheelCount` and `speed`
   (metres a second) are properties. `destroy()` takes the wheels off; the body stays.
+- `addAntiRollBar(left, right, stiffness)` ties two wheels of one axle (stiffness in newtons per metre, a few thousand for a car;
+  false for a wheel it hasn't): the side whose spring is more extended is pushed down and the other up, so the body rolls less.
+- `wheelSideSlip(i)` is the sideways speed at the tyre's contact in metres a second (0 off the ground): past a few, play a skid
+  sound or leave marks.
+- Driving or steering wakes a sleeping chassis (rapier's wheels push it without waking it, so a parked car once never drove off).
 
 Tuning, from the example: a heavy chassis (900 kg), moderate grip so the tyres slide before a high car rolls over, and less
 steering lock at speed. `Vehicle.create` needs the body made, which the next physics step does, so the example retries after

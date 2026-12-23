@@ -270,7 +270,8 @@ Details in [physics-and-audio.md](physics-and-audio.md#ragdolls).
 
 `Vehicle.create(body)` makes a raycast car of a dynamic `Rigidbody`; `addWheel(at, radius, suspension?, stiffness?, grip?)`,
 `setEngine` / `setBrake` / `setSteering(wheel, ...)` (degrees, positive turns left), `wheelGrounded` / `wheelPosition` /
-`wheelSpin`, `wheelCount`, `speed` and `destroy()` finish the set. Forward is -z.
+`wheelSpin`, `wheelCount`, `speed` and `destroy()` finish the set. `addAntiRollBar(left, right, stiffness)` ties two wheels of an axle
+(newtons per metre) and `wheelSideSlip(i)` reads a tyre's sideways speed. Forward is -z.
 Details in [physics-and-audio.md](physics-and-audio.md#vehicles).
 
 ### Tweens
@@ -328,6 +329,8 @@ It runs in `time::advance` right after the tweens, on game time. See [animation-
 - `format(key, values)` fills `{0}`, `{1}` by place, and `{name}` from `"name=value"` entries.
 - `plural(key, count)` picks the form of the current language (CLDR's cardinal rules, in `plurals.rs`): `key.one`, `key.two`, `key.few`, `key.many` or `key.other`, with `{0}` as the count. Russian's 3 is `few` and its 5 `many`; English has only `one` and `other`, so the same count reads `key.other` there. A `key.zero` string, when the table has one, still wins for 0. `pluralForm(count)` names the form (`zero`, `one`, `two`, `few`, `many` or `other`) for the current language.
 - `loadFile(path)` adds the strings of a JSON table file in the game's assets (packs and mods included), shaped like `load`'s text, and returns how many it added. A file that can't be read, or isn't a table, adds nothing, returns 0 and logs a warning. It reads the file at once, so keep tables small or use one file per language.
+- `formatNumber(value, decimals?, locale?)`, `formatPercent(fraction, decimals?, locale?)`, `formatDate(date, style?, locale?)` and `formatTime(date, seconds?, locale?)` write numbers and dates the way a language does (`locale_formats.rs`: CLDR-style separators and grouping, percent, date and time patterns, month and weekday names for twelve languages; other locales write US English). `locale` defaults to the current one. `formatNumber` shows as many decimals as needed up to three unless `decimals` is given; `formatPercent` none unless given. `style` is `short`, `medium` (the default), `long` or `full`.
+- Right-to-left languages: a box with `direction: rtl` (inherited) lays its children out right to left; the layout is in web-ui (`docs/ui-tree.md`).
 - `setFont(locale, family)` and `fontFor(locale)` (same fallback as `get`) give a language its own font. `font` is the current language's family, or `""` for the game's own, ready for `style.fontFamily`.
 
 `examples/languages` is a title screen in English, French (with a zero form), German (a missing "credits" falls back to English) and Japanese (its own font, Yu Gothic UI). L cycles the language.
@@ -389,10 +392,10 @@ in `platypus_physics_api` (details in [physics-and-audio.md](physics-and-audio.m
 fadeIn, start, bus, emitter })`, `Playback` (`setVolume/Rate/Pan(v, fade?)`, `pause/resume/stop(fade?)`, `seek`, `playing`, `paused`,
 `onEnded(f)`), `Bus` (`audio.createBus({ volume, parent })`), `Emitter` (`audio.createEmitter(position, { minDistance, maxDistance, bus })`),
 `audio.setListener`, `audio.setMasterVolume`. A bus made with `effects` also has `setCompressor` / `removeCompressor` / `setLimiter` /
-`removeLimiter` / `gainReduction`, and the master has `audio.setMasterCompressor` / `removeMasterCompressor` / `setMasterLimiter` /
+`removeLimiter` / `gainReduction` (`setLimiter(ceiling, release, lookahead)` takes a lookahead in seconds, at most 0.02), `duckUnder(source, amount, threshold, attack, release)` / `stopDucking`, and the master has `audio.setMasterCompressor` / `removeMasterCompressor` / `setMasterLimiter` /
 `removeMasterLimiter` / `masterGainReduction` (`M11-DYN-01..02`). The `Music` namespace (`music.rs`: `Music.create(bpm, { beatsPerBar, bus })`,
 `addStem(section, name, src, { volume, bars })`, `play(section, { at, fade })`, `pause` / `resume` / `paused`, `setStemVolume`, `stemVolume`, `stop`, `remove`, `section`, `playing`, `beat`, `bar`, `beatInBar`, `bpm`,
-`beatsPerBar`, `onBeat` / `offBeat`, `onBar` / `offBar`, `stinger(src, at, volume)`) plays looping stems in sections on the beat (`M11-MUS-02`) and one-shot stingers (`M11-MUS-03`); the host reports beats
+`beatsPerBar`, `setTempo(bpm, at)`, `addTransition(from, to, src, bars)`, `onBeat` / `offBeat`, `onBar` / `offBar`, `stinger(src, at, volume)`) plays looping stems in sections on the beat (`M11-MUS-02`) and one-shot stingers (`M11-MUS-03`); the host reports beats
 through `Native::music_beats`. Both are in [physics-and-audio.md](physics-and-audio.md#compressor-and-limiter). Each change is an `AudioCommand`; the host takes them with `audio::take_commands()` and
 runs `command.to_op()` on `platypus_audio::Mixer::apply` (a `Load` carries the path and stream flag: the host reads the file and calls
 `Mixer::load`). When `Mixer::poll` reports finished playbacks the host calls `audio::ended(&[PlaybackRef])` (runs `onEnded`).
