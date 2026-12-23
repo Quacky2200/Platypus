@@ -95,7 +95,10 @@ fn a_negative_index_write_message_names_the_index() {
         "ar13_",
         413_000,
     );
-    assert!(got.starts_with("array index -2 cannot be written: "), "{got}");
+    assert!(
+        got.starts_with("array index -2 cannot be written: "),
+        "{got}"
+    );
 }
 
 // M9-TS-3034
