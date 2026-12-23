@@ -4,20 +4,18 @@ Work plan by milestone. Each task lists the tests from [TESTS.md](TESTS.md) that
 
 Legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
-## Resume point (2026-12-08)
+## Resume point (2026-12-23)
 
-- Target: tick every open M11 item (user: "iterate to tick all M11 off"), working in order on branch `engine-core`,
-  one commit per step, docs by a Sonnet subagent after each.
-- Done and committed today: M11.b (scene parse on workers, world / texture streaming), M11.c (data assets, save
-  games), M11.d (input), M11.e (moved-only check, parallel shown lists, Hi-Z occlusion; render bundles tried, no gain),
-  M11.f (async `generateLods`, dithered LOD cross-fades via `mesh_index` top bits, `lodBias` / `forceLodLevel`), M11.g
-  (custom `lighting`, shader textures 10/11, shared pipeline cache + warm-up, shader graphs + editor panel), M11.h
-  (compact compute skinning + auto switch, baked animation follow-ups and `.vat` files), M11.a (async physics
-  `Physics.asyncSimulation`, skinning prep on the pool, the render thread `render_thread.rs`, on by default:
-  `decisions.md` asks the user to confirm that default), M11.i animation, decals, cookies, water, terrain and
-  rendering rests.
-- Next, in order: the M11.i rest items cameras, cinematics, localization, physics, audio, shipping; then the full sweep,
-  merge-on-target, clean-branches.
+- Target: tick every open M11 item (user: "iterate to tick all M11 off") on branch `engine-core`. Every M11 item is
+  ticked and committed (last: `0ce2844a` shipping); docs after each step by a Sonnet subagent.
+- The render thread is on by default: `decisions.md` asks the user to confirm that default.
+- Now: the full sweep (the TypeScript session cleared it; tell it when the sweep is done: it will then ask for a
+  benchmark window, "benchmark window start" / reply "paused" / "benchmark window done"), then merge-on-target and
+  clean-branches. web-ui got one commit on its branch `ts-lang-split`: `9128781` (rtl layout).
+- Not run against real services: the new Steam calls (Workshop, attached files, details) are tested only against
+  `MemoryBackend` and decoded result layouts; they need the game's own Steam app.
+- Script mods: each mod is its own program at header base 90 000 000 + 100 000 per mod; two games loaded on one
+  thread (tests) collide on headers, so a test loads one game.
 - Limits found: group 1's fragment textures are at the 16 of `downlevel_defaults` (web-ui's `Gpu` asks for those): new
   per-material textures don't fit; the world pass is phases (`Depth` with AO, `Main`, `Blend` with a scene grab).
 - Goldens: `WEB_UI_UPDATE_GOLDEN=1` re-blesses `tests/golden/*.png` (look at the picture first).
