@@ -1,0 +1,6 @@
+{
+  "name": "Spinner",
+  "version": "1.0",
+  "description": "A script mod: a gold cube turning beside the hero",
+  "script": "main.ts"
+}

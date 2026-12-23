@@ -6,7 +6,9 @@
 // another (big and green) and is mounted after it, so it wins when both are on. Click a mod (or
 // press 1 / 2) to turn it on or off: the hero is read again from whatever is mounted now, and the
 // choice is remembered for the next start (`PlayerPrefs`). A game would also add Steam Workshop
-// items' folders with `Mods.addFolder`.
+// items' folders with `Mods.addFolder`. "Spinner" is a script mod (`mod.json` `script`, allowed by
+// `scriptMods` in `project.json`): compiled at start in a sandbox, it adds a turning cube; turning
+// it off takes effect at the next start.
 
 class Hero extends Component {
   @property title = "";

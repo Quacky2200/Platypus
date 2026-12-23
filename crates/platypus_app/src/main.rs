@@ -45,6 +45,7 @@ mod logging;
 mod main_window;
 mod mem_trace;
 pub(crate) mod mesh_lods;
+mod mod_scripts;
 pub(crate) mod models;
 mod models_fbx;
 mod mods;
@@ -674,6 +675,7 @@ fn run() -> Result<()> {
     steam_host::start(manifest.steam, &code_root);
     web_host::start(&manifest.name);
     let (m, i) = (manifest.clone(), info.clone());
+    mod_scripts::allow(manifest.script_mods);
     let mut native = native::Native::load_with(
         bundle,
         &mut scene.scene,

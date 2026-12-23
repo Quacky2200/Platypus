@@ -86,7 +86,7 @@ pub fn connect(app_id: u32, search: &[PathBuf]) -> Result<SteamBackend, String> 
         pending: Vec::new(),
         lobby: LobbyState::default(),
         search: SearchState::default(),
-        scores: scores::Scores::default(),
+        scores: scores::Scores::for_app(app_id),
         trace: std::env::var_os("PLATYPUS_STEAM_TRACE").is_some_and(|v| v != "0"),
     })
 }
@@ -327,11 +327,12 @@ impl Backend for SteamBackend {
         &mut self,
         board: &str,
         score: i32,
+        details: &[i32],
         keep_best: bool,
         ascending: bool,
     ) -> Option<u64> {
         self.scores
-            .upload(&self.api, board, score, keep_best, ascending)
+            .upload(&self.api, board, score, details, keep_best, ascending)
     }
 
     fn download_scores(
@@ -346,6 +347,30 @@ impl Backend for SteamBackend {
 
     fn take_answers(&mut self) -> Vec<(u64, Result<Answer, String>)> {
         self.scores.take()
+    }
+
+    fn attach_score_file(&mut self, board: &str, name: &str) -> Option<u64> {
+        self.scores.attach(&self.api, board, name)
+    }
+
+    fn download_file(&mut self, file: u64) -> Option<u64> {
+        self.scores.download_file(&self.api, file)
+    }
+
+    fn publish_item(
+        &mut self,
+        item: Option<u64>,
+        update: &platypus_engine_api::steam::ItemUpdate,
+    ) -> Option<u64> {
+        self.scores.publish(&self.api, item, update)
+    }
+
+    fn publish_progress(&mut self) -> Option<(u64, u64)> {
+        self.scores.progress(&self.api)
+    }
+
+    fn subscribe_item(&mut self, item: u64, on: bool) -> Option<u64> {
+        self.scores.subscribe(&self.api, item, on)
     }
 
     fn cloud_enabled(&self) -> bool {

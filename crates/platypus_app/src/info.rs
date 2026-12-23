@@ -44,6 +44,8 @@ pub struct Manifest {
     pub steam: Option<platypus_core::project::SteamConfig>,
     /// `crashReports.url`: where the crash dialog can send a report (`crash_dialog.rs`).
     pub crash_report_url: Option<String>,
+    /// `scriptMods`: enabled mods' scripts run, compiled in a sandbox (`mod_scripts.rs`).
+    pub script_mods: bool,
     /// `platypus.videoSettingsPrompt`: ask for the video settings once at startup
     /// (`video_prompt.rs`).
     pub video_settings_prompt: Option<bool>,
@@ -135,6 +137,7 @@ impl Manifest {
             fps: p.fps,
             steam: p.steam,
             crash_report_url: p.crash_report_url,
+            script_mods: p.script_mods,
             video_settings_prompt: p.video_settings_prompt,
             physical_units,
             srgb_colors,

@@ -15,7 +15,7 @@ use crate::steam::{
     Backend, LobbyInfo, LobbyKind, LobbyState, LobbyStatus, Member, SearchState, SearchStatus,
 };
 use crate::steam_events::{Event, LeftReason, emit};
-use crate::steam_scores::{Answer, ScoreEntry, ScoreRange, ranked};
+use crate::steam_scores::{Answer, ItemUpdate, ScoreEntry, ScoreRange, WorkshopItem, ranked};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -42,6 +42,12 @@ struct World {
     inboxes: BTreeMap<u64, Vec<Event>>,
     /// Leaderboards by name: lowest first or not, and each player's score in the order they came.
     boards: BTreeMap<String, (bool, Vec<(u64, i32)>)>,
+    /// Each entry's details and attached file, by (board, player).
+    extras: BTreeMap<(String, u64), (Vec<i32>, u64)>,
+    /// Files shared from players' clouds, by handle (from 1).
+    shared: BTreeMap<u64, Vec<u8>>,
+    /// Published Workshop items by id (from 1): what they were given and their author.
+    items: BTreeMap<u64, (ItemUpdate, u64)>,
 }
 
 impl World {
@@ -115,6 +121,11 @@ impl MemoryWorld {
     /// The ids of the lobbies that exist.
     pub fn lobby_ids(&self) -> Vec<u64> {
         self.lock().lobbies.keys().copied().collect()
+    }
+
+    /// A published Workshop item: what it was given and its author.
+    pub fn item(&self, id: u64) -> Option<(ItemUpdate, u64)> {
+        self.lock().items.get(&id).cloned()
     }
 }
 
@@ -486,12 +497,14 @@ impl Backend for MemoryBackend {
         &mut self,
         board: &str,
         score: i32,
+        details: &[i32],
         keep_best: bool,
         ascending: bool,
     ) -> Option<u64> {
         let user = self.user;
         let answer = {
             let mut world = self.world.lock();
+            let world = &mut *world;
             let (ascending, scores) = world
                 .boards
                 .entry(board.to_string())
@@ -515,6 +528,10 @@ impl Backend for MemoryBackend {
                     true
                 }
             };
+            if changed {
+                let extra = world.extras.entry((board.to_string(), user)).or_default();
+                extra.0 = details.to_vec();
+            }
             Answer::Uploaded {
                 changed,
                 rank: rank_of(scores),
@@ -548,11 +565,20 @@ impl Backend for MemoryBackend {
                     Ok(Answer::Scores(
                         all.into_iter()
                             .filter(|r| (from..=to).contains(&(r.0 as i32)))
-                            .map(|(rank, user, score)| ScoreEntry {
-                                rank,
-                                score,
-                                user,
-                                name: world.name(user),
+                            .map(|(rank, user, score)| {
+                                let (details, file) = world
+                                    .extras
+                                    .get(&(board.to_string(), user))
+                                    .cloned()
+                                    .unwrap_or_default();
+                                ScoreEntry {
+                                    rank,
+                                    score,
+                                    user,
+                                    name: world.name(user),
+                                    details,
+                                    file,
+                                }
                             })
                             .collect(),
                     ))
@@ -564,6 +590,99 @@ impl Backend for MemoryBackend {
 
     fn take_answers(&mut self) -> Vec<(u64, Result<Answer, String>)> {
         std::mem::take(&mut self.answers)
+    }
+
+    fn attach_score_file(&mut self, board: &str, name: &str) -> Option<u64> {
+        let Some(bytes) = self.cloud.get(name).cloned() else {
+            return self.answer(Err(format!("no cloud file `{name}`")));
+        };
+        let user = self.user;
+        let answer = {
+            let mut world = self.world.lock();
+            let world = &mut *world;
+            let on_board = world
+                .boards
+                .get(board)
+                .is_some_and(|(_, s)| s.iter().any(|s| s.0 == user));
+            if on_board {
+                let handle = world.shared.len() as u64 + 1;
+                world.shared.insert(handle, bytes);
+                world.extras.entry((board.to_string(), user)).or_default().1 = handle;
+                Ok(Answer::Done)
+            } else {
+                Err(format!("no entry of yours on `{board}`"))
+            }
+        };
+        self.answer(answer)
+    }
+
+    fn download_file(&mut self, file: u64) -> Option<u64> {
+        let found = self.world.lock().shared.get(&file).cloned();
+        self.answer(
+            found
+                .map(Answer::Data)
+                .ok_or_else(|| "no such file".to_string()),
+        )
+    }
+
+    fn publish_item(&mut self, item: Option<u64>, update: &ItemUpdate) -> Option<u64> {
+        let user = self.user;
+        let answer = {
+            let mut world = self.world.lock();
+            match item {
+                None => {
+                    let id = world.items.len() as u64 + 1;
+                    world.items.insert(id, (update.clone(), user));
+                    Ok(id)
+                }
+                Some(id) => match world.items.get_mut(&id) {
+                    Some((old, author)) if *author == user => {
+                        let keep = |new: &String, old: &mut String| {
+                            if !new.is_empty() {
+                                old.clone_from(new);
+                            }
+                        };
+                        keep(&update.title, &mut old.title);
+                        keep(&update.description, &mut old.description);
+                        keep(&update.folder, &mut old.folder);
+                        keep(&update.preview, &mut old.preview);
+                        keep(&update.visibility, &mut old.visibility);
+                        old.note.clone_from(&update.note);
+                        Ok(id)
+                    }
+                    Some(_) => Err("the item is someone else's".to_string()),
+                    None => Err(format!("no Workshop item {id}")),
+                },
+            }
+        };
+        self.answer(answer.map(|item| Answer::Published {
+            item,
+            needs_agreement: false,
+        }))
+    }
+
+    fn subscribe_item(&mut self, item: u64, on: bool) -> Option<u64> {
+        let folder = self
+            .world
+            .lock()
+            .items
+            .get(&item)
+            .map(|i| i.0.folder.clone());
+        let Some(folder) = folder else {
+            return self.answer(Err(format!("no Workshop item {item}")));
+        };
+        self.workshop.retain(|w| w.id != item);
+        if on {
+            // Subscribed and installed (1 | 4), its files where its author published them from.
+            self.workshop.push(WorkshopItem {
+                id: item,
+                folder,
+                size: 0,
+                updated: 0,
+                state: 5,
+            });
+        }
+        self.answer(Ok(Answer::Done))
     }
 
     fn cloud_enabled(&self) -> bool {

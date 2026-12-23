@@ -141,7 +141,7 @@ fn parse_reload_note(text: &str) -> Option<String> {
 }
 
 /// The manifests a game is compiled against: every engine namespace and the UI bridge.
-fn manifests() -> Vec<String> {
+pub(crate) fn manifests() -> Vec<String> {
     let mut all = platypus_engine_api::manifests();
     all.push(platypus_scene::api::scene_api::MANIFEST.to_json());
     all.extend(platypus_scenes::manifests());
@@ -189,6 +189,8 @@ fn register_kinds() {
 /// A compiled game in the running app.
 pub struct Native {
     game: Game,
+    /// Mods' scripts (`mod_scripts.rs`), compiled once: a reload of the game keeps them.
+    mods: Vec<super::mod_scripts::ModProgram>,
     host: NativeHost,
     rt: Runtime,
     screen_root: RootId,
@@ -287,6 +289,7 @@ impl Native {
         let mut rt = Runtime::new(FIRST_NODE);
         let screen_root = rt.create_root(web_ui_dom::ROOT);
         env();
+        let mods;
         let host = {
             let _scope = platypus_scene::api::enter(scene);
             if crate::debugger::take_first_statement_break() {
@@ -296,11 +299,16 @@ impl Native {
                 );
             }
             game.init().map_err(|e| anyhow!("{e}"))?;
-            NativeHost::new(game.classes().map_err(|e| anyhow!("{e}"))?)
+            // Mods' scripts run after the game's top level; their classes join the game's.
+            mods = super::mod_scripts::load(&manifests());
+            let mut classes = game.classes().map_err(|e| anyhow!("{e}"))?;
+            classes.extend(super::mod_scripts::classes(&mods));
+            NativeHost::new(classes)
         };
         lap.mark("program top level");
         let mut n = Native {
             game,
+            mods,
             host,
             rt,
             screen_root,
@@ -945,7 +953,9 @@ impl Native {
             platypus_engine_api::time::reset();
             (self.env)();
             self.game.init().map_err(|e| anyhow!("{e}"))?;
-            let host = NativeHost::new(self.game.classes().map_err(|e| anyhow!("{e}"))?);
+            let mut classes = self.game.classes().map_err(|e| anyhow!("{e}"))?;
+            classes.extend(super::mod_scripts::classes(&self.mods));
+            let host = NativeHost::new(classes);
             // The stand-in's `Drop` would wipe the registry the new host just filled.
             std::mem::forget(std::mem::replace(&mut self.host, host));
         }

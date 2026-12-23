@@ -19,7 +19,9 @@ use ts_api::ts_api;
 
 pub use crate::steam_events::{Event, LeftReason};
 pub use crate::steam_memory::{MEMORY_USER, MemoryBackend, MemoryWorld};
-pub use crate::steam_scores::{Answer, ScoreEntry, ScoreRange, WorkshopItem};
+pub use crate::steam_scores::{
+    Answer, ItemUpdate, MAX_DETAILS, ScoreEntry, ScoreRange, WorkshopItem,
+};
 
 /// Who can find and join a lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,16 +173,42 @@ pub trait Backend {
         false
     }
 
-    /// Starts sending `score` to leaderboard `board` (made the first time: highest first, or
-    /// lowest first when `ascending`); with `keep_best` a worse score leaves the old one. The
-    /// request's id, whose answer [`Backend::take_answers`] gives later; `None` when it can't start.
+    /// Starts sending `score` (with up to [`MAX_DETAILS`] `details`) to leaderboard `board` (made
+    /// the first time: highest first, or lowest first when `ascending`); with `keep_best` a worse
+    /// score leaves the old one. The request's id, whose answer [`Backend::take_answers`] gives
+    /// later; `None` when it can't start.
     fn upload_score(
         &mut self,
         _board: &str,
         _score: i32,
+        _details: &[i32],
         _keep_best: bool,
         _ascending: bool,
     ) -> Option<u64> {
+        None
+    }
+    /// Starts attaching the player's cloud file `name` to their entry on `board` (shared, so
+    /// others can download it): answers [`Answer::Done`].
+    fn attach_score_file(&mut self, _board: &str, _name: &str) -> Option<u64> {
+        None
+    }
+    /// Starts downloading a file attached to an entry (its handle): answers [`Answer::Data`].
+    fn download_file(&mut self, _file: u64) -> Option<u64> {
+        None
+    }
+    /// Starts publishing a Workshop item: a new one (`item` none) or an update: answers
+    /// [`Answer::Published`].
+    fn publish_item(&mut self, _item: Option<u64>, _update: &ItemUpdate) -> Option<u64> {
+        None
+    }
+    /// How far the last publish's upload is: (bytes sent, bytes in all); none when nothing is
+    /// uploading.
+    fn publish_progress(&mut self) -> Option<(u64, u64)> {
+        None
+    }
+    /// Starts subscribing to (or, with `on` false, unsubscribing from) a Workshop item: answers
+    /// [`Answer::Done`]; Steam then downloads (or removes) it.
+    fn subscribe_item(&mut self, _item: u64, _on: bool) -> Option<u64> {
         None
     }
     /// Starts downloading entries of `board` (see [`ScoreRange`]); a request id as for uploads.
@@ -250,6 +278,11 @@ pub fn pump() {
 
 fn with<R>(f: impl FnOnce(&mut dyn Backend) -> R) -> Option<R> {
     BACKEND.with(|b| b.borrow_mut().as_mut().map(|b| f(b.as_mut())))
+}
+
+/// A script number as a leaderboard's whole number (rounded, held to `i32`).
+fn whole(x: f64) -> i32 {
+    x.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
 fn id_text(id: u64) -> String {
@@ -486,10 +519,129 @@ pub mod steam_api {
         resolve: Callback<(String,)>,
         reject: Callback<(String,)>,
     ) {
-        let score = score
-            .round()
-            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
-        let id = with(|b| b.upload_score(board, score, keep_best, ascending)).flatten();
+        let score = super::whole(score);
+        let id = with(|b| b.upload_score(board, score, &[], keep_best, ascending)).flatten();
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// `uploadScore` with up to 64 whole numbers kept with the entry (a lap's splits, the car
+    /// used), which downloads give back as `details`.
+    #[promise]
+    #[optional(keep_best = true, ascending = false)]
+    pub fn upload_score_with_details(
+        board: &str,
+        score: f64,
+        details: &[f64],
+        keep_best: bool,
+        ascending: bool,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let details: Vec<i32> = details
+            .iter()
+            .take(super::MAX_DETAILS)
+            .map(|d| super::whole(*d))
+            .collect();
+        let score = super::whole(score);
+        let id = with(|b| b.upload_score(board, score, &details, keep_best, ascending)).flatten();
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// Attaches the player's Steam Cloud file `name` (a replay, a ghost) to their entry on
+    /// `board`, shared so others can fetch it: a download's entries name it in `file`. Resolves
+    /// with `{}`.
+    #[promise]
+    pub fn attach_score_file(
+        board: &str,
+        name: &str,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let id = with(|b| b.attach_score_file(board, name)).flatten();
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// Downloads the file an entry has attached (its `file`); resolves with its text.
+    #[promise]
+    pub fn download_score_file(
+        file: &str,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let id = file
+            .parse::<u64>()
+            .ok()
+            .filter(|f| *f != 0)
+            .and_then(|f| with(|b| b.download_file(f)).flatten());
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// Publishes a Workshop item (`item` "" for a new one, else the id of one to update) with
+    /// `title`, `description`, the files of `folder`, the picture `preview`, `visibility`
+    /// (`public`, `friends`, `private`, `unlisted`) and a change `note`; empty fields stay as they
+    /// are. Resolves with `{ "id", "needsAgreement" }` (the player must accept the Workshop's
+    /// agreement before others see it: `openOverlay` can show it).
+    #[promise]
+    #[optional(description, folder, preview, visibility, note)]
+    #[allow(clippy::too_many_arguments)] // a script call with options; a struct can't cross it
+    pub fn publish_workshop_item(
+        item: &str,
+        title: &str,
+        description: &str,
+        folder: &str,
+        preview: &str,
+        visibility: &str,
+        note: &str,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let update = super::ItemUpdate {
+            title: title.to_owned(),
+            description: description.to_owned(),
+            folder: folder.to_owned(),
+            preview: preview.to_owned(),
+            visibility: visibility.to_owned(),
+            note: note.to_owned(),
+        };
+        let item = item.parse::<u64>().ok().filter(|i| *i != 0);
+        let id = with(|b| b.publish_item(item, &update)).flatten();
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// How far a Workshop upload has got, 0 to 1 (1 when nothing is uploading).
+    pub fn publish_progress() -> f64 {
+        match with(|b| b.publish_progress()).flatten() {
+            Some((done, total)) if total > 0 => done as f64 / total as f64,
+            _ => 1.0,
+        }
+    }
+
+    /// Subscribes the player to Workshop item `item` from inside the game (Steam downloads it;
+    /// `workshopItems` lists it once it has). Resolves with `{}`.
+    #[promise]
+    pub fn subscribe_workshop_item(
+        item: &str,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let id = item
+            .parse::<u64>()
+            .ok()
+            .and_then(|i| with(|b| b.subscribe_item(i, true)).flatten());
+        crate::steam_scores::wait(id, resolve, reject);
+    }
+
+    /// Unsubscribes the player from Workshop item `item` (Steam removes its files).
+    #[promise]
+    pub fn unsubscribe_workshop_item(
+        item: &str,
+        resolve: Callback<(String,)>,
+        reject: Callback<(String,)>,
+    ) {
+        let id = item
+            .parse::<u64>()
+            .ok()
+            .and_then(|i| with(|b| b.subscribe_item(i, false)).flatten());
         crate::steam_scores::wait(id, resolve, reject);
     }
 
@@ -522,6 +674,16 @@ pub mod steam_api {
     /// syncs it to the player's other machines.
     pub fn cloud_write(name: &str, text: &str) -> bool {
         with(|b| b.cloud_write(name, text.as_bytes())).unwrap_or(false)
+    }
+
+    /// Writes a file of bytes (a `Uint8Array`: a picture, a packed replay) to Steam Cloud.
+    pub fn cloud_write_bytes(name: &str, data: &[u8]) -> bool {
+        with(|b| b.cloud_write(name, data)).unwrap_or(false)
+    }
+
+    /// A cloud file's bytes (empty when there is none).
+    pub fn cloud_read_bytes(name: &str) -> Vec<u8> {
+        with(|b| b.cloud_read(name)).flatten().unwrap_or_default()
     }
 
     /// A cloud file's text ("" when there is none).
@@ -716,7 +878,7 @@ mod tests {
         // Two rivals already on the board (their own backends, the same "Steam").
         for (id, name, score) in [(201, "Bob", 900), (202, "Cy", 300)] {
             let mut rival = MemoryBackend::in_world(world.clone(), id, name);
-            rival.upload_score("arena", score, true, false);
+            rival.upload_score("arena", score, &[], true, false);
         }
         let first = upload("arena", 500.0, true);
         assert_eq!(first["changed"], true);
@@ -812,5 +974,116 @@ mod tests {
         assert_eq!(items[1]["downloading"], true);
         install(None);
         assert_eq!(steam::workshop_items(), "[]");
+    }
+
+    /// Starts a promise call `f(resolve, reject)` and settles it with a pump.
+    fn settle(f: impl FnOnce(Callback<(String,)>, Callback<(String,)>)) -> Result<String, String> {
+        let (out, resolve, reject) = promise();
+        f(resolve, reject);
+        pump();
+        out.borrow().clone().expect("settled")
+    }
+
+    // M11-STM-05
+    #[test]
+    fn entries_keep_their_details_and_an_attached_replay_others_can_download() {
+        let world = MemoryWorld::new();
+        install(Some(Box::new(MemoryBackend::in_world(
+            world.clone(),
+            MEMORY_USER,
+            "Ada",
+        ))));
+        let up = settle(|ok, no| {
+            steam::upload_score_with_details("laps", 61.0, &[20.0, 19.6, 21.4], true, true, ok, no)
+        })
+        .unwrap();
+        assert!(up.contains("\"changed\":true"));
+        // Bytes in the cloud come back as they were.
+        assert!(steam::cloud_write_bytes("thumb.bin", &[1, 2, 3, 250]));
+        assert_eq!(steam::cloud_read_bytes("thumb.bin"), [1, 2, 3, 250]);
+        assert_eq!(steam::cloud_read_bytes("missing"), Vec::<u8>::new());
+        // A replay in the cloud, attached to the entry.
+        assert!(steam::cloud_write("replay.txt", "L1 R2 L3"));
+        assert_eq!(
+            settle(|ok, no| steam::attach_score_file("laps", "replay.txt", ok, no)),
+            Ok("{}".to_string())
+        );
+        assert!(
+            settle(|ok, no| steam::attach_score_file("laps", "nothing.bin", ok, no)).is_err(),
+            "a missing file"
+        );
+        // Another player sees the details and fetches the replay.
+        install(Some(Box::new(MemoryBackend::in_world(world, 301, "Bo"))));
+        let top = download("laps", "", 1.0, 5.0).unwrap();
+        assert_eq!(top[0]["details"], json!([20, 20, 21]), "whole numbers");
+        let file = top[0]["file"].as_str().unwrap().to_owned();
+        assert!(!file.is_empty());
+        let replay = settle(|ok, no| steam::download_score_file(&file, ok, no));
+        assert_eq!(replay, Ok("L1 R2 L3".to_string()));
+        assert!(settle(|ok, no| steam::download_score_file("0", ok, no)).is_err());
+        install(None);
+    }
+
+    // M11-STM-06
+    #[test]
+    fn a_workshop_item_is_published_updated_by_its_author_and_subscribed_from_the_game() {
+        let world = MemoryWorld::new();
+        install(Some(Box::new(MemoryBackend::in_world(
+            world.clone(),
+            MEMORY_USER,
+            "Ada",
+        ))));
+        let made = settle(|ok, no| {
+            steam::publish_workshop_item(
+                "",
+                "Tall ships",
+                "Twelve new ships",
+                "C:/mods/ships",
+                "C:/mods/ships/preview.png",
+                "public",
+                "first",
+                ok,
+                no,
+            )
+        })
+        .unwrap();
+        let made: Value = serde_json::from_str(&made).unwrap();
+        let id = made["id"].as_str().unwrap().to_owned();
+        assert_eq!(made["needsAgreement"], false);
+        // An update changes what it is given and keeps the rest.
+        let again = settle(|ok, no| {
+            steam::publish_workshop_item(&id, "Tall ships II", "", "", "", "", "fixes", ok, no)
+        });
+        assert!(again.is_ok());
+        let (item, author) = world.item(id.parse().unwrap()).unwrap();
+        assert_eq!(
+            (
+                item.title.as_str(),
+                item.description.as_str(),
+                item.note.as_str()
+            ),
+            ("Tall ships II", "Twelve new ships", "fixes")
+        );
+        assert_eq!(author, MEMORY_USER);
+        assert_eq!(steam::publish_progress(), 1.0, "nothing uploading");
+        // Someone else subscribes from their game; it shows among their items; they can't update it.
+        install(Some(Box::new(MemoryBackend::in_world(world, 302, "Cy"))));
+        assert!(
+            settle(|ok, no| {
+                steam::publish_workshop_item(&id, "Mine now", "", "", "", "", "", ok, no)
+            })
+            .is_err()
+        );
+        assert_eq!(
+            settle(|ok, no| steam::subscribe_workshop_item(&id, ok, no)),
+            Ok("{}".to_string())
+        );
+        let items: Value = serde_json::from_str(&steam::workshop_items()).unwrap();
+        assert_eq!(items[0]["id"], id);
+        assert_eq!(items[0]["folder"], "C:/mods/ships");
+        assert!(settle(|ok, no| steam::unsubscribe_workshop_item(&id, ok, no)).is_ok());
+        assert_eq!(steam::workshop_items(), "[]");
+        assert!(settle(|ok, no| steam::subscribe_workshop_item("99", ok, no)).is_err());
+        install(None);
     }
 }

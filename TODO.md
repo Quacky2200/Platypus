@@ -2751,9 +2751,17 @@ per-object CPU work, not the draw count, is what grows. Steps:
   kept in `PlayerPrefs`; a change makes a new file system for what loads next); Steam Workshop items
   (`Steam.workshopItems()`: the subscribed items with their install folders, to pass to `Mods.addFolder`);
   `examples/mods` (`M11-MOD-01..02`, `M11-STM-04`)
-- [ ] Shipping, rest: script mods with a sandbox (a restricted manifest: no `fs` / `process`), publishing to the Workshop
+- [x] Shipping, rest: script mods with a sandbox (a restricted manifest: no `fs` / `process`), publishing to the Workshop
   (create, update, preview), subscribing from the game, leaderboard details and attached UGC, cloud files as bytes and a
-  `SaveGame` slot that syncs through Steam Cloud
+  `SaveGame` slot that syncs through Steam Cloud (2026-12-23: `project.json` `scriptMods` runs enabled mods' `mod.json`
+  `script` (`platypus_app/src/mod_scripts.rs`: each its own program compiled against the manifests less `Editor`, `Steam`,
+  `Mods` and the web APIs, its classes in the game's `NativeHost`; `Mods.list()` `script` / `scriptStatus`;
+  `examples/mods` has one); `Steam.publishWorkshopItem` (create or update: title, description, folder, preview,
+  visibility, note) / `publishProgress` / `subscribeWorkshopItem` / `unsubscribeWorkshopItem`;
+  `uploadScoreWithDetails`, downloads' `details` and `file`, `attachScoreFile` (a cloud file shared and attached) /
+  `downloadScoreFile`; `cloudWriteBytes` / `cloudReadBytes`; `SaveGame` already kept slots in Steam Cloud when Steam
+  has it (`M11-SAV-05`). The flat-API calls are decoded per platform layout but not yet run against a real Steam app
+  (`M11-MOD-03..04`, `M11-STM-05..07`)
 - [x] Compiler gap (fixed in ts-lang db25c0d, 2026-12-02): an options object to a `#[promise]` function with `#[optional]`
   parameters (`Steam.uploadScore(b, s, { keepBest })`) was rejected, and left-out optional parameters didn't get the API's
   defaults; `examples/steam` uses the options form again

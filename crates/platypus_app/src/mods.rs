@@ -19,7 +19,8 @@ pub struct Mods {
     list: Vec<ModInfo>,
 }
 
-/// A mod folder's `mod.json`: name, version and description, the folder's name when missing.
+/// A mod folder's `mod.json`: name, version, description and script, the folder's name when
+/// there is no name.
 fn read_info(id: &str, folder: &Path, enabled: bool) -> ModInfo {
     let json: serde_json::Value = std::fs::read_to_string(folder.join("mod.json"))
         .ok()
@@ -39,6 +40,8 @@ fn read_info(id: &str, folder: &Path, enabled: bool) -> ModInfo {
         description: text("description"),
         folder: folder.display().to_string(),
         enabled,
+        script: text("script"),
+        script_status: String::new(),
     }
 }
 

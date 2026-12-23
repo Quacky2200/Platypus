@@ -11,9 +11,8 @@
 
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_int};
-use std::ptr;
 
-use platypus_engine_api::steam::{Answer, ScoreEntry, ScoreRange};
+use platypus_engine_api::steam::{Answer, ItemUpdate, MAX_DETAILS, ScoreEntry, ScoreRange};
 
 use crate::api::{Api, Ptr, u32_at, u64_at};
 
@@ -26,6 +25,29 @@ type FindFn = unsafe extern "C" fn(Ptr, *const c_char, c_int, c_int) -> u64;
 type UploadFn = unsafe extern "C" fn(Ptr, u64, c_int, i32, *const i32, c_int) -> u64;
 type DownloadFn = unsafe extern "C" fn(Ptr, u64, c_int, c_int, c_int) -> u64;
 type EntryFn = unsafe extern "C" fn(Ptr, u64, c_int, *mut u8, *mut i32, c_int) -> bool;
+type AttachFn = unsafe extern "C" fn(Ptr, u64, u64) -> u64;
+type ShareFn = unsafe extern "C" fn(Ptr, *const c_char) -> u64;
+type UgcDownloadFn = unsafe extern "C" fn(Ptr, u64, u32) -> u64;
+type UgcReadFn = unsafe extern "C" fn(Ptr, u64, *mut u8, i32, u32, c_int) -> i32;
+
+/// `LeaderboardUGCSet_t`, `RemoteStorageFileShareResult_t`, `RemoteStorageDownloadUGCResult_t`.
+pub(crate) const UGC_SET: i32 = 1111;
+pub(crate) const FILE_SHARED: i32 = 1307;
+pub(crate) const UGC_DOWNLOADED: i32 = 1317;
+/// `CreateItemResult_t`, `SubmitItemUpdateResult_t`, `RemoteStorageSubscribePublishedFileResult_t`,
+/// `RemoteStorageUnsubscribePublishedFileResult_t`.
+pub(crate) const ITEM_CREATED: i32 = 3403;
+pub(crate) const ITEM_SUBMITTED: i32 = 3404;
+pub(crate) const ITEM_SUBSCRIBED: i32 = 1313;
+pub(crate) const ITEM_UNSUBSCRIBED: i32 = 1315;
+
+type CreateItemFn = unsafe extern "C" fn(Ptr, u32, c_int) -> u64;
+type StartUpdateFn = unsafe extern "C" fn(Ptr, u32, u64) -> u64;
+type SetTextFn = unsafe extern "C" fn(Ptr, u64, *const c_char) -> bool;
+type SetVisibilityFn = unsafe extern "C" fn(Ptr, u64, c_int) -> bool;
+type SubmitFn = unsafe extern "C" fn(Ptr, u64, *const c_char) -> u64;
+type ProgressFn = unsafe extern "C" fn(Ptr, u64, *mut u64, *mut u64) -> c_int;
+type SubscribeFn = unsafe extern "C" fn(Ptr, u64) -> u64;
 
 /// What a finished find goes on to do.
 #[derive(Clone, Debug)]
@@ -33,8 +55,11 @@ enum Then {
     Upload {
         request: u64,
         score: i32,
+        details: Vec<i32>,
         keep_best: bool,
     },
+    /// Attaches a shared cloud file (its UGC handle) to the player's entry.
+    Attach { request: u64, file: u64 },
     Download {
         request: u64,
         range: ScoreRange,
@@ -46,7 +71,9 @@ enum Then {
 impl Then {
     fn request(&self) -> u64 {
         match self {
-            Then::Upload { request, .. } | Then::Download { request, .. } => *request,
+            Then::Upload { request, .. }
+            | Then::Download { request, .. }
+            | Then::Attach { request, .. } => *request,
         }
     }
 }
@@ -54,9 +81,41 @@ impl Then {
 /// What a call in flight was for.
 #[derive(Clone, Debug)]
 enum Step {
-    Find { board: String, then: Then },
-    Upload { request: u64 },
-    Download { request: u64 },
+    Find {
+        board: String,
+        then: Then,
+    },
+    Upload {
+        request: u64,
+    },
+    Download {
+        request: u64,
+    },
+    /// A cloud file being shared, to attach to the player's entry on `board` next.
+    Share {
+        board: String,
+        request: u64,
+    },
+    Attached {
+        request: u64,
+    },
+    /// A shared file (an entry's attachment) downloading.
+    File {
+        request: u64,
+        file: u64,
+    },
+    /// A new Workshop item being made, to be given `update` next.
+    Created {
+        request: u64,
+        update: ItemUpdate,
+    },
+    Submitted {
+        request: u64,
+    },
+    Subscribed {
+        request: u64,
+        on: bool,
+    },
 }
 
 impl Step {
@@ -65,20 +124,53 @@ impl Step {
             Step::Find { .. } => LEADERBOARD_FOUND,
             Step::Upload { .. } => SCORE_UPLOADED,
             Step::Download { .. } => SCORES_DOWNLOADED,
+            Step::Share { .. } => FILE_SHARED,
+            Step::Attached { .. } => UGC_SET,
+            Step::File { .. } => UGC_DOWNLOADED,
+            Step::Created { .. } => ITEM_CREATED,
+            Step::Submitted { .. } => ITEM_SUBMITTED,
+            Step::Subscribed { on: true, .. } => ITEM_SUBSCRIBED,
+            Step::Subscribed { on: false, .. } => ITEM_UNSUBSCRIBED,
+        }
+    }
+
+    fn request(&self) -> u64 {
+        match self {
+            Step::Find { then, .. } => then.request(),
+            Step::Upload { request }
+            | Step::Download { request }
+            | Step::Share { request, .. }
+            | Step::Attached { request }
+            | Step::File { request, .. }
+            | Step::Created { request, .. }
+            | Step::Submitted { request }
+            | Step::Subscribed { request, .. } => *request,
         }
     }
 }
 
-/// The leaderboard requests of one connection.
+/// The leaderboard, shared-file and Workshop requests of one connection.
 #[derive(Default)]
 pub(crate) struct Scores {
     boards: HashMap<String, u64>,
     calls: Vec<(u64, Step)>,
     answers: Vec<(u64, Result<Answer, String>)>,
     requests: u64,
+    /// The game's app id (Workshop items are made for it).
+    app_id: u32,
+    /// The Workshop item update being uploaded, for its progress.
+    uploading: Option<u64>,
 }
 
 impl Scores {
+    /// The requests of a game with this app id.
+    pub fn for_app(app_id: u32) -> Self {
+        Scores {
+            app_id,
+            ..Default::default()
+        }
+    }
+
     fn next(&mut self) -> u64 {
         self.requests += 1;
         self.requests
@@ -90,6 +182,7 @@ impl Scores {
         api: &Api,
         board: &str,
         score: i32,
+        details: &[i32],
         keep_best: bool,
         ascending: bool,
     ) -> Option<u64> {
@@ -97,6 +190,7 @@ impl Scores {
         let then = Then::Upload {
             request,
             score,
+            details: details.iter().copied().take(MAX_DETAILS).collect(),
             keep_best,
         };
         self.start(api, board, ascending, then);
@@ -120,6 +214,151 @@ impl Scores {
             end,
         };
         self.start(api, board, false, then);
+        Some(request)
+    }
+
+    /// Starts attaching the cloud file `name` to the player's entry on `board`: shares the file
+    /// (`ISteamRemoteStorage::FileShare`), then attaches its handle. Its request id.
+    pub fn attach(&mut self, api: &Api, board: &str, name: &str) -> Option<u64> {
+        let request = self.next();
+        let call = (|| {
+            let storage = cloud::storage(api).ok_or("no Steam Cloud")?;
+            let share: ShareFn = api.symbol("SteamAPI_ISteamRemoteStorage_FileShare")?;
+            let file = CString::new(name).map_err(|_| "a file name with a NUL".to_string())?;
+            Ok::<_, String>(unsafe { share(storage, file.as_ptr()) })
+        })();
+        match call {
+            Ok(0) => self.fail(request, "Steam refused to share the file"),
+            Ok(call) => self.calls.push((
+                call,
+                Step::Share {
+                    board: board.to_string(),
+                    request,
+                },
+            )),
+            Err(e) => self.fail(request, &e),
+        }
+        Some(request)
+    }
+
+    /// Starts publishing a Workshop item: a new one is made first (`CreateItem`), then the update
+    /// is filled in and submitted. Its request id.
+    pub fn publish(&mut self, api: &Api, item: Option<u64>, update: &ItemUpdate) -> Option<u64> {
+        let request = self.next();
+        match item {
+            Some(item) => self.submit(api, request, item, update),
+            None => {
+                let call = (|| {
+                    let ugc = workshop::ugc(api).ok_or("no Steam Workshop")?;
+                    let create: CreateItemFn = api.symbol("SteamAPI_ISteamUGC_CreateItem")?;
+                    // File type 0: a community item.
+                    Ok::<_, String>(unsafe { create(ugc, self.app_id, 0) })
+                })();
+                match call {
+                    Ok(0) => self.fail(request, "Steam refused to make the item"),
+                    Ok(call) => self.calls.push((
+                        call,
+                        Step::Created {
+                            request,
+                            update: update.clone(),
+                        },
+                    )),
+                    Err(e) => self.fail(request, &e),
+                }
+            }
+        }
+        Some(request)
+    }
+
+    /// Fills in and submits an update of `item`.
+    fn submit(&mut self, api: &Api, request: u64, item: u64, update: &ItemUpdate) {
+        let call = (|| {
+            let ugc = workshop::ugc(api).ok_or("no Steam Workshop")?;
+            let start: StartUpdateFn = api.symbol("SteamAPI_ISteamUGC_StartItemUpdate")?;
+            let handle = unsafe { start(ugc, self.app_id, item) };
+            if handle == 0 || handle == u64::MAX {
+                return Err("Steam refused to update the item".to_string());
+            }
+            let text = |name: &str, value: &str| -> Result<(), String> {
+                if value.is_empty() {
+                    return Ok(());
+                }
+                let set: SetTextFn = api.symbol(name)?;
+                let c = CString::new(value).map_err(|_| format!("{name}: a NUL"))?;
+                if unsafe { set(ugc, handle, c.as_ptr()) } {
+                    Ok(())
+                } else {
+                    Err(format!("Steam refused {name}"))
+                }
+            };
+            text("SteamAPI_ISteamUGC_SetItemTitle", &update.title)?;
+            text("SteamAPI_ISteamUGC_SetItemDescription", &update.description)?;
+            text("SteamAPI_ISteamUGC_SetItemContent", &update.folder)?;
+            text("SteamAPI_ISteamUGC_SetItemPreview", &update.preview)?;
+            if let Some(v) = update.visibility_code() {
+                let set: SetVisibilityFn = api.symbol("SteamAPI_ISteamUGC_SetItemVisibility")?;
+                unsafe { set(ugc, handle, v) };
+            }
+            let submit: SubmitFn = api.symbol("SteamAPI_ISteamUGC_SubmitItemUpdate")?;
+            let note = CString::new(update.note.as_str()).unwrap_or_default();
+            Ok::<_, String>((unsafe { submit(ugc, handle, note.as_ptr()) }, handle))
+        })();
+        match call {
+            Ok((0, _)) => self.fail(request, "Steam refused to submit the item"),
+            Ok((call, handle)) => {
+                self.uploading = Some(handle);
+                self.calls.push((call, Step::Submitted { request }));
+            }
+            Err(e) => self.fail(request, &e),
+        }
+    }
+
+    /// How far the item update being submitted has uploaded: (bytes sent, bytes in all).
+    pub fn progress(&self, api: &Api) -> Option<(u64, u64)> {
+        let handle = self.uploading?;
+        let ugc = workshop::ugc(api)?;
+        let get: ProgressFn = api
+            .symbol("SteamAPI_ISteamUGC_GetItemUpdateProgress")
+            .ok()?;
+        let (mut done, mut total) = (0u64, 0u64);
+        // Status 0: no such update (finished).
+        (unsafe { get(ugc, handle, &mut done, &mut total) } != 0).then_some((done, total))
+    }
+
+    /// Starts subscribing to (or unsubscribing from) a Workshop item. Its request id.
+    pub fn subscribe(&mut self, api: &Api, item: u64, on: bool) -> Option<u64> {
+        let request = self.next();
+        let call = (|| {
+            let ugc = workshop::ugc(api).ok_or("no Steam Workshop")?;
+            let name = if on {
+                "SteamAPI_ISteamUGC_SubscribeItem"
+            } else {
+                "SteamAPI_ISteamUGC_UnsubscribeItem"
+            };
+            let f: SubscribeFn = api.symbol(name)?;
+            Ok::<_, String>(unsafe { f(ugc, item) })
+        })();
+        match call {
+            Ok(0) => self.fail(request, "Steam refused the subscription"),
+            Ok(call) => self.calls.push((call, Step::Subscribed { request, on })),
+            Err(e) => self.fail(request, &e),
+        }
+        Some(request)
+    }
+
+    /// Starts downloading a shared file (an entry's attachment). Its request id.
+    pub fn download_file(&mut self, api: &Api, file: u64) -> Option<u64> {
+        let request = self.next();
+        let call = (|| {
+            let storage = cloud::storage(api).ok_or("no Steam Cloud")?;
+            let download: UgcDownloadFn = api.symbol("SteamAPI_ISteamRemoteStorage_UGCDownload")?;
+            Ok::<_, String>(unsafe { download(storage, file, 0) })
+        })();
+        match call {
+            Ok(0) => self.fail(request, "Steam refused the download"),
+            Ok(call) => self.calls.push((call, Step::File { request, file })),
+            Err(e) => self.fail(request, &e),
+        }
         Some(request)
     }
 
@@ -153,15 +392,32 @@ impl Scores {
         let request = then.request();
         let call = match then {
             Then::Upload {
-                score, keep_best, ..
+                score,
+                details,
+                keep_best,
+                ..
             } => api
                 .symbol::<UploadFn>("SteamAPI_ISteamUserStats_UploadLeaderboardScore")
                 .map(|upload| {
                     // 1 keeps the best, 2 replaces.
                     let method = if keep_best { 1 } else { 2 };
-                    let call =
-                        unsafe { upload(api.stats(), handle, method, score, ptr::null(), 0) };
+                    let call = unsafe {
+                        upload(
+                            api.stats(),
+                            handle,
+                            method,
+                            score,
+                            details.as_ptr(),
+                            details.len() as c_int,
+                        )
+                    };
                     (call, Step::Upload { request })
+                }),
+            Then::Attach { file, .. } => api
+                .symbol::<AttachFn>("SteamAPI_ISteamUserStats_AttachLeaderboardUGC")
+                .map(|attach| {
+                    let call = unsafe { attach(api.stats(), handle, file) };
+                    (call, Step::Attached { request })
                 }),
             Then::Download {
                 range, start, end, ..
@@ -199,11 +455,7 @@ impl Scores {
         };
         let (_, step) = self.calls.remove(at);
         let Some(bytes) = result else {
-            let request = match &step {
-                Step::Find { then, .. } => then.request(),
-                Step::Upload { request } | Step::Download { request } => *request,
-            };
-            self.fail(request, "the request to Steam failed");
+            self.fail(step.request(), "the request to Steam failed");
             return true;
         };
         match step {
@@ -226,27 +478,73 @@ impl Scores {
                     for i in 0..count {
                         // `LeaderboardEntry_t` is 28 or 32 bytes: room for either.
                         let mut raw = [0u8; 32];
+                        let mut details = [0i32; MAX_DETAILS];
                         if unsafe {
                             get(
                                 api.stats(),
                                 entries,
                                 i,
                                 raw.as_mut_ptr(),
-                                ptr::null_mut(),
-                                0,
+                                details.as_mut_ptr(),
+                                MAX_DETAILS as c_int,
                             )
                         } && let Some((user, rank, score)) = entry(&raw)
                         {
+                            let (count, file) = entry_extras(&raw);
                             list.push(ScoreEntry {
                                 rank,
                                 score,
                                 user,
                                 name: api.friend_name(user),
+                                details: details[..count.min(MAX_DETAILS)].to_vec(),
+                                file,
                             });
                         }
                     }
                     Ok(Answer::Scores(list))
                 });
+                self.answers.push((request, answer));
+            }
+            Step::Share { board, request } => match shared(bytes) {
+                Ok(file) => self.start(api, &board, false, Then::Attach { request, file }),
+                Err(e) => self.fail(request, &e),
+            },
+            Step::Attached { request } => {
+                // `LeaderboardUGCSet_t`: EResult i32 @0 (1: OK).
+                let answer = match i32_at(bytes, 0) {
+                    Some(1) => Ok(Answer::Done),
+                    r => Err(format!("Steam did not attach the file (result {r:?})")),
+                };
+                self.answers.push((request, answer));
+            }
+            Step::File { request, file } => {
+                let answer = downloaded_file(bytes).and_then(|size| {
+                    let storage = cloud::storage(api).ok_or("no Steam Cloud")?;
+                    let read: UgcReadFn = api.symbol("SteamAPI_ISteamRemoteStorage_UGCRead")?;
+                    let mut buf = vec![0u8; size as usize];
+                    // Action 0: read it whole and close it.
+                    let got = unsafe { read(storage, file, buf.as_mut_ptr(), size as i32, 0, 0) };
+                    buf.truncate(got.max(0) as usize);
+                    Ok(Answer::Data(buf))
+                });
+                self.answers.push((request, answer));
+            }
+            Step::Created { request, update } => match created(bytes) {
+                Ok((item, _)) => self.submit(api, request, item, &update),
+                Err(e) => self.fail(request, &e),
+            },
+            Step::Submitted { request } => {
+                self.uploading = None;
+                self.answers.push((request, submitted(bytes)));
+            }
+            Step::Subscribed { request, .. } => {
+                // `RemoteStorage(Un)subscribePublishedFileResult_t`: EResult i32 @0.
+                let answer = match i32_at(bytes, 0) {
+                    Some(1) => Ok(Answer::Done),
+                    r => Err(format!(
+                        "Steam did not change the subscription (result {r:?})"
+                    )),
+                };
                 self.answers.push((request, answer));
             }
         }
@@ -311,6 +609,53 @@ pub(crate) fn entry(bytes: &[u8]) -> Option<(u64, u32, i32)> {
     ))
 }
 
+/// `LeaderboardEntry_t`'s details count i32 @16 and UGC handle u64 (@24 on Windows, @20 elsewhere).
+pub(crate) fn entry_extras(bytes: &[u8]) -> (usize, u64) {
+    let count = i32_at(bytes, 16).unwrap_or(0).max(0) as usize;
+    let file = u64_at(bytes, wide(24, 20)).unwrap_or(0);
+    // `k_UGCHandleInvalid` is all ones.
+    (count, if file == u64::MAX { 0 } else { file })
+}
+
+/// `RemoteStorageFileShareResult_t`: EResult i32 @0, UGC handle u64 (@8 on Windows, @4 elsewhere).
+pub(crate) fn shared(bytes: &[u8]) -> Result<u64, String> {
+    match (i32_at(bytes, 0), u64_at(bytes, wide(8, 4))) {
+        (Some(1), Some(file)) if file != 0 && file != u64::MAX => Ok(file),
+        (r, _) => Err(format!("Steam did not share the file (result {r:?})")),
+    }
+}
+
+/// `RemoteStorageDownloadUGCResult_t`: EResult i32 @0, the file handle u64, the app id u32, then the
+/// size i32 (@20 on Windows, @16 elsewhere).
+pub(crate) fn downloaded_file(bytes: &[u8]) -> Result<u32, String> {
+    match (i32_at(bytes, 0), i32_at(bytes, wide(20, 16))) {
+        (Some(1), Some(size)) => Ok(size.max(0) as u32),
+        (r, _) => Err(format!("Steam did not download the file (result {r:?})")),
+    }
+}
+
+/// `CreateItemResult_t`: EResult i32 @0, the item u64 (@8 on Windows, @4 elsewhere), whether the
+/// player must accept the Workshop agreement, a bool after it (@16, @12).
+pub(crate) fn created(bytes: &[u8]) -> Result<(u64, bool), String> {
+    match (i32_at(bytes, 0), u64_at(bytes, wide(8, 4))) {
+        (Some(1), Some(item)) if item != 0 => {
+            Ok((item, bytes.get(wide(16, 12)).is_some_and(|b| *b != 0)))
+        }
+        (r, _) => Err(format!("Steam did not make the item (result {r:?})")),
+    }
+}
+
+/// `SubmitItemUpdateResult_t`: EResult i32 @0, the agreement bool @4, the item u64 @8.
+pub(crate) fn submitted(bytes: &[u8]) -> Result<Answer, String> {
+    match (i32_at(bytes, 0), u64_at(bytes, 8)) {
+        (Some(1), Some(item)) => Ok(Answer::Published {
+            item,
+            needs_agreement: bytes.get(4).is_some_and(|b| *b != 0),
+        }),
+        (r, _) => Err(format!("Steam did not take the update (result {r:?})")),
+    }
+}
+
 /// `ISteamRemoteStorage` calls: the game's Steam Cloud files.
 pub(crate) mod cloud {
     use super::*;
@@ -323,7 +668,7 @@ pub(crate) mod cloud {
     type NameAtFn = unsafe extern "C" fn(Ptr, c_int, *mut i32) -> *const c_char;
     type FlagFn = unsafe extern "C" fn(Ptr) -> bool;
 
-    fn storage(api: &Api) -> Option<Ptr> {
+    pub(crate) fn storage(api: &Api) -> Option<Ptr> {
         api.interface_of(&[
             "SteamAPI_SteamRemoteStorage_v016",
             "SteamAPI_SteamRemoteStorage_v014",
@@ -423,14 +768,19 @@ pub(crate) mod workshop {
     type StateFn = unsafe extern "C" fn(Ptr, u64) -> u32;
     type InstallFn = unsafe extern "C" fn(Ptr, u64, *mut u64, *mut c_char, u32, *mut u32) -> bool;
 
-    pub fn items(api: &Api) -> Vec<WorkshopItem> {
-        let Ok(ugc) = api.interface_of(&[
+    pub(crate) fn ugc(api: &Api) -> Option<Ptr> {
+        api.interface_of(&[
             "SteamAPI_SteamUGC_v021",
             "SteamAPI_SteamUGC_v020",
             "SteamAPI_SteamUGC_v018",
             "SteamAPI_SteamUGC_v017",
             "SteamAPI_SteamUGC_v016",
-        ]) else {
+        ])
+        .ok()
+    }
+
+    pub fn items(api: &Api) -> Vec<WorkshopItem> {
+        let Some(ugc) = ugc(api) else {
             return Vec::new();
         };
         let (Ok(count), Ok(list), Ok(state), Ok(install)) = (
@@ -489,6 +839,60 @@ mod tests {
             b[*at..*at + v.len()].copy_from_slice(v);
         }
         b
+    }
+
+    // M11-STM-07
+    #[test]
+    fn workshop_and_shared_file_results_decode_with_the_platforms_layout() {
+        let made = bytes(
+            &[
+                (0, &1i32.to_le_bytes()),
+                (wide(8, 4), &4242u64.to_le_bytes()),
+                (wide(16, 12), &[1]),
+            ],
+            24,
+        );
+        assert_eq!(created(&made), Ok((4242, true)));
+        assert!(created(&bytes(&[(0, &2i32.to_le_bytes())], 24)).is_err());
+        let sent = bytes(&[(0, &1i32.to_le_bytes()), (8, &4242u64.to_le_bytes())], 16);
+        assert_eq!(
+            submitted(&sent),
+            Ok(Answer::Published {
+                item: 4242,
+                needs_agreement: false
+            })
+        );
+        let share = bytes(
+            &[(0, &1i32.to_le_bytes()), (wide(8, 4), &99u64.to_le_bytes())],
+            280,
+        );
+        assert_eq!(shared(&share), Ok(99));
+        let invalid = bytes(
+            &[
+                (0, &1i32.to_le_bytes()),
+                (wide(8, 4), &u64::MAX.to_le_bytes()),
+            ],
+            280,
+        );
+        assert!(shared(&invalid).is_err(), "the invalid handle");
+        let file = bytes(
+            &[
+                (0, &1i32.to_le_bytes()),
+                (wide(20, 16), &12i32.to_le_bytes()),
+            ],
+            300,
+        );
+        assert_eq!(downloaded_file(&file), Ok(12));
+        let e = bytes(
+            &[
+                (16, &3i32.to_le_bytes()),
+                (wide(24, 20), &77u64.to_le_bytes()),
+            ],
+            32,
+        );
+        assert_eq!(entry_extras(&e), (3, 77));
+        let none = bytes(&[(wide(24, 20), &u64::MAX.to_le_bytes())], 32);
+        assert_eq!(entry_extras(&none), (0, 0), "no file attached");
     }
 
     // M11-STM-03

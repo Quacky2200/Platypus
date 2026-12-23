@@ -6,8 +6,13 @@
 //! from the game. The host finds the folders in the game's `mods/` folder at start (and any a
 //! script adds, such as Steam Workshop items' folders), mounts the enabled ones over the game's
 //! assets in order (a later one wins), and remembers which the player turned off. Scripts list
-//! them and turn them on and off here; a change takes effect for assets loaded after it. Code
-//! mods (scripts) are not loaded: a mod is data.
+//! them and turn them on and off here; a change takes effect for assets loaded after it.
+//!
+//! A game whose `project.json` sets `scriptMods` also runs mods' scripts (`mod.json` `script`: a
+//! `.ts` / `.tsx` file or a `.pbundle`), at start: each is compiled in a sandbox, against the
+//! engine without `Editor`, `Steam`, `Mods` and the web's networking (no files beyond its assets,
+//! no network), and its components join the game's. A mod that doesn't compile there is left out
+//! (`scriptStatus` says why); a change to the set takes effect at the next start.
 
 use serde_json::json;
 use std::cell::RefCell;
@@ -28,6 +33,11 @@ pub struct ModInfo {
     /// Where its files are.
     pub folder: String,
     pub enabled: bool,
+    /// Its `mod.json`'s `script` (relative to its folder; "" for a data mod).
+    pub script: String,
+    /// How its script fared: "" (none, or not run), `running`, `not allowed` (the game doesn't
+    /// take script mods), or the reason it was left out.
+    pub script_status: String,
 }
 
 /// What a script asked of the mods, for the host.
@@ -56,6 +66,27 @@ pub fn set_list(mods: Vec<ModInfo>) {
     STATE.with(|s| s.borrow_mut().mods = mods);
 }
 
+/// Records how mod `id`'s script fared (`ModInfo::script_status`).
+pub fn set_script_status(id: &str, status: &str) {
+    STATE.with(|s| {
+        if let Some(m) = s.borrow_mut().mods.iter_mut().find(|m| m.id == id) {
+            m.script_status = status.to_owned();
+        }
+    });
+}
+
+/// The enabled mods with scripts, in mount order: (id, folder, script).
+pub fn scripts() -> Vec<(String, String, String)> {
+    STATE.with(|s| {
+        s.borrow()
+            .mods
+            .iter()
+            .filter(|m| m.enabled && !m.script.is_empty())
+            .map(|m| (m.id.clone(), m.folder.clone(), m.script.clone()))
+            .collect()
+    })
+}
+
 /// What scripts asked since the last call, oldest first.
 pub fn take_requests() -> Vec<ModRequest> {
     STATE.with(|s| std::mem::take(&mut s.borrow_mut().requests))
@@ -73,7 +104,8 @@ pub mod mods_api {
     use super::*;
 
     /// The mods, in the order they are laid over the game (a later one wins), as JSON:
-    /// `[{ "id", "name", "version", "description", "folder", "enabled" }]`.
+    /// `[{ "id", "name", "version", "description", "folder", "enabled", "script",
+    /// "scriptStatus" }]`.
     pub fn list() -> String {
         STATE.with(|s| {
             json!(
@@ -87,6 +119,8 @@ pub mod mods_api {
                         "description": m.description,
                         "folder": m.folder,
                         "enabled": m.enabled,
+                        "script": m.script,
+                        "scriptStatus": m.script_status,
                     }))
                     .collect::<Vec<_>>()
             )
@@ -142,6 +176,8 @@ mod tests {
             description: String::new(),
             folder: "mods/hd-textures".into(),
             enabled: true,
+            script: String::new(),
+            script_status: String::new(),
         }]);
         let list: Value = serde_json::from_str(&mods_api::list()).unwrap();
         assert_eq!(list[0]["name"], "HD textures");

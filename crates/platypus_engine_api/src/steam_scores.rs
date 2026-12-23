@@ -40,6 +40,41 @@ pub struct ScoreEntry {
     pub score: i32,
     pub user: u64,
     pub name: String,
+    /// The whole numbers sent with the score (a lap's splits, the car used): at most 64.
+    pub details: Vec<i32>,
+    /// The file attached to the entry (a replay, a ghost; Steam's UGC handle, 0: none).
+    pub file: u64,
+}
+
+/// The most details a leaderboard entry holds (Steam's `k_cLeaderboardDetailsMax`).
+pub const MAX_DETAILS: usize = 64;
+
+/// What a Workshop item is given when published or updated (empty fields are left as they are).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemUpdate {
+    pub title: String,
+    pub description: String,
+    /// The folder whose files are the item's content.
+    pub folder: String,
+    /// A picture file shown for it.
+    pub preview: String,
+    /// `public`, `friends`, `private` or `unlisted`; "" leaves it.
+    pub visibility: String,
+    /// What changed, for the item's change notes.
+    pub note: String,
+}
+
+impl ItemUpdate {
+    /// Steam's `ERemoteStoragePublishedFileVisibility`, or none to leave it.
+    pub fn visibility_code(&self) -> Option<i32> {
+        match self.visibility.as_str() {
+            "public" => Some(0),
+            "friends" => Some(1),
+            "private" => Some(2),
+            "unlisted" => Some(3),
+            _ => None,
+        }
+    }
 }
 
 /// What a leaderboard request came back with.
@@ -53,10 +88,20 @@ pub enum Answer {
         previous_rank: u32,
     },
     Scores(Vec<ScoreEntry>),
+    /// A Workshop item published or updated: its id, and whether the player must still accept
+    /// the Workshop's legal agreement before others see it.
+    Published {
+        item: u64,
+        needs_agreement: bool,
+    },
+    /// A request that only succeeds or fails (a subscription, an attached file).
+    Done,
+    /// A downloaded file's bytes (resolved as its text).
+    Data(Vec<u8>),
 }
 
 impl Answer {
-    /// The JSON a script reads (Steam ids as strings).
+    /// What a script's promise resolves with: JSON (Steam ids as strings), or a file's text.
     pub fn to_json(&self) -> String {
         match self {
             Answer::Uploaded {
@@ -72,9 +117,17 @@ impl Answer {
                         "score": e.score,
                         "userId": e.user.to_string(),
                         "name": e.name,
+                        "details": e.details,
+                        "file": if e.file == 0 { String::new() } else { e.file.to_string() },
                     }))
                     .collect::<Vec<_>>()
             ),
+            Answer::Published {
+                item,
+                needs_agreement,
+            } => json!({ "id": item.to_string(), "needsAgreement": needs_agreement }),
+            Answer::Done => json!({}),
+            Answer::Data(bytes) => return String::from_utf8_lossy(bytes).into_owned(),
         }
         .to_string()
     }

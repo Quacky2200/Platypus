@@ -435,6 +435,9 @@ pub struct Project {
     /// `crashReports.url`: the crash dialog offers to send the report there (a JSON `POST`), only
     /// when the player asks.
     pub crash_report_url: Option<String>,
+    /// `scriptMods`: mods may bring scripts (`mod.json` `script`), compiled in a sandbox; off,
+    /// mods are data only.
+    pub script_mods: bool,
     pub run_in_background: bool,
     /// `videoSettingsPrompt`: ask the player for the display mode, resolution, vsync and quality
     /// once, before the game's window opens (`platypus-build package --video-settings-prompt`
@@ -523,6 +526,7 @@ const KNOWN_KEYS: &[&str] = &[
     "fps",
     "steam",
     "crashReports",
+    "scriptMods",
     "runInBackground",
     "videoSettingsPrompt",
     "layers",
@@ -1096,6 +1100,9 @@ impl Project {
         if let Some(url) = &self.crash_report_url {
             m.insert("crashReports".into(), serde_json::json!({ "url": url }));
         }
+        if self.script_mods {
+            m.insert("scriptMods".into(), true.into());
+        }
         if self.run_in_background {
             m.insert("runInBackground".into(), true.into());
         }
@@ -1359,6 +1366,10 @@ fn build(
         fps: doc.get("fps").and_then(Value::as_bool),
         steam: steam_config(doc.get("steam")),
         crash_report_url: crash_report_url(doc.get("crashReports")),
+        script_mods: doc
+            .get("scriptMods")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         run_in_background: doc
             .get("runInBackground")
             .and_then(Value::as_bool)
