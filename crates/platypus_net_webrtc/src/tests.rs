@@ -67,6 +67,9 @@ fn up() -> (WebRtcTransport, WebRtcTransport, PeerId, PeerId) {
 // M8-RTC-12
 #[test]
 fn every_channel_carries_data_both_ways_over_real_webrtc() {
+    if !platypus_net::socket_tests("every_channel_carries_data_both_ways_over_real_webrtc") {
+        return;
+    }
     let (mut host, mut guest, h_peer, g_peer) = up();
     for (i, ch) in Channel::ALL.into_iter().enumerate() {
         guest
@@ -93,6 +96,11 @@ fn every_channel_carries_data_both_ways_over_real_webrtc() {
 // M8-RTC-13
 #[test]
 fn reliable_messages_keep_their_order_and_the_size_limit_is_enforced() {
+    if !platypus_net::socket_tests(
+        "reliable_messages_keep_their_order_and_the_size_limit_is_enforced",
+    ) {
+        return;
+    }
     let (mut host, mut guest, h_peer, g_peer) = up();
     for i in 0..200u32 {
         guest
@@ -128,6 +136,11 @@ fn reliable_messages_keep_their_order_and_the_size_limit_is_enforced() {
 // M8-RTC-14
 #[test]
 fn a_disconnect_reaches_the_other_side_with_the_reliable_goodbye_first() {
+    if !platypus_net::socket_tests(
+        "a_disconnect_reaches_the_other_side_with_the_reliable_goodbye_first",
+    ) {
+        return;
+    }
     let (mut host, mut guest, h_peer, g_peer) = up();
     guest
         .send(g_peer, Channel::Reliable, b"last words")
@@ -161,6 +174,11 @@ fn a_disconnect_reaches_the_other_side_with_the_reliable_goodbye_first() {
 // M8-RTC-15
 #[test]
 fn offers_to_a_transport_that_is_not_listening_or_is_full_are_ignored() {
+    if !platypus_net::socket_tests(
+        "offers_to_a_transport_that_is_not_listening_or_is_full_are_ignored",
+    ) {
+        return;
+    }
     let hub = MemoryHub::new();
     let mut deaf = WebRtcTransport::new(hub.endpoint(HOST), WebRtcConfig::loopback()).unwrap();
     let mut guest = WebRtcTransport::new(hub.endpoint(GUEST), WebRtcConfig::loopback()).unwrap();
@@ -196,6 +214,9 @@ fn offers_to_a_transport_that_is_not_listening_or_is_full_are_ignored() {
 // M8-RTC-16
 #[test]
 fn a_session_handshakes_and_exchanges_messages_over_webrtc() {
+    if !platypus_net::socket_tests("a_session_handshakes_and_exchanges_messages_over_webrtc") {
+        return;
+    }
     let hub = MemoryHub::new();
     let cfg = SessionConfig {
         schema_hash: 5,
@@ -246,6 +267,11 @@ fn a_session_handshakes_and_exchanges_messages_over_webrtc() {
 // M8-RTC-17
 #[test]
 fn dropping_a_transport_with_peers_connected_is_prompt_and_the_other_side_notices() {
+    if !platypus_net::socket_tests(
+        "dropping_a_transport_with_peers_connected_is_prompt_and_the_other_side_notices",
+    ) {
+        return;
+    }
     let (mut host, guest, _h_peer, _g_peer) = up();
     let start = Instant::now();
     drop(guest);

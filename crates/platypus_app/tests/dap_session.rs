@@ -92,6 +92,10 @@ impl Client {
 // M9-TS-3399
 #[test]
 fn an_editor_sets_a_breakpoint_steps_and_lets_the_game_finish() {
+    // The debugger listens on a TCP port.
+    if !platypus_net::socket_tests("an_editor_sets_a_breakpoint_steps_and_lets_the_game_finish") {
+        return;
+    }
     let dir = std::env::temp_dir().join(format!("platypus-dap-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

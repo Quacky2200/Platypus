@@ -161,6 +161,11 @@ mod tests {
     #[cfg(feature = "webrtc")]
     #[test]
     fn two_players_in_a_lobby_connect_over_webrtc_signalled_by_its_chat() {
+        if !platypus_net::socket_tests(
+            "two_players_in_a_lobby_connect_over_webrtc_signalled_by_its_chat",
+        ) {
+            return;
+        }
         use platypus_engine_api::steam::steam_api as steam;
         use platypus_engine_api::steam_memory::{MemoryBackend, MemoryWorld};
         use platypus_net::{Channel, TransportEvent};

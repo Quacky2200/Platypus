@@ -117,6 +117,11 @@ fn a_game_that_never_uses_the_web_apis_still_compiles_with_them_linked() {
 // M8-RTC-02
 #[test]
 fn a_game_opens_a_data_channel_between_two_peers_through_the_real_host() {
+    if !platypus_net::socket_tests(
+        "a_game_opens_a_data_channel_between_two_peers_through_the_real_host",
+    ) {
+        return;
+    }
     let dir = std::env::temp_dir().join(format!("platypus-rtc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

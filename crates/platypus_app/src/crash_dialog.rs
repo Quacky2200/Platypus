@@ -285,6 +285,9 @@ mod tests {
     #[test]
     fn send_report_posts_the_report_as_json_to_the_url() {
         use std::io::{Read, Write};
+        if !platypus_net::socket_tests("send_report_posts_the_report_as_json_to_the_url") {
+            return;
+        }
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/crash", server.local_addr().unwrap());
         let got = std::thread::spawn(move || {

@@ -32,6 +32,13 @@ machine's memory). A new test file must be added to its `tests/main.rs` or it do
   headless context that holds it until dropped; `None`, with a note, where there is no EGL driver). New GLES tests
   use `headless()` and do not make their own contexts.
 
+**Tests that open sockets are off by default.** A listening socket, even on loopback, can bring up the Windows
+firewall's prompt, so the tests that open one skip (printing why) unless `PLATYPUS_NET_TESTS=1` (or ts-native's
+`TS_NATIVE_NET_TESTS=1`) is set: the real-QUIC tests of `platypus_net_quic`, the WebRTC tests of
+`platypus_net_webrtc` and `platypus_app` (`net_webrtc`, `webrtc_smoke`), the debugger's TCP session (`dap_session`)
+and the crash report's HTTP post (`crash_dialog`). The gate is `platypus_net::socket_tests(name)`. Networking
+otherwise runs over in-memory transports (`LoopbackHub`, `MemoryHub`).
+
 The workspace `Cargo.toml` sets `[profile.dev.package."*"] opt-level = 3`: dependencies (Parley, swash, wgpu)
 are optimized even in debug builds, Platypus's own crates are not.
 

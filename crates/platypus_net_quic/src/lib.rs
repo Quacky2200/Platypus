@@ -675,6 +675,9 @@ mod tests {
     // M8-NET-08
     #[test]
     fn every_channel_carries_data_both_ways_over_real_quic() {
+        if !platypus_net::socket_tests("every_channel_carries_data_both_ways_over_real_quic") {
+            return;
+        }
         let (mut server, mut client, c_peer) = pair(|id| Trust::Fingerprint(id.fingerprint()));
         let events = wait(&mut client, |e| {
             e.contains(&TransportEvent::Connected(c_peer))
@@ -725,6 +728,11 @@ mod tests {
     // M8-NET-08
     #[test]
     fn reliable_messages_keep_their_order_and_large_ones_get_through() {
+        if !platypus_net::socket_tests(
+            "reliable_messages_keep_their_order_and_large_ones_get_through",
+        ) {
+            return;
+        }
         let (mut server, mut client, c_peer) = pair(|_| Trust::InsecureDev);
         wait(&mut client, |e| {
             e.contains(&TransportEvent::Connected(c_peer))
@@ -773,6 +781,9 @@ mod tests {
     // M8-NET-08
     #[test]
     fn an_oversize_datagram_is_refused_and_unknown_peers_error() {
+        if !platypus_net::socket_tests("an_oversize_datagram_is_refused_and_unknown_peers_error") {
+            return;
+        }
         let (_server, mut client, c_peer) = pair(|_| Trust::InsecureDev);
         wait(&mut client, |e| {
             e.contains(&TransportEvent::Connected(c_peer))
@@ -791,6 +802,9 @@ mod tests {
     // M8-NET-09
     #[test]
     fn a_client_pinning_the_wrong_fingerprint_does_not_connect() {
+        if !platypus_net::socket_tests("a_client_pinning_the_wrong_fingerprint_does_not_connect") {
+            return;
+        }
         let (_server, mut client, c_peer) = pair(|_| Trust::Fingerprint([9; 32]));
         let events = wait(&mut client, |e| {
             e.iter()
@@ -806,6 +820,11 @@ mod tests {
     // M8-NET-09
     #[test]
     fn a_disconnect_reaches_the_other_side_with_the_reliable_goodbye_first() {
+        if !platypus_net::socket_tests(
+            "a_disconnect_reaches_the_other_side_with_the_reliable_goodbye_first",
+        ) {
+            return;
+        }
         let (mut server, mut client, c_peer) = pair(|_| Trust::InsecureDev);
         wait(&mut client, |e| {
             e.contains(&TransportEvent::Connected(c_peer))
@@ -834,6 +853,9 @@ mod tests {
     // M8-NET-10
     #[test]
     fn a_session_handshakes_and_exchanges_messages_over_quic() {
+        if !platypus_net::socket_tests("a_session_handshakes_and_exchanges_messages_over_quic") {
+            return;
+        }
         let id = Identity::self_signed(&["localhost"]).unwrap();
         let cfg = SessionConfig {
             schema_hash: 5,
@@ -903,6 +925,11 @@ mod tests {
     // M8-NET-12
     #[test]
     fn a_remote_that_goes_away_ends_the_connection_and_neither_drop_hangs() {
+        if !platypus_net::socket_tests(
+            "a_remote_that_goes_away_ends_the_connection_and_neither_drop_hangs",
+        ) {
+            return;
+        }
         let (server, mut client, c_peer) = connected_pair();
         let started = Instant::now();
         drop(server);
@@ -931,6 +958,9 @@ mod tests {
     // M8-NET-12
     #[test]
     fn dropping_a_transport_with_peers_connected_is_prompt() {
+        if !platypus_net::socket_tests("dropping_a_transport_with_peers_connected_is_prompt") {
+            return;
+        }
         let (server, client, _) = connected_pair();
         let started = Instant::now();
         drop(server);
@@ -951,6 +981,11 @@ mod tests {
     // M8-NET-12
     #[test]
     fn a_transport_left_to_a_thread_local_destructor_does_not_panic() {
+        if !platypus_net::socket_tests(
+            "a_transport_left_to_a_thread_local_destructor_does_not_panic",
+        ) {
+            return;
+        }
         thread_local! {
             static HELD: std::cell::RefCell<Option<QuicTransport>> =
                 const { std::cell::RefCell::new(None) };
