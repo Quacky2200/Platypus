@@ -78,6 +78,7 @@ pub const TAGS: &[(&str, Tier)] = &[
     ("AimIK", Tier::World2d),
     ("ChainIK", Tier::World2d),
     ("TwoBoneIK", Tier::World2d),
+    ("FootPlacement", Tier::World2d),
     ("TextMesh", Tier::World2d),
     ("Texture", Tier::World2d),
     // The 3D world.

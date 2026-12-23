@@ -549,9 +549,10 @@ fn deletes_duplicates_and_moves_in_the_hierarchy_undo_and_redo() {
 
 /// The Inspector: Point Light's intensity typed as 5 (Backspace, 5, Enter), then undone; a
 /// component added (Add Component, "audios" typed into its filter, which has the keys as the list
-/// opens, Enter adding the first match, AudioSource) and the add undone. No clicks on the filter
-/// or the list: the Cube's sections above them (its collider since b598d09b) push them about,
-/// even past the panel's bottom.
+/// opens, Enter adding the first match, AudioSource) and the add undone. It is added to the
+/// "Shapes" group, which has only its Transform: a primitive's sections (its collider since
+/// b598d09b, MeshRenderer's LOD and vertex animation fields since M11) push Add Component past the
+/// panel's bottom. No clicks on the filter or the list.
 const INSPECT_SPEC: &str = r#"{ "warmup": 30, "segments": [
   { "name": "light", "frames": 20, "input": [
     { "frame": 0, "kind": "clickText", "text": "Point Light" }
@@ -569,7 +570,7 @@ const INSPECT_SPEC: &str = r#"{ "warmup": 30, "segments": [
     { "frame": 5, "kind": "key", "code": "KeyZ" },
     { "frame": 6, "kind": "keyUp", "code": "ControlLeft" },
     { "frame": 12, "kind": "moveToText", "text": "Undid Set Light.intensity" },
-    { "frame": 14, "kind": "clickText", "text": "Cube" },
+    { "frame": 14, "kind": "clickText", "text": "Shapes" },
     { "frame": 20, "kind": "clickText", "text": "Add Component" },
     { "frame": 29, "kind": "key", "code": "KeyA", "key": "a" },
     { "frame": 31, "kind": "key", "code": "KeyU", "key": "u" },
