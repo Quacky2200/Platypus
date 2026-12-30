@@ -71,13 +71,17 @@ fn fnv(bytes: &[u8]) -> u64 {
 // once before the loop, a pointer array's per element in a branch laid out cold), moved sine.ts
 // (same size, other bytes: the branch's layout) and classes.ts (16502 to 16844 bytes: its loops
 // over numbers); strings.ts did not move.
+// ts-lang 528bede: an operand of a bit operator past 2^62 or infinite is taken modulo 2^32 (a cold
+// branch), `%` keeps the sign of a zero, and the prelude's `__rtThrow` knows `ReferenceError`:
+// sine.ts 5899 to 6011, strings.ts 29369 to 29873, classes.ts 16844 to 16876 bytes. With `codegen.rs` and `prelude.rs` of
+// before, the three files compile to the pins of before.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
-        ("sine.ts", 5899, 0xbde5_97da_7974_95d2),
+        ("sine.ts", 6011, 0xe529_f135_9903_76b2),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 29369, 0x7272_c139_535c_a4c5),
-        ("classes.ts", 16844, 0x4ac2_e801_0945_000c),
+        ("strings.ts", 29873, 0x5050_6c37_cd28_0074),
+        ("classes.ts", 16876, 0xc067_e5bf_8bef_ead5),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
