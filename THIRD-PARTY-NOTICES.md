@@ -244,6 +244,37 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
+## Taffy (MIT)
+
+`web_ui_dom` lays boxes out with a modified copy of Taffy 0.15.1 from
+<https://github.com/DioxusLabs/taffy> (web-ui's `third_party/taffy/`, changes listed in its
+`README-PATCH.md`). The published crate has no licence file; its Cargo.toml names the MIT licence and
+the authors Alice Cecile, Johnathan Kelley and Nico Burns.
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
 ## Inter (SIL Open Font License 1.1)
 
 The host's default UI font, Inter (`InterVariable.ttf` and `InterVariable-Italic.ttf`, built
@@ -348,13 +379,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 # Rust crates
 
-The host is built from 587 third-party Rust crates from crates.io: the normal and build dependencies of `platypus_app` for `x86_64-pc-windows-msvc`, as Cargo.lock pins them. Each is listed under its licence with the copyright lines of its licence file (or, where the published crate has no licence file, the authors in its Cargo.toml), and the licence text follows once. A crate offered under a choice of licences (`MIT OR Apache-2.0`) is listed under the one Platypus uses: the first of MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, 0BSD, Unlicense, CC0-1.0, MPL-2.0 that it ships a licence file for. A crate under several licences at once (`AND`) is listed under each. Crates that word a licence differently from its usual text have their own text after it.
+The host is built from 586 third-party Rust crates from crates.io: the normal and build dependencies of `platypus_app` for `x86_64-pc-windows-msvc`, as Cargo.lock pins them. Each is listed under its licence with the copyright lines of its licence file (or, where the published crate has no licence file, the authors in its Cargo.toml), and the licence text follows once. A crate offered under a choice of licences (`MIT OR Apache-2.0`) is listed under the one Platypus uses: the first of MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, 0BSD, Unlicense, CC0-1.0, MPL-2.0 that it ships a licence file for. A crate under several licences at once (`AND`) is listed under each. Crates that word a licence differently from its usual text have their own text after it.
 
-Licences: MIT (463), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3-Clause (10), BSD-2-Clause (1), ISC (4), Zlib (3), Unicode-3.0 (48), BSL-1.0 (2), CC0-1.0 (1), MPL-2.0 (17).
+Licences: MIT (462), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3-Clause (10), BSD-2-Clause (1), ISC (4), Zlib (3), Unicode-3.0 (48), BSL-1.0 (2), CC0-1.0 (1), MPL-2.0 (17).
 
 ## MIT
 
-463 crates.
+462 crates.
 
 - `adler2` 2.0.1: <https://github.com/oyvindln/adler2>
   - Authors: Jonas Schievink, oyvindln
@@ -1142,8 +1173,6 @@ Licences: MIT (463), Apache-2.0 (21), Apache-2.0 WITH LLVM-exception (21), BSD-3
   - Copyright (c) 2021 1Password
 - `sysinfo` 0.39.6: <https://github.com/GuillaumeGomez/sysinfo>
   - Copyright (c) 2015 Guillaume Gomez
-- `taffy` 0.15.1: <https://github.com/DioxusLabs/taffy>
-  - Published without a licence file; authors: Alice Cecile, Johnathan Kelley, Nico Burns
 - `termcolor` 1.4.1: <https://github.com/BurntSushi/termcolor>
   - Copyright (c) 2015 Andrew Gallant
 - `textwrap` 0.16.4: <https://github.com/mgeisler/textwrap>

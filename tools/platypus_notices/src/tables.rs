@@ -213,11 +213,6 @@ const ALLOW: &[Allow] = &[
         reason: "gfx-rs/rspirv: Apache-2.0 in Cargo.toml",
     },
     Allow {
-        krate: "taffy",
-        rule: NO_FILE,
-        reason: "DioxusLabs/taffy: MIT in Cargo.toml",
-    },
-    Allow {
         krate: "wuff",
         rule: NO_FILE,
         reason: "nicoburns/wuff: MIT in Cargo.toml",
