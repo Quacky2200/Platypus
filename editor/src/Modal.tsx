@@ -17,14 +17,17 @@ export interface ModalProps {
   onCancel: () => void;
   /** Enter outside a multi-line field. */
   onEnter?: () => void;
+  /** A click on the dimmed backdrop cancels too (pickers; not forms that would lose typing). */
+  dismissOnOutside?: boolean;
 }
 
 /** The dialog's shell: an open modal `dialog` (the engine keeps focus inside it). */
-export function Modal({ title, width = 420, children, onCancel, onEnter }: ModalProps) {
+export function Modal({ title, width = 420, children, onCancel, onEnter, dismissOnOutside = false }: ModalProps) {
   return (
     <dialog
       open
       modal
+      closedBy={dismissOnOutside ? "any" : "closerequest"}
       className="platypus-modal"
       style={{ width }}
       tabIndex={-1}

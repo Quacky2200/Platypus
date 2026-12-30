@@ -21,7 +21,7 @@ function PickForm({ title, items, done }: { title: string; items: PickItem[]; do
   }, []);
   const shown = items.filter((i) => i.label.toLowerCase().includes(filter.toLowerCase()));
   return (
-    <Modal title={title} width={380} onCancel={() => done(null)} onEnter={() => shown[0] && done(shown[0].key)}>
+    <Modal title={title} width={380} dismissOnOutside onCancel={() => done(null)} onEnter={() => shown[0] && done(shown[0].key)}>
       <Input ref={field} className="platypus-field" value={filter} onChange={(e) => setFilter(e.value)} />
       <box className="platypus-pick-list">
         {shown.map((i) => (
@@ -55,7 +55,7 @@ function ColorForm({ initial, done }: { initial: number[]; done: (c: number[] | 
   };
   const css = (c: number[]): string => `rgb(${Math.round(c[0]! * 255)}, ${Math.round(c[1]! * 255)}, ${Math.round(c[2]! * 255)})`;
   return (
-    <Modal title="Colour" width={300} onCancel={() => done(null)} onEnter={ok}>
+    <Modal title="Colour" width={300} dismissOnOutside onCancel={() => done(null)} onEnter={ok}>
       <box className="platypus-color-picker">
         {palette().map((row, r) => (
           <box key={r} className="platypus-color-row">

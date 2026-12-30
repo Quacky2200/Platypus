@@ -282,6 +282,8 @@ everything. `Modal` is the shell: an open modal `dialog`, so the engine's top la
 dims everything under it (black at 0.35: blending is in sRGB, as in browsers, so a light tint shows; it was 0.6 when blending was in linear light); Tab, d-pad
 and the pointer stay inside; Escape sends `cancel`, which `Modal` prevents and answers with `onCancel`; focus goes back to
 where it was when the dialog closes. It has a centred box with a title and Enter for the default action (`onEnter`).
+With `dismissOnOutside` a click on the dimmed backdrop cancels too (the dialog's `closedBy="any"`): the object and
+colour pickers set it, forms that would lose typing don't.
 `Button` is its button and takes `tabIndex`, Enter and Space. Two dialogs return promises:
 
 - `confirmDialog({ title, message, buttons, cancel })` answers with the label of the button pressed (the first is
