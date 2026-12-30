@@ -47,6 +47,9 @@ use std::path::Path;
 // end (f03862c) or c0dce88 moved them. The round's check, 0bd595c (holes skipped by every
 // callback: a number or `any[]` array's header read once before the loop, a pointer array's
 // element tested in a branch laid out cold), moved all six (each program has such loops).
+// The plain JavaScript round (2026-12-30): a program whose dynamic values convert themselves
+// registers `Date` (`"" + d` was its time, not its text): arcade.object moved, its IR did not.
+// Without that condition (`lower/mod.rs`) every hash is the one of before.
 fn fnv(bytes: &[u8]) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
