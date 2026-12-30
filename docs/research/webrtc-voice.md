@@ -39,8 +39,8 @@ rides the host's own messages, which also makes it work over QUIC, Steam network
 
 ## Build requirement
 
-web-ui's `opus` crate builds Firefox's libopus from `OPUS_SRC` (the `media/libopus` folder; on this machine
-`C:\Users\quack\Desktop\ffvpx-src\gecko\media\libopus`, set per command, never committed). Without it
+web-ui's `opus` crate builds Firefox's libopus, which it fetches into web-ui's git-ignored `ext/` on the first
+build (`OPUS_SRC` names another `media/libopus` folder; web-ui `docs/building.md`). Without the source
 `Voice.start` / `Voice::new` report "no Opus" instead of the build failing. Licence: BSD-3-Clause
 (`THIRD-PARTY-NOTICES.md`).
 

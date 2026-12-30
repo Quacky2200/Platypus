@@ -80,7 +80,7 @@ Script namespace `Voice` ([voice.rs](../crates/platypus_engine_api/src/voice.rs)
   to the speaker) and plays them itself; its own voice goes to everyone as player 0. Because they are `NetHost`
   messages, voice works over QUIC, Steam networking and WebRTC alike. Packets are at most 400 bytes; a
   spectator's own voice is dropped.
-- **Build:** needs libopus: set `OPUS_SRC` to Firefox's `media/libopus` folder when building. Without it
+- **Build:** needs libopus, whose source web-ui fetches by itself on the first build (or set `OPUS_SRC` to Firefox's `media/libopus` folder). Without it
   `Voice.start` reports "no Opus" and the build still succeeds.
 - **Limits:** no echo cancellation or noise suppression (headphones assumed); a lost packet is a gap; the server
   sends every voice to all other players (no proximity or team filter); not yet checked with a real microphone and
