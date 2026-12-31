@@ -1940,6 +1940,16 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3791 | Integration | ts-lang `promises.rs`: the promise prelude shares no helper name with `Intl`'s. |
 | M9-TS-3792 | Integration | ts-lang `promises.rs`: a method, getter or `constructor.name` with one implementation when compiled reaches generic subclasses made later, also below an abstract class and when two classes had the same implementations. |
 | M9-TS-3793 | Integration | ts-lang `promises.rs`: `String(x)` uses a `toString()` that only classes below the static one have, whenever they are made. |
+| M9-TS-3794 | Integration | ts-lang `containers.rs`: an array through any is the same array: identity, and writes seen from both sides. |
+| M9-TS-3795 | Integration | ts-lang `containers.rs`: a typed array where `any[]` is written is the caller's array. |
+| M9-TS-3796 | Integration | ts-lang `containers.rs`: a value a typed array cannot hold is a `TypeError` and changes nothing. |
+| M9-TS-3797 | Integration | ts-lang `containers.rs`: a map, record or set through any is read and written where it is. |
+| M9-TS-3798 | Integration | ts-lang `containers.rs`: length changes and holes through any are the typed array's own. |
+| M9-TS-3799 | Integration | ts-lang `containers.rs`: iterating an array through any sees what is written meanwhile. |
+| M9-TS-3800 | Integration | ts-lang `containers.rs`: a tuple through any reads as a list. |
+| M9-TS-3801 | Integration | ts-lang `containers.rs`: two names for one array keep one array under collection (unions, records; GC stress). |
+| M9-TS-3802 | Integration | ts-lang `containers.rs`: an object array through any takes its objects and plain ones of its shape (GC stress). |
+| M9-TS-3803 | Integration | ts-lang `containers.rs`: an optional string union left out of a plain object is absent. |
 | M9-TS-3532 | Integration | `{...(cond ? handlers(name) : {})}` in JSX sets the taken arm's props and handlers; the `{}` arm sets none (`tests/ui/ui.rs`, `bench/ui.ts` `condSpreadApp`). |
 | M9-TS-3509 | Unit | A function nothing calls is skipped by a build; `check_unused` (`platypus-build build --check-unused`) lowers it too, so its error shows. |
 | M9-SHOT-01 | Unit | `progress-shots` waits longer for effects that settle slowly: 120 frames by default, 900 for `dark-room`, 360 for `godrays-lift` (before the godrays rule), 600 for every `fog*` and other `godrays-*` example (`tests/tools/shots/src/bin/progress_shots.rs`). |
