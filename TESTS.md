@@ -1923,6 +1923,8 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3701 | Unit | ts-lang `jshost.rs`: each `require` of one `const a = require(..), b = require(..)` becomes a statement of its own. |
 | M9-TS-3775 | Integration | ts-lang `tests/regress/js_programs.rs`: plain JavaScript programs print what JavaScriptCore prints (iterators left early, causes and thrown conversions, `Intl` at run time and its units, a `var` its own initialiser names, luxon's shapes). |
 | M9-TS-3776 | Integration | ts-lang `tests/regress/js_modules.rs`: classes extend classes of other CommonJS and ES files, over `Map` and `Set` too. |
+| M9-TS-3777 | Integration | ts-lang `tests/regress.rs`: awaiting a value of type `any` works beside promises of every type the program has (`void[]`, `(boolean \| null)[]`, `(string \| number)[]`, maps). |
+| M9-TS-3778 | Integration | ts-lang `tests/regress.rs`: arrays of every element type (unions, nullable booleans, `null`, `void`, nested) read right through `any`. |
 | M9-TS-3532 | Integration | `{...(cond ? handlers(name) : {})}` in JSX sets the taken arm's props and handlers; the `{}` arm sets none (`tests/ui/ui.rs`, `bench/ui.ts` `condSpreadApp`). |
 | M9-TS-3509 | Unit | A function nothing calls is skipped by a build; `check_unused` (`platypus-build build --check-unused`) lowers it too, so its error shows. |
 | M9-SHOT-01 | Unit | `progress-shots` waits longer for effects that settle slowly: 120 frames by default, 900 for `dark-room`, 360 for `godrays-lift` (before the godrays rule), 600 for every `fog*` and other `godrays-*` example (`tests/tools/shots/src/bin/progress_shots.rs`). |
