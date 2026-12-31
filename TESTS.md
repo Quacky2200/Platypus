@@ -1964,6 +1964,8 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3815 | Integration | ts-lang `regress/library.rs`: asking about a built-in (`typeof`) takes nothing. |
 | M9-TS-3816 | Integration | ts-lang `regress/library.rs`: a built-in is a value with its statics. |
 | M9-TS-3817 | Integration | ts-lang `regress/library.rs`: a key made at run time finds the globals of the language. |
+| M9-TS-3818 | Integration | ts-lang `regress/promises.rs`: waiters go on in the order JavaScript says (settled or not, several on one promise, functions with no `await`, rejections, generators, more coroutines than are kept), also with the collector run at every allocation. |
+| M9-TS-3819 | Integration | ts-lang `regress/dynamic_calls.rs`: a method called through `any` is the object's own (overridden, rest parameters, reentrant, throwing, read as a value, bound), also with the collector run at every allocation. |
 | M9-TS-3532 | Integration | `{...(cond ? handlers(name) : {})}` in JSX sets the taken arm's props and handlers; the `{}` arm sets none (`tests/ui/ui.rs`, `bench/ui.ts` `condSpreadApp`). |
 | M9-TS-3509 | Unit | A function nothing calls is skipped by a build; `check_unused` (`platypus-build build --check-unused`) lowers it too, so its error shows. |
 | M9-SHOT-01 | Unit | `progress-shots` waits longer for effects that settle slowly: 120 frames by default, 900 for `dark-room`, 360 for `godrays-lift` (before the godrays rule), 600 for every `fog*` and other `godrays-*` example (`tests/tools/shots/src/bin/progress_shots.rs`). |

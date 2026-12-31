@@ -101,6 +101,10 @@ fn guard_hashes(name: &str, source: &str, manifests: &[String]) -> Vec<(String, 
 // 116, and the ids after them are other numbers. With the numbers taken out, every function of
 // the same name is the same text but the top level, which no longer starts the globals of the
 // texts left out.
+//
+// ts-lang's step 5 (awaits and calls): the IR of sim and typed is the same; every object is new
+// (frames and exception checks are inline, see `jit.rs`). The arcade's IR has the promise's new
+// field `waiter` in each promise struct, and the prelude's functions that use it.
 #[test]
 fn typed_code_is_unchanged_by_dynamic_values() {
     let _serial = platypus_ts_tests::serial();

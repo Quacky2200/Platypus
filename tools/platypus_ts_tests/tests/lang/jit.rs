@@ -79,13 +79,16 @@ fn fnv(bytes: &[u8]) -> u64 {
 // constant given to `ts_rt_arr_new_gc` carries the element id (8 for a `number[]`, where it was 0).
 // The IR of the three files is the IR of before; sine.ts and strings.ts keep their sizes with
 // other bytes, classes.ts goes from 16876 to 16892.
+// ts-lang's step 5 (awaits and calls): a function pops its frame, looks for a pending exception and
+// zeroes up to four pointer slots itself instead of calling the runtime: sine.ts 6011 to 6036,
+// strings.ts 29873 to 29123, classes.ts 16892 to 16822 bytes. Only the code generator moved them.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
-        ("sine.ts", 6011, 0x43c7_ccde_d4e4_b589),
+        ("sine.ts", 6036, 0xc6e1_9e2a_46c2_ce16),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 29873, 0x0be7_b252_f996_656a),
-        ("classes.ts", 16892, 0x0836_16ce_cf79_d95b),
+        ("strings.ts", 29123, 0x0c4e_226f_5da6_7271),
+        ("classes.ts", 16822, 0x0e59_063d_ddcd_1368),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
