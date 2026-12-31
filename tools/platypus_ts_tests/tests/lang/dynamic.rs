@@ -50,6 +50,9 @@ use std::path::Path;
 // The plain JavaScript round (2026-12-30): a program whose dynamic values convert themselves
 // registers `Date` (`"" + d` was its time, not its text): arcade.object moved, its IR did not.
 // Without that condition (`lower/mod.rs`) every hash is the one of before.
+// ts-lang f06cee5 (2026-12-31, one promise: ts-lang `docs/promises.md`): arcade, the one of the
+// three with promises, moved (its promise classes per type name are one generic class and helpers
+// written once); sim and typed are the hashes of before.
 fn fnv(bytes: &[u8]) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {

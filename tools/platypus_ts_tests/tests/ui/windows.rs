@@ -509,7 +509,7 @@ fn compiled_code_sees_open_failures_open_error_and_is_supported() {
 fn request_replies_decode_declared_interfaces_aliases_arrays_and_nesting() {
     in_every_gc_mode(|| unsafe {
         type Serve = unsafe extern "C" fn(f64);
-        type Ask = unsafe extern "C" fn(f64) -> *mut Promise_number;
+        type Ask = unsafe extern "C" fn(f64) -> *mut Promise__number;
         ts_win_typedLogClear();
         let cases: [(Serve, Ask); 5] = [
             (ts_win_serveStats, ts_win_askStats),
