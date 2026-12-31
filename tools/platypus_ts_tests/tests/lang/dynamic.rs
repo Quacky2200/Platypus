@@ -105,6 +105,10 @@ fn guard_hashes(name: &str, source: &str, manifests: &[String]) -> Vec<(String, 
 // ts-lang's step 5 (awaits and calls): the IR of sim and typed is the same; every object is new
 // (frames and exception checks are inline, see `jit.rs`). The arcade's IR has the promise's new
 // field `waiter` in each promise struct, and the prelude's functions that use it.
+//
+// ts-lang's built-ins as objects: sim and typed are the same. The arcade's IR has six more empty
+// functions of the prelude (`__promiseAt`, `__settledOneJs` and the like, which it does not reach),
+// and the ids after them, and those of its string constants, are other numbers.
 #[test]
 fn typed_code_is_unchanged_by_dynamic_values() {
     let _serial = platypus_ts_tests::serial();
