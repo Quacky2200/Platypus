@@ -88,6 +88,10 @@ fn guard_hashes(name: &str, source: &str, manifests: &[String]) -> Vec<(String, 
     ]
 }
 
+// ts-lang cf04efc (containers, step 2 of the design review): every hash is new. The IR of sim and
+// typed differs in one line each, a `new Set` that now says it is a set (`ts_rt_map_new_gc(1, 4)`,
+// so that a dynamic value reads the same set instead of a flagged copy); their objects differ by
+// that and by the constant given to `ts_rt_arr_new_gc`, which carries the array's element id.
 #[test]
 fn typed_code_is_unchanged_by_dynamic_values() {
     let _serial = platypus_ts_tests::serial();

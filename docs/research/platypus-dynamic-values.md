@@ -134,7 +134,7 @@ One agent and one commit group each. Each phase adds `tools/platypus_ts_tests/be
 - **Q5 dynamic object -> interface:** a copy by field name (consistent with typed `JSON.parse`), not a rejection.
 - **Q6 dynamic object representation:** the `REC` `MapObj` first; hidden classes/inline caches only if the P7 benchmark needs them.
 - **Q7 `noImplicitAny`:** keep it a compile error, message suggesting `: any`.
-- **Q8 `T[]` -> `any[]`:** a copy (aliasing would let `any[]` writes break the typed array; TS covariance is unsound).
+- **Q8 `T[]` -> `any[]`:** a copy (aliasing would let `any[]` writes break the typed array; TS covariance is unsound). *Reversed 2026-12-31: it is the same array, which says what it holds and refuses a write of another kind with a `TypeError` (ts-lang `docs/containers.md`).*
 - **Q9 an int32 tag:** none; keeps the number test a single shift.
 - **Q10 typed `JSON.parse` stays validating** (stricter than TS); `JSON.parse(s)` alone or `as any` gives a dynamic value.
 

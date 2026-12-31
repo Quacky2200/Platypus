@@ -75,13 +75,17 @@ fn fnv(bytes: &[u8]) -> u64 {
 // branch), `%` keeps the sign of a zero, and the prelude's `__rtThrow` knows `ReferenceError`:
 // sine.ts 5899 to 6011, strings.ts 29369 to 29873, classes.ts 16844 to 16876 bytes. With `codegen.rs` and `prelude.rs` of
 // before, the three files compile to the pins of before.
+// ts-lang cf04efc (containers, step 2 of the design review): an array says what it holds, so the
+// constant given to `ts_rt_arr_new_gc` carries the element id (8 for a `number[]`, where it was 0).
+// The IR of the three files is the IR of before; sine.ts and strings.ts keep their sizes with
+// other bytes, classes.ts goes from 16876 to 16892.
 #[test]
 fn the_object_writer_output_is_unchanged_by_the_generic_codegen() {
     for (file, len, hash) in [
-        ("sine.ts", 6011, 0xe529_f135_9903_76b2),
+        ("sine.ts", 6011, 0x43c7_ccde_d4e4_b589),
         // strings.ts grew with the prelude's `Error.stack` getter (2026-10-29).
-        ("strings.ts", 29873, 0x5050_6c37_cd28_0074),
-        ("classes.ts", 16876, 0xc067_e5bf_8bef_ead5),
+        ("strings.ts", 29873, 0x0be7_b252_f996_656a),
+        ("classes.ts", 16892, 0x0836_16ce_cf79_d95b),
     ] {
         let out = web_ui_ts::compile_source(&bench(file), "speed").unwrap();
         assert_eq!(out.object.len(), len, "{file}");
