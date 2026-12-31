@@ -1952,6 +1952,18 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3803 | Integration | ts-lang `containers.rs`: an optional string union left out of a plain object is absent. |
 | M9-TS-3804 | Integration | ts-lang `js_programs.rs` `keys`: keys of every type on arrays, strings and objects, accessors and read-only properties beside plain ones, numbers as text, as JavaScriptCore prints them. |
 | M9-TS-3805 | Integration | ts-lang `regress.rs`: a constructor function stays a class beside a `for..in` its objects cannot reach, and lists its prototype's methods where they can. |
+| M9-TS-3806 | Unit | ts-lang `uses.rs`: only a name that resolves to nothing in the program is a use, not a word in a comment or string. |
+| M9-TS-3807 | Unit | ts-lang `uses.rs`: a name the text binds is its own only where it is in scope. |
+| M9-TS-3808 | Unit | ts-lang `uses.rs`: types and imports are uses. |
+| M9-TS-3809 | Unit | ts-lang `uses.rs`: syntax that needs library code is read off the tree. |
+| M9-TS-3810 | Unit | ts-lang `uses.rs`: a statement run for what it does is told from a declaration. |
+| M9-TS-3811 | Unit | ts-lang `library.rs`: a name brings its declaration and what that uses, no more. |
+| M9-TS-3812 | Unit | ts-lang `library.rs`: a member name brings its facade functions; the program's own declaration wins. |
+| M9-TS-3813 | Integration | ts-lang `regress/library.rs`: a word in a comment, a string, a key or a longer word brings no library. |
+| M9-TS-3814 | Integration | ts-lang `regress/library.rs`: a name the program binds is its own. |
+| M9-TS-3815 | Integration | ts-lang `regress/library.rs`: asking about a built-in (`typeof`) takes nothing. |
+| M9-TS-3816 | Integration | ts-lang `regress/library.rs`: a built-in is a value with its statics. |
+| M9-TS-3817 | Integration | ts-lang `regress/library.rs`: a key made at run time finds the globals of the language. |
 | M9-TS-3532 | Integration | `{...(cond ? handlers(name) : {})}` in JSX sets the taken arm's props and handlers; the `{}` arm sets none (`tests/ui/ui.rs`, `bench/ui.ts` `condSpreadApp`). |
 | M9-TS-3509 | Unit | A function nothing calls is skipped by a build; `check_unused` (`platypus-build build --check-unused`) lowers it too, so its error shows. |
 | M9-SHOT-01 | Unit | `progress-shots` waits longer for effects that settle slowly: 120 frames by default, 900 for `dark-room`, 360 for `godrays-lift` (before the godrays rule), 600 for every `fog*` and other `godrays-*` example (`tests/tools/shots/src/bin/progress_shots.rs`). |
