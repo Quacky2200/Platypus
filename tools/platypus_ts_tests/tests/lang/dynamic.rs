@@ -92,6 +92,15 @@ fn guard_hashes(name: &str, source: &str, manifests: &[String]) -> Vec<(String, 
 // typed differs in one line each, a `new Set` that now says it is a set (`ts_rt_map_new_gc(1, 4)`,
 // so that a dynamic value reads the same set instead of a flagged copy); their objects differ by
 // that and by the constant given to `ts_rt_arr_new_gc`, which carries the array's element id.
+//
+// ts-lang's library by name (step 4, its `docs/library.md`): sim and typed are unchanged. arcade
+// is new: a program gets the statements of the host's texts that its names reach, so its IR has
+// 217 functions where it had 412 (202 the arcade never reaches are gone: `Blob`, `DataView`,
+// `FormData`, `Request`, the readable streams; three empty ones came with `Light` used as a
+// value and the key `color`, four have another type id in their name), 64 structs where it had
+// 116, and the ids after them are other numbers. With the numbers taken out, every function of
+// the same name is the same text but the top level, which no longer starts the globals of the
+// texts left out.
 #[test]
 fn typed_code_is_unchanged_by_dynamic_values() {
     let _serial = platypus_ts_tests::serial();
