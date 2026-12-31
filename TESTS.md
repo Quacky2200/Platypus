@@ -1950,6 +1950,8 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3801 | Integration | ts-lang `containers.rs`: two names for one array keep one array under collection (unions, records; GC stress). |
 | M9-TS-3802 | Integration | ts-lang `containers.rs`: an object array through any takes its objects and plain ones of its shape (GC stress). |
 | M9-TS-3803 | Integration | ts-lang `containers.rs`: an optional string union left out of a plain object is absent. |
+| M9-TS-3804 | Integration | ts-lang `js_programs.rs` `keys`: keys of every type on arrays, strings and objects, accessors and read-only properties beside plain ones, numbers as text, as JavaScriptCore prints them. |
+| M9-TS-3805 | Integration | ts-lang `regress.rs`: a constructor function stays a class beside a `for..in` its objects cannot reach, and lists its prototype's methods where they can. |
 | M9-TS-3532 | Integration | `{...(cond ? handlers(name) : {})}` in JSX sets the taken arm's props and handlers; the `{}` arm sets none (`tests/ui/ui.rs`, `bench/ui.ts` `condSpreadApp`). |
 | M9-TS-3509 | Unit | A function nothing calls is skipped by a build; `check_unused` (`platypus-build build --check-unused`) lowers it too, so its error shows. |
 | M9-SHOT-01 | Unit | `progress-shots` waits longer for effects that settle slowly: 120 frames by default, 900 for `dark-room`, 360 for `godrays-lift` (before the godrays rule), 600 for every `fog*` and other `godrays-*` example (`tests/tools/shots/src/bin/progress_shots.rs`). |
