@@ -1930,6 +1930,16 @@ Run from `tools/`: `cargo test --workspace` (the build script compiles `sim.ts` 
 | M9-TS-3781 | Integration | ts-lang `cells.rs`: a promise of every value type, written directly or by an alias, reads right through `any` in every way it can settle (511 cells). |
 | M9-TS-3782 | Integration | ts-lang `cells.rs`: library code is there when its name is computed or aliased, and the program's own names win (106 cells). |
 | M9-TS-3783 | Unit | ts-lang `tests/size.rs`: library names in comments and strings, and the number of promise types, cost no more object code than their limits, which only go down. |
+| M9-TS-3784 | Unit | ts-lang `tests/size.rs`: 160 promise value types cost under 2,000 bytes of object code each, and the second 80 what the first 80 did. |
+| M9-TS-3785 | Integration | ts-lang `promises.rs`: `Promise<void>`, `Promise<undefined>` and an alias read `undefined` through `any`, `all`, `race` and `then`, also under GC stress. |
+| M9-TS-3786 | Integration | ts-lang `promises.rs`: `then` gives a promise of whatever its callback returns (object literals, arrays, generic values) with no type written. |
+| M9-TS-3787 | Integration | ts-lang `promises.rs`: `instanceof Promise` and `typeof d.then` hold for promise types made after the question was compiled. |
+| M9-TS-3788 | Integration | ts-lang `promises.rs`: 6,000 async calls in a row and 200 at once reuse the stacks of the finished ones. |
+| M9-TS-3789 | Integration | ts-lang `promises.rs`: a virtual call and a dynamic `instanceof` reach copies of a generic subclass made after they were compiled. |
+| M9-TS-3790 | Unit | ts-lang `lib.rs`: the body of an async function is named after it in a stack, also when a type argument holds an arrow type. |
+| M9-TS-3791 | Integration | ts-lang `promises.rs`: the promise prelude shares no helper name with `Intl`'s. |
+| M9-TS-3792 | Integration | ts-lang `promises.rs`: a method, getter or `constructor.name` with one implementation when compiled reaches generic subclasses made later, also below an abstract class and when two classes had the same implementations. |
+| M9-TS-3793 | Integration | ts-lang `promises.rs`: `String(x)` uses a `toString()` that only classes below the static one have, whenever they are made. |
 | M9-TS-3532 | Integration | `{...(cond ? handlers(name) : {})}` in JSX sets the taken arm's props and handlers; the `{}` arm sets none (`tests/ui/ui.rs`, `bench/ui.ts` `condSpreadApp`). |
 | M9-TS-3509 | Unit | A function nothing calls is skipped by a build; `check_unused` (`platypus-build build --check-unused`) lowers it too, so its error shows. |
 | M9-SHOT-01 | Unit | `progress-shots` waits longer for effects that settle slowly: 120 frames by default, 900 for `dark-room`, 360 for `godrays-lift` (before the godrays rule), 600 for every `fog*` and other `godrays-*` example (`tests/tools/shots/src/bin/progress_shots.rs`). |
