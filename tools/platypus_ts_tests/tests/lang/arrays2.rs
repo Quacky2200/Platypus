@@ -114,5 +114,6 @@ fn writes_to_typed_arrays_out_of_range_are_still_ignored() {
         "ar14_",
         414_000,
     );
-    assert_eq!(got, "2:3:0");
+    // (A read past the end is `undefined`, as of any array.)
+    assert_eq!(got, "2:3:undefined");
 }

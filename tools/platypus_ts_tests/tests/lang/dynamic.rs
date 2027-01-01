@@ -109,6 +109,9 @@ fn guard_hashes(name: &str, source: &str, manifests: &[String]) -> Vec<(String, 
 // ts-lang's built-ins as objects: sim and typed are the same. The arcade's IR has six more empty
 // functions of the prelude (`__promiseAt`, `__settledOneJs` and the like, which it does not reach),
 // and the ids after them, and those of its string constants, are other numbers.
+//
+// ts-lang's 055c432: a typed array or a `boolean[]` read past its end is `undefined`. The IR of sim is
+// the same; its object has the other constant for it.
 #[test]
 fn typed_code_is_unchanged_by_dynamic_values() {
     let _serial = platypus_ts_tests::serial();
